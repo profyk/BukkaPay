@@ -97,27 +97,6 @@ async def public_legal_document(slug: str, version: int | None = None, db: Async
     return await legal_service.public_get(db, slug, version)
 
 
-class WaitlistIn(CamelModel):
-    email: str = Field(min_length=5, max_length=200)
-    name: str | None = Field(default=None, max_length=120)
-    country_code: str | None = Field(default=None, max_length=2)
-    kind: str = "personal"
-    source: str | None = Field(default=None, max_length=60)
-    website: str | None = None  # honeypot
-
-
-@router.post("/public/waitlist", status_code=201, dependencies=[Depends(rate_limit("waitlist", 10, 3600))])
-async def join_waitlist(body: WaitlistIn, db: AsyncSession = Depends(get_db)):
-    from app.website import service as website_service
-
-    if body.website:
-        return {"success": True}
-    # Same answer for new and existing emails (no list enumeration).
-    await website_service.join_waitlist(db, email=body.email, name=body.name, country_code=body.country_code,
-                                        kind=body.kind, source=body.source)
-    return {"success": True}
-
-
 @router.get("/qr/resolve", dependencies=[Depends(rate_limit("qr-resolve", 60, 60))])
 async def resolve_qr(payload: str, db: AsyncSession = Depends(get_db)):
     qr, merchant = await merchant_qr.resolve(db, payload)

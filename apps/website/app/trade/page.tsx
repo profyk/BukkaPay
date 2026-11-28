@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { Badge, ButtonLink, CtaBand, Feature, Grid, PageHero, Section } from "@/components/site"
-import { MERCHANT_URL } from "@/lib/site"
+import { APP_URL, MERCHANT_URL } from "@/lib/site"
 
 export const metadata: Metadata = {
   title: "Cross-border trade",
@@ -21,7 +21,7 @@ export default function TradePage() {
       <PageHero eyebrow="AfCFTA cross-border trade · coming soon"
         title="Buy across borders without carrying cash."
         intro="BukkaPay lets traders and wholesalers in South Africa, Botswana and beyond pay each other in ZAR, BWP or USD — instantly, or protected by escrow until the goods arrive.">
-        <ButtonLink href="/#waitlist" variant="light">Get early access</ButtonLink>
+        <ButtonLink href={APP_URL} variant="light">Open the web app</ButtonLink>
         <ButtonLink href={MERCHANT_URL} variant="ghost-dark">I&apos;m a supplier</ButtonLink>
       </PageHero>
 

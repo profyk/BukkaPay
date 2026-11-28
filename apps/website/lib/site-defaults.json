@@ -1,6 +1,6 @@
 {
   "settings": {
-    "launchMode": "waitlist",
+    "launchMode": "live",
     "announcement": {
       "enabled": false,
       "text": "",

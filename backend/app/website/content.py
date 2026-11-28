@@ -26,9 +26,8 @@ class Announcement(CamelModel):
 
 
 class Settings(CamelModel):
-    # "waitlist": pre-launch, the main call to action is joining the waitlist.
-    # "live": the app is available; the call to action is downloading it.
-    launch_mode: Literal["waitlist", "live"] = "waitlist"
+    # Kept for saved content; the website no longer has a waitlist (2026-11-29).
+    launch_mode: Literal["waitlist", "live"] = "live"
     announcement: Announcement = Announcement()
     ios_url: HttpUrl | None = None
     android_url: HttpUrl | None = None

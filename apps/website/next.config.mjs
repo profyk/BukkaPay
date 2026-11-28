@@ -8,8 +8,8 @@ const nextConfig = {
       ["/privacy", "/legal/privacy-policy"], ["/privacy-policy", "/legal/privacy-policy"],
       ["/terms", "/legal/terms"], ["/terms-and-conditions", "/legal/terms"],
       ["/cookies", "/legal/cookies"], ["/cookie-policy", "/legal/cookies"],
-      ["/business", "/merchants"], ["/features", "/how-it-works"], ["/waitlist", "/#waitlist"],
-      ["/login", "https://app.bukkapay.com"], ["/signup", "/#waitlist"],
+      ["/business", "/merchants"], ["/features", "/how-it-works"], ["/waitlist", "https://app.bukkapay.com/signup"],
+      ["/login", "https://app.bukkapay.com"], ["/signup", "https://app.bukkapay.com/signup"], ["/merchant", "https://merchant.bukkapay.com"],
     ].map(([source, destination]) => ({ source, destination, permanent: false }))
   },
   async headers() {

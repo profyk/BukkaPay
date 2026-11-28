@@ -2,12 +2,12 @@ import Image from "next/image"
 import Link from "next/link"
 import type { ReactNode } from "react"
 import type { Site } from "@/lib/content"
-import { MERCHANT_URL, NAV } from "@/lib/site"
+import { APP_URL, MERCHANT_URL, NAV } from "@/lib/site"
 
 export function Logo({ dark = false }: { dark?: boolean }) {
   return (
     <Link href="/" className={`flex items-center gap-2.5 font-display text-xl font-bold tracking-tight ${dark ? "text-white" : "text-ink"}`} aria-label="BukkaPay home">
-      <Image src="/logo.png" alt="" width={36} height={36} className="h-9 w-9 rounded-full shadow-sm" priority />
+      <Image src="/logo.png" alt="BukkaPay logo" width={40} height={40} className="h-10 w-10 rounded-full shadow-sm" priority />
       BukkaPay
     </Link>
   )
@@ -28,9 +28,6 @@ export function AnnouncementBar({ settings }: { settings: Site["settings"] }) {
 }
 
 export function Header({ settings }: { settings: Site["settings"] }) {
-  const cta = settings.launchMode === "waitlist"
-    ? { href: "/#waitlist", label: "Join the waitlist" }
-    : { href: "/#get-the-app", label: "Get the app" }
   return (
     <header className="sticky top-0 z-40 border-b border-line/60 bg-white/80 backdrop-blur-xl supports-[backdrop-filter]:bg-white/70">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4">
@@ -41,11 +38,12 @@ export function Header({ settings }: { settings: Site["settings"] }) {
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <a href={MERCHANT_URL} className="hidden sm:inline-flex h-10 items-center rounded-full px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface">Business login</a>
-          <Link href={cta.href} className="inline-flex h-10 items-center rounded-full bg-night px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700">{cta.label}</Link>
+          <a href={MERCHANT_URL} className="hidden sm:inline-flex h-10 items-center rounded-full px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface">Merchant web</a>
+          <a href={APP_URL} className="inline-flex h-10 items-center whitespace-nowrap rounded-full bg-night px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 sm:px-5">Open web app</a>
         </div>
       </div>
       <nav aria-label="Main mobile" className="lg:hidden flex gap-1 overflow-x-auto px-3 pb-2 text-sm font-medium text-ink-soft [scrollbar-width:none]">
+        <a href={MERCHANT_URL} className="sm:hidden whitespace-nowrap rounded-full bg-brand-50 px-3 py-1.5 font-semibold text-brand-700">Merchant web</a>
         {NAV.map((n) => <Link key={n.href} href={n.href} className="whitespace-nowrap rounded-full px-3 py-1.5 hover:bg-brand-50">{n.label}</Link>)}
       </nav>
     </header>
@@ -64,8 +62,8 @@ export function Footer({ settings }: { settings: Site["settings"] }) {
     <footer className="relative overflow-hidden bg-night text-white">
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-grid opacity-60" />
       <div className="relative mx-auto max-w-6xl px-4 pt-16">
-        <div className="grid gap-10 md:grid-cols-6">
-          <div className="md:col-span-2">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-6">
+          <div className="col-span-2">
             <Logo dark />
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-white/60">
               A cash-free wallet for everyday life and cross-border trade. One Africa. One payment network.
@@ -74,6 +72,11 @@ export function Footer({ settings }: { settings: Site["settings"] }) {
               <li><a href={`mailto:${settings.supportEmail}`} className="hover:text-white">{settings.supportEmail}</a></li>
               {settings.pressEmail !== settings.supportEmail && <li><a href={`mailto:${settings.pressEmail}`} className="hover:text-white">{settings.pressEmail}</a></li>}
             </ul>
+            <div className="mt-6 flex flex-wrap gap-2 text-sm font-semibold">
+              <a href={APP_URL} className="rounded-full bg-white px-4 py-2 text-night transition hover:bg-brand-50">Open web app</a>
+              <a href={MERCHANT_URL} className="rounded-full border border-white/20 px-4 py-2 text-white transition hover:bg-white/10">Merchant web</a>
+            </div>
+            <AppButtons settings={settings} className="mt-4" />
             {settings.socials.length > 0 && (
               <ul className="mt-5 flex flex-wrap gap-3 text-sm font-medium">
                 {settings.socials.map((s) => <li key={s.href}><a href={s.href} rel="me noopener" target="_blank" className="text-white/70 hover:text-white">{s.label}</a></li>)}
@@ -175,11 +178,48 @@ export function ButtonLink({ href, children, variant = "primary" }: { href: stri
     : <Link href={href} className={base}>{inner}</Link>
 }
 
-export function AppButtons({ settings }: { settings: Site["settings"] }) {
+function AppleMark() {
   return (
-    <div className="flex flex-wrap gap-3">
-      {settings.iosUrl ? <ButtonLink href={settings.iosUrl}>Download for iPhone</ButtonLink> : <span className="inline-flex h-12 items-center rounded-full border border-dashed border-line px-6 text-sm text-ink-muted">iPhone app — coming soon</span>}
-      {settings.androidUrl ? <ButtonLink href={settings.androidUrl} variant="secondary">Get it on Android</ButtonLink> : <span className="inline-flex h-12 items-center rounded-full border border-dashed border-line px-6 text-sm text-ink-muted">Android app — coming soon</span>}
+    <svg aria-hidden viewBox="0 0 24 24" className="h-7 w-7 shrink-0" fill="currentColor">
+      <path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-2.99-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.89 1.15 9.14.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.24-.02 2.02-1.12 2.77-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.39-.92-2.41-3.66zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.59.67-1.1 1.76-.96 2.8 1.01.08 2.05-.52 2.69-1.28z" />
+    </svg>
+  )
+}
+
+function PlayMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6 shrink-0">
+      <path fill="#34A853" d="M3.6 2.3 13.5 12l-9.9 9.7c-.36-.2-.6-.6-.6-1.1V3.4c0-.5.24-.9.6-1.1z" />
+      <path fill="#FBBC04" d="m16.8 8.7-3.3 3.3 3.3 3.3 3.9-2.2c.8-.5.8-1.7 0-2.2l-3.9-2.2z" />
+      <path fill="#4285F4" d="M13.5 12 3.6 21.7c.3.2.8.2 1.2 0l12-6.4-3.3-3.3z" />
+      <path fill="#EA4335" d="M4.8 2.3c-.4-.2-.9-.2-1.2 0L13.5 12l3.3-3.3-12-6.4z" />
+    </svg>
+  )
+}
+
+function StoreBadge({ href, mark, small, big }: { href: string | null; mark: ReactNode; small: string; big: string }) {
+  const body = (
+    <>
+      {mark}
+      <span className="flex flex-col leading-none">
+        <span className="text-[10px] font-medium uppercase tracking-wide opacity-80">{href ? small : "Coming soon to"}</span>
+        <span className="mt-1 text-[17px] font-semibold tracking-tight">{big}</span>
+      </span>
+    </>
+  )
+  const cls = "inline-flex h-14 min-w-[11.5rem] items-center gap-3 rounded-2xl border border-white/15 bg-black px-4 text-white shadow-sm"
+  return href
+    ? <a href={href} target="_blank" rel="noopener" className={`${cls} transition hover:-translate-y-0.5 hover:bg-night-800`}>{body}</a>
+    : <span className={`${cls} cursor-default opacity-90`} title={`${big} app coming soon`}>{body}</span>
+}
+
+/** App Store and Google Play buttons. Links come from the admin panel
+ *  (Website → Settings); until a link is set the badge says "Coming soon". */
+export function AppButtons({ settings, className = "" }: { settings: Site["settings"]; className?: string }) {
+  return (
+    <div className={`flex flex-wrap gap-3 ${className}`}>
+      <StoreBadge href={settings.iosUrl} mark={<AppleMark />} small="Download on the" big="App Store" />
+      <StoreBadge href={settings.androidUrl} mark={<PlayMark />} small="Get it on" big="Google Play" />
     </div>
   )
 }
@@ -195,8 +235,8 @@ export function CtaBand() {
             <p className="mt-4 text-white/70">See where BukkaPay is live today, and where we&apos;re launching next.</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <ButtonLink href="/countries" variant="light">Check availability</ButtonLink>
-            <ButtonLink href={MERCHANT_URL} variant="ghost-dark">Register a business</ButtonLink>
+            <ButtonLink href={APP_URL} variant="light">Open the web app</ButtonLink>
+            <ButtonLink href={MERCHANT_URL} variant="ghost-dark">Merchant web</ButtonLink>
           </div>
         </div>
       </div>

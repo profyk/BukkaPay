@@ -1,4 +1,4 @@
-"""Admin-edited website content and the waitlist."""
+"""Admin-edited website content."""
 
 from httpx import AsyncClient
 
@@ -37,19 +37,3 @@ async def test_admin_edits_section_with_validation_and_versioning(client: AsyncC
 async def test_website_edit_requires_permission(client: AsyncClient):
     r = await client.put("/api/admin/website/home", json={"data": {}})
     assert r.status_code in (401, 403)
-
-
-async def test_waitlist_join_is_idempotent_and_listed(client: AsyncClient, admin: dict):
-    email = "vendor-waitlist@example.com"
-    for _ in range(2):
-        r = await client.post("/api/v1/public/waitlist", json={"email": email, "kind": "business", "countryCode": "za"})
-        assert r.status_code == 201
-    bot = await client.post("/api/public/waitlist", json={"email": "bot@example.com", "website": "spam"})
-    assert bot.status_code == 201
-    listing = (await client.get("/api/admin/waitlist", headers=admin["headers"])).json()
-    emails = [s["email"] for s in listing["signups"]]
-    assert emails.count(email) == 1 and "bot@example.com" not in emails
-    csv = await client.get("/api/admin/waitlist.csv", headers=admin["headers"])
-    assert csv.status_code == 200 and email in csv.text
-    bad = await client.post("/api/public/waitlist", json={"email": "not-an-email"})
-    assert bad.status_code == 400

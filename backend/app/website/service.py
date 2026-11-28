@@ -1,14 +1,13 @@
-"""Read/save website content and the waitlist. A save tells the website to
+"""Read/save website content. A save tells the website to
 refresh through the outbox (retried until the site acknowledges)."""
 
 import httpx
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import ApiError
-from app.models.website import SiteContent, WaitlistSignup
+from app.models.website import SiteContent
 from app.network import outbox
 from app.website import content
 
@@ -62,18 +61,3 @@ async def revalidate(payload: dict) -> None:
                               headers={"x-revalidate-secret": settings.website_revalidate_secret}, json=payload)
     r.raise_for_status()
 
-
-async def join_waitlist(db: AsyncSession, *, email: str, name: str | None, country_code: str | None, kind: str,
-                        source: str | None) -> bool:
-    email = email.strip().lower()
-    if "@" not in email or "." not in email.split("@")[-1] or len(email) > 200:
-        raise ApiError("Enter a valid email address")
-    inserted = (await db.execute(
-        insert(WaitlistSignup)
-        .values(email=email, name=(name or "").strip()[:120] or None,
-                country_code=(country_code or "").strip().upper()[:2] or None,
-                kind=kind if kind in ("personal", "business") else "personal", source=(source or "")[:60] or None)
-        .on_conflict_do_nothing(constraint="uq_waitlist_email")
-        .returning(WaitlistSignup.id)
-    )).scalar_one_or_none()
-    return inserted is not None

@@ -5,6 +5,8 @@
 
 :root { color-scheme: light; }
 html { scroll-behavior: smooth; }
+/* Decorative glows bleed past the edge on phones; clip (not hidden) keeps the sticky header working. */
+html, body { overflow-x: clip; }
 body { background: #ffffff; color: #1A1A2E; font-family: "DM Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 h1, h2, h3 { font-family: "Outfit", system-ui, sans-serif; letter-spacing: -0.02em; }
 :focus-visible { outline: 2px solid #7C3AED; outline-offset: 2px; }

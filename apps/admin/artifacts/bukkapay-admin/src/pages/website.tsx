@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { DataTable, Page, Section, Stat, errorMessage, useApi, when } from "@/components/network/kit"
+import { Page, Section, errorMessage, useApi, when } from "@/components/network/kit"
 import { api } from "@/lib/api"
 import { usePermissions } from "@/lib/permissions"
 import { useToast } from "@/hooks/use-toast"
@@ -23,7 +23,6 @@ type Site = {
   faq: { items: { question: string; answer: string }[] }
   versions: Record<string, number>
 }
-type Waitlist = { total: number; byCountry: Record<string, number>; signups: { id: string; email: string; name: string | null; countryCode: string | null; kind: string; source: string | null; createdAt: string }[] }
 
 const SITE_URL = (import.meta.env.VITE_WEBSITE_URL as string | undefined) ?? "https://www.bukkapay.com"
 
@@ -44,13 +43,11 @@ export default function WebsitePage() {
           <TabsTrigger value="home">Home page</TabsTrigger>
           <TabsTrigger value="pricing">Pricing</TabsTrigger>
           <TabsTrigger value="faq">FAQ</TabsTrigger>
-          <TabsTrigger value="waitlist">Waitlist</TabsTrigger>
         </TabsList>
         <TabsContent value="settings"><SectionEditor k="settings" initial={site.settings} version={site.versions.settings ?? 0} canEdit={canEdit} render={SettingsForm} /></TabsContent>
         <TabsContent value="home"><SectionEditor k="home" initial={site.home} version={site.versions.home ?? 0} canEdit={canEdit} render={HomeForm} /></TabsContent>
         <TabsContent value="pricing"><SectionEditor k="pricing" initial={site.pricing} version={site.versions.pricing ?? 0} canEdit={canEdit} render={PricingForm} /></TabsContent>
         <TabsContent value="faq"><SectionEditor k="faq" initial={site.faq} version={site.versions.faq ?? 0} canEdit={canEdit} render={FaqForm} /></TabsContent>
-        <TabsContent value="waitlist"><WaitlistTab canExport={canEdit} /></TabsContent>
       </Tabs>
     </Page>
   )
@@ -142,15 +139,8 @@ function SettingsForm({ value: s, set, disabled }: FormProps<Site["settings"]>) 
   const a = s.announcement
   return (
     <>
-      <Section title="Launch">
+      <Section title="App store links (website download buttons)">
         <div className="grid gap-4 md:grid-cols-2">
-          <F label="Main call to action" hint="Waitlist before launch; switch to Live once the apps are in the stores.">
-            <select className="h-10 w-full rounded-md border bg-background px-3 text-sm" disabled={disabled} value={s.launchMode}
-                    onChange={(e) => set({ ...s, launchMode: e.target.value as "waitlist" | "live" })}>
-              <option value="waitlist">Waitlist (pre-launch)</option>
-              <option value="live">Live — download the app</option>
-            </select>
-          </F>
           <F label="iPhone App Store link"><Input disabled={disabled} value={s.iosUrl ?? ""} placeholder="https://apps.apple.com/…" onChange={(e) => set({ ...s, iosUrl: e.target.value || null })} /></F>
           <F label="Android Play Store link"><Input disabled={disabled} value={s.androidUrl ?? ""} placeholder="https://play.google.com/…" onChange={(e) => set({ ...s, androidUrl: e.target.value || null })} /></F>
         </div>
@@ -237,7 +227,7 @@ function PricingForm({ value: p, set, disabled }: FormProps<Site["pricing"]>) {
               <Input disabled={disabled} placeholder="Who it's for" value={pl.description} onChange={(e) => plan(i, { description: e.target.value })} />
               <Textarea disabled={disabled} placeholder="Features, one per line" rows={4} value={pl.features.join("\n")} onChange={(e) => plan(i, { features: lines(e.target.value).slice(0, 10) })} />
               <div className="grid grid-cols-2 gap-2">
-                <Input disabled={disabled} placeholder="Button label" value={pl.cta?.label ?? ""} onChange={(e) => plan(i, { cta: e.target.value ? { label: e.target.value, href: pl.cta?.href ?? "/#waitlist" } : null })} />
+                <Input disabled={disabled} placeholder="Button label" value={pl.cta?.label ?? ""} onChange={(e) => plan(i, { cta: e.target.value ? { label: e.target.value, href: pl.cta?.href ?? "https://app.bukkapay.com" } : null })} />
                 <Input disabled={disabled} placeholder="Button link" value={pl.cta?.href ?? ""} onChange={(e) => plan(i, { cta: pl.cta ? { ...pl.cta, href: e.target.value } : null })} />
               </div>
               <div className="flex items-center justify-between">
@@ -261,43 +251,5 @@ function FaqForm({ value: f, set, disabled }: FormProps<Site["faq"]>) {
       <Rows items={f.items} set={(v) => set({ items: v })} blank={{ question: "", answer: "" }} disabled={disabled} max={30}
             fields={[{ key: "question", label: "Question" }, { key: "answer", label: "Answer", long: true }]} />
     </Section>
-  )
-}
-
-function WaitlistTab({ canExport }: { canExport: boolean }) {
-  const [kind, setKind] = useState("")
-  const { data, isLoading, error } = useApi<Waitlist>(["waitlist", kind], "/admin/waitlist", { kind: kind || undefined })
-  const { toast } = useToast()
-  const exportCsv = async () => {
-    try {
-      const res = await api.get("/admin/waitlist.csv", { responseType: "blob" })
-      const url = URL.createObjectURL(res.data)
-      const a = document.createElement("a")
-      a.href = url; a.download = "bukkapay-waitlist.csv"; a.click()
-      URL.revokeObjectURL(url)
-    } catch (e) {
-      toast({ title: "Export failed", description: errorMessage(e), variant: "destructive" })
-    }
-  }
-  const top = Object.entries(data?.byCountry ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3)
-  return (
-    <div className="space-y-4 pt-4">
-      <div className="grid gap-3 md:grid-cols-4">
-        <Stat label="Signups" value={data?.total ?? "—"} />
-        {top.map(([c, n]) => <Stat key={c} label={`Country ${c}`} value={n} />)}
-      </div>
-      <div className="flex gap-2">
-        {["", "personal", "business"].map((k) => <Button key={k || "all"} size="sm" variant={kind === k ? "default" : "outline"} onClick={() => setKind(k)}>{k || "all"}</Button>)}
-        {canExport && <Button size="sm" variant="outline" className="ml-auto" onClick={exportCsv}>Export CSV</Button>}
-      </div>
-      <DataTable rows={data?.signups} loading={isLoading} error={error} rowKey={(s) => s.id} empty="No signups yet."
-        columns={[
-          { header: "Email", cell: (s) => s.email },
-          { header: "Type", cell: (s) => s.kind },
-          { header: "Country", cell: (s) => s.countryCode ?? "—" },
-          { header: "Source", cell: (s) => s.source ?? "—" },
-          { header: "Joined", cell: (s) => when(s.createdAt) },
-        ]} />
-    </div>
   )
 }

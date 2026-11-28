@@ -1,8 +1,7 @@
 import Link from "next/link"
 import { AppButtons, Badge, ButtonLink, CtaBand, Eyebrow, Grid, Section } from "@/components/site"
-import { WaitlistForm } from "@/components/WaitlistForm"
 import { getSite } from "@/lib/content"
-import { MERCHANT_URL, getCountries } from "@/lib/site"
+import { APP_URL, MERCHANT_URL, getCountries } from "@/lib/site"
 
 const STRIP = ["Free wallet-to-wallet transfers", "Scan to pay", "ZAR · BWP · USD", "Supplier escrow", "Border-ready receipts",
   "Flights", "Virtual Visa card", "Payment links", "Stokvels"]
@@ -28,10 +27,16 @@ const TRUST = [
   { t: "Rates shown first", b: "You see the exchange rate and every fee before you confirm. No hidden spread, no surprise charges." },
 ]
 
+const WEB_APPS = [
+  { tag: "Personal", title: "BukkaPay web app", body: "Your wallet in the browser: send and request money, pay with a scan, book flights and manage your cards.",
+    href: APP_URL, cta: "Open the web app", variant: "primary" as const },
+  { tag: "Business", title: "Merchant web", body: "For shops, suppliers and service businesses: QR codes, payment links, invoices, payouts and your team.",
+    href: MERCHANT_URL, cta: "Open merchant web", variant: "secondary" as const },
+]
+
 export default async function Home() {
   const [site, countries] = await Promise.all([getSite(), getCountries()])
   const { settings, home } = site
-  const waitlist = settings.launchMode === "waitlist"
   const live = countries?.filter((c) => c.status === "live") ?? []
   const pilot = countries?.filter((c) => c.status === "pilot") ?? []
 
@@ -55,16 +60,11 @@ export default async function Home() {
                 ))}
               </ul>
             )}
-            <div id="waitlist" className="mt-10 scroll-mt-24">
-              {waitlist ? (
-                <div className="rounded-3xl bg-white p-2 text-ink shadow-2xl shadow-brand-900/40"><WaitlistForm source="home-hero" /></div>
-              ) : (
-                <div className="flex flex-wrap gap-3">
-                  <ButtonLink href="#get-the-app" variant="light">Get the app</ButtonLink>
-                  <ButtonLink href={MERCHANT_URL} variant="ghost-dark">Accept payments</ButtonLink>
-                </div>
-              )}
+            <div className="mt-10 flex flex-wrap gap-3">
+              <ButtonLink href={APP_URL} variant="light">Open the web app</ButtonLink>
+              <ButtonLink href={MERCHANT_URL} variant="ghost-dark">Merchant web</ButtonLink>
             </div>
+            <AppButtons settings={settings} className="mt-4" />
             {countries && (live.length > 0 || pilot.length > 0) && (
               <p className="mt-6 text-sm text-white/50">
                 {live.length ? `Live in ${live.map((c) => c.name).join(", ")}. ` : ""}
@@ -254,17 +254,24 @@ export default async function Home() {
 
       {/* ── Get the app ─────────────────────────────────────────────── */}
       <section id="get-the-app" className="bg-surface scroll-mt-24">
-        {waitlist ? (
-          <Section eyebrow="Early access" title="Be first when BukkaPay opens in your country" center
-                   intro="Join the waitlist and we'll email you the moment you can sign up.">
-            <div className="mx-auto max-w-xl"><WaitlistForm source="home-bottom" /></div>
-          </Section>
-        ) : (
-          <Section eyebrow="Get started" title="Download BukkaPay" center
-                   intro="Register with your phone or email, verify your identity, and start paying.">
-            <div className="flex justify-center"><AppButtons settings={settings} /></div>
-          </Section>
-        )}
+        <Section eyebrow="Get started" title="Use BukkaPay on the web today" center
+                 intro="Sign up with your email or Google, confirm your email with a code, verify your identity, and start paying.">
+          <div className="mx-auto grid max-w-4xl gap-5 md:grid-cols-2">
+            {WEB_APPS.map((a) => (
+              <div key={a.href} className="flex flex-col rounded-3xl border border-line bg-white p-7 text-left">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-700">{a.tag}</p>
+                <h3 className="mt-3 text-xl font-semibold">{a.title}</h3>
+                <p className="mt-2 flex-1 text-sm leading-relaxed text-ink-soft">{a.body}</p>
+                <p className="mt-1 text-sm font-medium text-ink-muted">{a.href.replace("https://", "")}</p>
+                <div className="mt-6"><ButtonLink href={a.href} variant={a.variant}>{a.cta}</ButtonLink></div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-10 text-center">
+            <p className="text-sm font-semibold text-ink">Prefer your phone?</p>
+            <AppButtons settings={settings} className="mt-4 justify-center" />
+          </div>
+        </Section>
       </section>
       <CtaBand />
     </>
