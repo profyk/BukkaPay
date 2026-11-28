@@ -15,7 +15,7 @@
  *   EXPO_PUBLIC_APPLE_SERVICES_ID         (Apple Services ID, web only)
  * Apple on iOS needs only the "Sign in with Apple" capability.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
@@ -100,7 +100,15 @@ export default function SocialSignIn({ onSignedIn, mode = "signin" }: Props) {
 
   return (
     <View style={styles.wrap}>
-      {googleConfigured ? (
+      {googleConfigured && Platform.OS === "web" ? (
+        <GoogleButtonWeb
+          label={`${label} with Google`}
+          busy={busy === "google"}
+          setBusy={(b) => setBusy(b ? "google" : null)}
+          onToken={(accessToken) => finish({ provider: "google", accessToken }).catch((e) => fail("Google", e))}
+          onError={(e) => fail("Google", e)}
+        />
+      ) : googleConfigured ? (
         <GoogleButtonLive
           label={`${label} with Google`}
           busy={busy === "google"}
@@ -189,6 +197,82 @@ function GoogleButtonLive({ label, busy, setBusy, onToken, onError }: {
       onPress={() => { setBusy(true); promptAsync().catch((e) => { setBusy(false); onError(e); }); }}
     />
   );
+}
+
+/** Web: Google Identity Services' token client. The expo-auth-session popup
+ * can't hand its token back on the web (Google's pages cut the popup off from
+ * this window: "Cross-Origin-Opener-Policy would block the window.closed
+ * call"), so the button spun and nothing happened. GIS has its own popup
+ * channel; the API verifies the access token with Google (aud/azp must be
+ * one of GOOGLE_CLIENT_IDS), the same as the merchant dashboard. */
+function GoogleButtonWeb({ label, busy, setBusy, onToken, onError }: {
+  label: string; busy: boolean; setBusy: (b: boolean) => void;
+  onToken: (accessToken: string) => Promise<void> | void; onError: (e: any) => void;
+}) {
+  const client = useRef<any>(null);
+  const [ready, setReady] = useState(false);
+  const cb = useRef({ onToken, onError, setBusy });
+  cb.current = { onToken, onError, setBusy };
+
+  useEffect(() => {
+    let cancelled = false;
+    loadGoogleScript().then(() => {
+      const g = (globalThis as any).google;
+      if (cancelled || !g?.accounts?.oauth2) return;
+      client.current = g.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE.webClientId,
+        scope: "openid email profile",
+        prompt: "select_account",
+        callback: (r: { access_token?: string; error?: string; error_description?: string }) => {
+          if (r.access_token) {
+            Promise.resolve(cb.current.onToken(r.access_token)).finally(() => cb.current.setBusy(false));
+          } else {
+            cb.current.setBusy(false);
+            if (r.error && r.error !== "access_denied") cb.current.onError(new Error(r.error_description || "Google sign-in failed"));
+          }
+        },
+        error_callback: (e: { type?: string }) => {
+          cb.current.setBusy(false);
+          if (e?.type === "popup_closed") return;
+          cb.current.onError(new Error(e?.type === "popup_failed_to_open"
+            ? "Your browser blocked the Google window. Allow pop-ups for this site and try again."
+            : "Google sign-in failed"));
+        },
+      });
+      setReady(true);
+    }).catch(() => cb.current.onError(new Error("Couldn't load Google sign-in. Check your connection and try again.")));
+    return () => { cancelled = true; };
+  }, []);
+
+  return (
+    <GoogleButton
+      label={label}
+      busy={busy}
+      disabled={!ready || busy}
+      onPress={() => {
+        if (!client.current) return;
+        setBusy(true);
+        client.current.requestAccessToken();
+      }}
+    />
+  );
+}
+
+let googleScript: Promise<void> | null = null;
+function loadGoogleScript(): Promise<void> {
+  const w = globalThis as any;
+  if (w.google?.accounts?.oauth2) return Promise.resolve();
+  if (!googleScript) {
+    googleScript = new Promise<void>((resolve, reject) => {
+      const s = w.document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client";
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => { googleScript = null; reject(new Error("load failed")); };
+      w.document.head.appendChild(s);
+    });
+  }
+  return googleScript;
 }
 
 function GoogleButton({ label, onPress, busy, disabled }: {

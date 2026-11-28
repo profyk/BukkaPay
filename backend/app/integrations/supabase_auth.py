@@ -12,6 +12,10 @@ BukkaPay's own session token, and BukkaPay decides what a verified code
 grants.
 """
 
+import base64
+import json
+import re
+
 import httpx
 
 from app.core.config import get_settings
@@ -21,17 +25,41 @@ class SupabaseAuthUnavailable(Exception):
     """Supabase URL/key not configured."""
 
 
-def is_configured() -> bool:
+def _api_key() -> str | None:
     s = get_settings()
-    return bool(s.supabase_url and (s.supabase_anon_key or s.supabase_service_role_key))
+    return s.supabase_anon_key or s.supabase_service_role_key
+
+
+def _project_url() -> str | None:
+    """SUPABASE_URL, or the project URL read from the key itself: Supabase's
+    JWT keys carry the project ref, so a missing SUPABASE_URL can't silently
+    switch email codes off again (it did once, and no sign-up got a code)."""
+    s = get_settings()
+    if s.supabase_url:
+        return s.supabase_url.rstrip("/")
+    key = _api_key()
+    if not key or key.count(".") != 2:
+        return None
+    try:
+        payload = key.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (ValueError, TypeError):
+        return None
+    ref = claims.get("ref") if isinstance(claims, dict) else None
+    if isinstance(ref, str) and re.fullmatch(r"[a-z0-9]{10,40}", ref):
+        return f"https://{ref}.supabase.co"
+    return None
+
+
+def is_configured() -> bool:
+    return bool(_api_key() and _project_url())
 
 
 def _endpoint(path: str) -> tuple[str, dict]:
-    s = get_settings()
     if not is_configured():
         raise SupabaseAuthUnavailable("Supabase Auth is not configured (SUPABASE_URL / SUPABASE_ANON_KEY)")
-    key = s.supabase_anon_key or s.supabase_service_role_key
-    return f"{s.supabase_url.rstrip('/')}/auth/v1/{path}", {"apikey": key, "Authorization": f"Bearer {key}"}
+    key = _api_key()
+    return f"{_project_url()}/auth/v1/{path}", {"apikey": key, "Authorization": f"Bearer {key}"}
 
 
 async def send_email_otp(email: str) -> None:

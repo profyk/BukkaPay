@@ -74,7 +74,10 @@ export async function signup(
   const res = await fetch(API_BASE + "/api/auth/signup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, username, password, name, phone, countryCode, residenceCountry, acceptTerms, preferredLanguage }),
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(), username: username.trim().replace(/^@/, ""), password, name: name.trim(),
+      phone, countryCode, residenceCountry, acceptTerms, preferredLanguage,
+    }),
   });
 
   if (!res.ok) {
@@ -92,7 +95,7 @@ export async function login(email: string, password: string) {
   const res = await fetch(API_BASE + "/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
   });
 
   if (!res.ok) {
@@ -196,6 +199,7 @@ export type SocialProvider = "google" | "apple";
 
 export type SocialSignInBody =
   | { provider: "google"; idToken: string; name?: string }
+  | { provider: "google"; accessToken: string; name?: string }
   | { provider: "apple"; identityToken: string; nonce: string; name?: string };
 
 export type SocialSignInResult = { status: "signed_in"; data: any } | { status: "needs_profile" };

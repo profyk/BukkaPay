@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
@@ -99,7 +99,10 @@ async def _issue_default_card(db: AsyncSession, user: User, *, currency: str) ->
 
 
 async def login(db: AsyncSession, *, email: str, password: str) -> tuple[User, bool]:
-    email_key = email.lower()
+    # Sign-up stores addresses trimmed and lower-case; phones autofill
+    # "Name@Gmail.com " with a capital and a trailing space, so match the same way.
+    email = email.strip().lower()
+    email_key = email
     redis = get_redis()
 
     lock_ttl = await redis.ttl(f"login_lock:{email_key}")
@@ -110,8 +113,8 @@ async def login(db: AsyncSession, *, email: str, password: str) -> tuple[User, b
             status_code=429,
         )
 
-    result = await db.execute(select(User).where(User.email == email))
-    user = result.scalar_one_or_none()
+    result = await db.execute(select(User).where(func.lower(User.email) == email, User.deleted_at.is_(None)))
+    user = result.scalars().first()
 
     valid, needs_rehash = (False, False)
     if user is not None and user.password:
@@ -146,8 +149,9 @@ async def logout(db: AsyncSession, token: str) -> None:
 
 
 async def request_password_reset(db: AsyncSession, email: str) -> None:
-    result = await db.execute(select(User).where(User.email == email))
-    user = result.scalar_one_or_none()
+    email = email.strip().lower()
+    result = await db.execute(select(User).where(func.lower(User.email) == email, User.deleted_at.is_(None)))
+    user = result.scalars().first()
     if user is None:
         return  # never reveal whether the email exists
 
@@ -166,7 +170,9 @@ async def send_email_code(email: str) -> None:
     from app.integrations import supabase_auth
 
     if not supabase_auth.is_configured():
-        return
+        # Loud, not silent: a missing SUPABASE_URL once meant no sign-up ever got a code.
+        log.error("email_code_not_configured", hint="set SUPABASE_URL and SUPABASE_ANON_KEY/SERVICE_ROLE_KEY")
+        raise supabase_auth.SupabaseAuthUnavailable("Email codes are not configured")
     try:
         await supabase_auth.send_email_otp(email.strip().lower())
     except RuntimeError as e:

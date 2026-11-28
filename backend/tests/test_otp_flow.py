@@ -85,3 +85,54 @@ async def test_codes_cannot_sign_in_a_verified_account(client, fake_supabase) ->
     fake_supabase[email] = "482913"  # even with a valid code in hand
     r = await client.post("/api/auth/otp/verify", json={"email": email, "code": "482913"})
     assert r.status_code == 400
+
+
+async def test_login_ignores_case_and_spaces(client) -> None:
+    """Phones autofill "Name@Gmail.com " — sign-in must still match the account."""
+    email = unique_email()
+    await _signup(client, email)
+    r = await client.post("/api/auth/login", json={"email": f"  {email.upper()} ", "password": "password123"})
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["email"] == email
+
+
+async def test_code_send_failure_is_reported_not_swallowed(client, monkeypatch) -> None:
+    async def broken(email: str) -> None:
+        raise RuntimeError("smtp down")
+
+    monkeypatch.setattr(supabase_auth, "is_configured", lambda: True)
+    monkeypatch.setattr(supabase_auth, "send_email_otp", broken)
+    email = unique_email()
+    await _signup(client, email)  # sign-up itself still succeeds
+    r = await client.post("/api/auth/otp/request", json={"email": email})
+    assert r.status_code == 503
+    assert "couldn't send" in r.json()["error"].lower()
+
+
+def _jwt(claims: dict) -> str:
+    import base64
+    import json
+
+    enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")  # noqa: E731
+    return f"{enc({'alg': 'HS256'})}.{enc(claims)}.sig"
+
+
+def test_project_url_falls_back_to_key_ref(monkeypatch) -> None:
+    """A missing SUPABASE_URL once silently switched email codes off."""
+    from types import SimpleNamespace
+
+    def settings(url, key):
+        return SimpleNamespace(supabase_url=url, supabase_anon_key=None, supabase_service_role_key=key)
+
+    monkeypatch.setattr(supabase_auth, "get_settings", lambda: settings(None, _jwt({"ref": "abcdefghijklmnopqrst"})))
+    assert supabase_auth.is_configured()
+    assert supabase_auth._project_url() == "https://abcdefghijklmnopqrst.supabase.co"
+
+    monkeypatch.setattr(supabase_auth, "get_settings", lambda: settings("https://x.supabase.co/", "k"))
+    assert supabase_auth._project_url() == "https://x.supabase.co"
+
+    monkeypatch.setattr(supabase_auth, "get_settings", lambda: settings(None, "sb_secret_opaque"))
+    assert not supabase_auth.is_configured()
+
+    monkeypatch.setattr(supabase_auth, "get_settings", lambda: settings(None, _jwt({"ref": "../evil"})))
+    assert not supabase_auth.is_configured()

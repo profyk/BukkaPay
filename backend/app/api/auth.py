@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
 from app.core.errors import ApiError
+from app.core.logging import log
 from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.integrations import supabase_auth
@@ -99,7 +100,13 @@ async def request_otp(body: OtpRequestRequest, db: AsyncSession = Depends(get_db
     # Codes only confirm an email (a new sign-up); they are not a way to sign
     # in. Same answer either way, so this can't be used to find accounts.
     if user is not None and not user.verified:
-        await auth_service.send_email_code(email)
+        try:
+            await auth_service.send_email_code(email)
+        except ApiError:
+            raise
+        except Exception as e:
+            log.error("email_code_send_failed", error=type(e).__name__)
+            raise ApiError("We couldn't send the code just now. Please try again in a minute.", status_code=503) from e
     return {"success": True, "message": "If this email is waiting for confirmation, a code has been sent."}
 
 
