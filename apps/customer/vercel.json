@@ -7,7 +7,7 @@
   "trailingSlash": false,
   "rewrites": [
     {
-      "source": "/((?!_expo/|assets/|.*\\.[a-z0-9]+$).*)",
+      "source": "/(.*)",
       "destination": "/index.html"
     }
   ],
