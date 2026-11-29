@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from "react"
-import { Switch, Route, Router as WouterRouter } from "wouter"
+import { Switch, Route, Router as WouterRouter, useLocation } from "wouter"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Toaster } from "@/components/ui/toaster"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -15,12 +15,17 @@ class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
           <p className="text-4xl">⚠️</p>
           <h2 className="text-xl font-bold">Something went wrong on this page</h2>
           <p className="text-sm text-muted-foreground max-w-sm">{(this.state.error as any).message}</p>
-          <button
-            className="mt-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90"
-            onClick={() => this.setState({ error: null })}
-          >
-            Try again
-          </button>
+          <div className="mt-2 flex gap-2">
+            <button
+              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90"
+              onClick={() => this.setState({ error: null })}
+            >
+              Try again
+            </button>
+            <a href={import.meta.env.BASE_URL} className="px-4 py-2 rounded-lg border text-sm font-semibold hover:bg-muted">
+              Back to dashboard
+            </a>
+          </div>
         </div>
       )
     }
@@ -34,6 +39,8 @@ import UsersPage from "@/pages/users"
 import TransactionsPage from "@/pages/transactions"
 import KycPage from "@/pages/kyc"
 import AuditLogsPage from "@/pages/audit-logs"
+import SecurityPage from "@/pages/security"
+import { DangerCodeDialog } from "@/components/DangerCodeDialog"
 import WalletsPage from "@/pages/wallets"
 import CardsPage from "@/pages/cards"
 import WebsitePage from "@/pages/website"
@@ -97,6 +104,7 @@ function Router() {
       <Route path="/transactions"   component={TransactionsPage} />
       <Route path="/kyc"            component={KycPage} />
       <Route path="/audit-logs"     component={AuditLogsPage} />
+      <Route path="/security"       component={SecurityPage} />
       <Route path="/wallets"        component={WalletsPage} />
       <Route path="/cards"          component={CardsPage} />
       <Route path="/website"        component={WebsitePage} />
@@ -142,15 +150,20 @@ function Router() {
   )
 }
 
+/** A crash on one page must not blank the others: the boundary resets on every navigation. */
+function RoutedErrorBoundary() {
+  const [location] = useLocation()
+  return <PageErrorBoundary key={location}><Router /></PageErrorBoundary>
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <PageErrorBoundary>
-            <Router />
-          </PageErrorBoundary>
+          <RoutedErrorBoundary />
         </WouterRouter>
+        <DangerCodeDialog />
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>

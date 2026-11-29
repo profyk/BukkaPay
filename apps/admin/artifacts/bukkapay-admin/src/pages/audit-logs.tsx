@@ -29,6 +29,9 @@ export default function AuditLogsPage() {
           { header: "Actor", cell: (l) => <div><p className="font-medium">{l.actorEmail ?? (l.actorType === "master_key" ? "Master key" : l.actorType)}</p><p className="text-xs text-muted-foreground">{l.actorType}</p></div> },
           { header: "Action", cell: (l) => <Badge variant={tone(l.action) as any} className="font-mono text-xs">{l.action}</Badge> },
           { header: "Target", cell: (l) => l.targetId ? <span className="font-mono text-xs">{l.targetType}: {l.targetId.slice(0, 12)}</span> : "—" },
+          { header: "Reason", cell: (l) => l.details?.reason
+              ? <div className="max-w-xs"><Badge variant="warning" className="mb-1 text-[10px]">Danger code</Badge><p className="text-xs">{l.details.reason}</p></div>
+              : <span className="text-muted-foreground">—</span> },
           { header: "Details", cell: (l) => <pre className="text-xs whitespace-pre-wrap max-w-md max-h-32 overflow-auto">{JSON.stringify(l.details?.body ?? l.details, null, 1)}</pre> },
           { header: "IP", cell: (l) => <span className="font-mono text-xs">{l.ip ?? "—"}</span> },
         ]}

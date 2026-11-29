@@ -62,6 +62,8 @@ class AdminMeResponse(CamelModel):
     email: str | None
     permissions: list[str] = []
     mfa_enabled: bool = False
+    danger_code_set: bool = False
+    danger_code_set_at: OptionalJsDateTime = None
 
 
 class CreateAdminRequest(CamelModel):

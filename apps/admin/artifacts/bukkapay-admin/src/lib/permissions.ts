@@ -14,6 +14,8 @@ export interface AdminMe {
   role?: AdminRole;
   permissions?: string[];
   mfaEnabled?: boolean;
+  dangerCodeSet?: boolean;
+  dangerCodeSetAt?: string | null;
 }
 
 /** Permission flags derived from the backend's role → permission map

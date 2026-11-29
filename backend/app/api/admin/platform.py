@@ -7,7 +7,6 @@ from app.schemas.admin import (
     AdminClaimsListResponse,
     AdminMerchantsListResponse,
     AdminStatsResponse,
-    AuditLogsResponse,
     PlatformWalletResponse,
     SavingsGroupsListResponse,
     UpdatePricingRequest,
@@ -78,12 +77,6 @@ async def get_platform_wallet(
     return PlatformWalletResponse.model_validate({
         "balances": [{"currency": c.currency, "balance": c.balance} for c in cards],
     })
-
-
-@router.get("/audit-logs")
-async def audit_logs(_ctx: AdminContext = Depends(require("audit.view"))) -> AuditLogsResponse:
-    # Placeholder — no audit_logs table yet, matching the Node stub exactly.
-    return AuditLogsResponse.model_validate({"logs": [], "pagination": {"page": 1, "limit": 50, "total": 0, "pages": 0}})
 
 
 @router.get("/claims")

@@ -6,12 +6,12 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.admin.deps import AdminContext, admin_auth
+from app.api.admin.deps import AdminContext, admin_auth, audit_mutation
 from app.board import service as svc
 from app.board.permissions import ROLES
 from app.core.errors import ApiError
@@ -22,9 +22,13 @@ from app.schemas.base import CamelModel
 router = APIRouter(prefix="/board", tags=["admin-board"])
 
 
-async def owner(ctx: AdminContext = Depends(admin_auth)) -> AdminContext:
+async def owner(request: Request, ctx: AdminContext = Depends(admin_auth),
+                db: AsyncSession = Depends(get_db)) -> AdminContext:
     if ctx.is_master_key or ctx.role != "super_admin":
         raise ApiError("Only the owner manages the board portal", status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        # Same audit row (and danger code for revoke/delete) as every other admin change.
+        await audit_mutation(request, ctx, db, permission="board.owner")
     return ctx
 
 

@@ -803,9 +803,12 @@ async def ledger_accounts(prefix: str | None = Query(default=None), _=Depends(re
 @router.get("/ledger/summary")
 async def ledger_summary(_=Depends(require("ledger.view")), db: AsyncSession = Depends(get_db)):
     """Balances by account family and currency (each currency on its own)."""
+    # Group by the labelled column: with bound parameters, split_part(code, $1, $2) in SELECT and
+    # split_part(code, $3, $4) in GROUP BY are different expressions to Postgres (500 in production).
+    family = func.split_part(LedgerAccount.code, ":", 1).label("family")
     rows = (await db.execute(select(
-        func.split_part(LedgerAccount.code, ":", 1), LedgerAccount.currency, func.sum(LedgerAccount.balance),
-        func.count()).group_by(func.split_part(LedgerAccount.code, ":", 1), LedgerAccount.currency))).all()
+        family, LedgerAccount.currency, func.sum(LedgerAccount.balance), func.count(),
+    ).group_by(family, LedgerAccount.currency).order_by(family, LedgerAccount.currency))).all()
     return [{"family": f, "currency": c, "balance": str(b), "accounts": n} for f, c, b, n in rows]
 
 

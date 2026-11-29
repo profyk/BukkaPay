@@ -89,6 +89,43 @@ async def confirm_mfa(
     return await svc.confirm_mfa(db, admin_id=str(ctx.admin.id), otp=body.otp)
 
 
+class DangerCodeRequest(CamelModel):
+    code: str
+    # Proof it's really this admin: their authenticator code (or, before MFA
+    # is enrolled outside production, their password).
+    otp: str | None = None
+    password: str | None = None
+
+
+@router.post("/auth/danger-code", dependencies=[Depends(rate_limit("admin-danger-code", 10, 3600))])
+async def set_danger_code(
+    body: DangerCodeRequest, request: Request, ctx: AdminContext = Depends(admin_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Set or change this admin's danger code. Needs a fresh authenticator code."""
+    from datetime import UTC, datetime
+
+    from app.business.mfa import verify_totp
+    from app.core.security import verify_secret
+    from app.governance import danger
+
+    if ctx.is_master_key or ctx.admin is None:
+        raise ApiError("Personal admin session required", status_code=401)
+    admin = ctx.admin
+    if admin.mfa_enabled and admin.mfa_secret:
+        if not body.otp or not verify_totp(admin.mfa_secret, body.otp.strip()):
+            raise ApiError("That authenticator code is not right", status_code=403)
+    elif not body.password or not verify_secret(body.password, admin.password)[0]:
+        raise ApiError("Confirm with your password", status_code=403)
+    changed = admin.danger_code_hash is not None
+    admin.danger_code_hash = danger.hash_code(body.code)
+    admin.danger_code_set_at = datetime.now(UTC)
+    await ctx.audit(db, "admin.danger_code.changed" if changed else "admin.danger_code.set",
+                    target_type="admin", target_id=admin.id, details={"ip": ctx.ip})
+    await db.flush()
+    return {"success": True, "dangerCodeSet": True, "setAt": admin.danger_code_set_at.isoformat()}
+
+
 @router.get("/auth/me")
 async def me(ctx: AdminContext = Depends(admin_auth)) -> AdminMeResponse:
     perms = sorted(ctx.permissions)
@@ -98,6 +135,8 @@ async def me(ctx: AdminContext = Depends(admin_auth)) -> AdminMeResponse:
     return AdminMeResponse.model_validate({
         "id": str(ctx.admin.id), "role": ctx.admin.role, "name": ctx.admin.name, "email": ctx.admin.email,
         "permissions": perms, "mfaEnabled": ctx.admin.mfa_enabled,
+        "dangerCodeSet": ctx.admin.danger_code_hash is not None,
+        "dangerCodeSetAt": ctx.admin.danger_code_set_at,
     })
 
 

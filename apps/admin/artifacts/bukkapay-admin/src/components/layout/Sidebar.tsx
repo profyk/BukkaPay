@@ -6,7 +6,7 @@ import {
   Link2, Store, Megaphone, ChevronRight,
   ShieldCheck, Settings2, Globe2, PlaneTakeoff, Route as RouteIcon,
   Stamp, BookOpen, Scale, BadgeCheck, Map as MapIcon, Coins, Landmark, PlugZap, Waypoints,
-  ShieldAlert, Gavel, TrendingUp, HandCoins, LifeBuoy, Building2, BookMarked, Presentation,
+  ShieldAlert, Gavel, TrendingUp, HandCoins, LifeBuoy, Building2, BookMarked, Presentation, KeyRound,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
@@ -100,6 +100,7 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
       { href: "/compliance",       label: "Compliance",       icon: ShieldAlert, perm: "compliance.view" },
       { href: "/audit-logs",       label: "Audit Log",        icon: ScrollText,  perm: "audit.view" },
       { href: "/admin-management", label: "Admins & Roles",   icon: ShieldCheck, perm: "admins.manage" },
+      { href: "/security",         label: "My Security",      icon: KeyRound,    perm: "dashboard.view" },
     ],
   },
   {

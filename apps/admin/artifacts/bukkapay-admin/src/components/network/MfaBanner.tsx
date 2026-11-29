@@ -55,3 +55,22 @@ export function MfaBanner() {
     </div>
   )
 }
+
+/** Shown (once MFA is on) until the admin sets a danger code: in production
+ *  every destructive action is refused until they do. */
+export function DangerCodeBanner() {
+  const { data: me } = useAdminMe()
+  const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "")
+  if (!me || me.role === "master" || me.mfaEnabled === false || me.dangerCodeSet !== false) return null
+  if (typeof window !== "undefined" && window.location.pathname.endsWith("/security")) return null
+  return (
+    <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-destructive/40 bg-destructive/5 p-4 text-sm sm:flex-row sm:items-center">
+      <ShieldAlert className="w-5 h-5 text-destructive shrink-0" />
+      <div className="flex-1">
+        <p className="font-semibold">Set your danger code</p>
+        <p className="text-muted-foreground">Deleting, freezing, cancelling, rejecting and publishing need your personal danger code and a reason.</p>
+      </div>
+      <a href={`${base}/security`}><Button size="sm" variant="destructive">Set it now</Button></a>
+    </div>
+  )
+}

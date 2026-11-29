@@ -117,25 +117,39 @@ def require(permission: str):
         if not ctx.can(permission):
             raise ApiError(f"Missing permission: {permission}", status_code=403)
         if request.method not in ("GET", "HEAD", "OPTIONS"):
-            import json
-
-            raw = await request.body()
-            try:
-                body = json.loads(raw) if raw else None
-            except ValueError:
-                body = {"_non_json_bytes": len(raw)}
-            route = request.scope.get("route")
-            params = dict(request.path_params)
-            await ctx.audit(
-                db, f"{request.method} /api/admin{route.path}" if route is not None
-                else f"{request.method} {request.url.path}",
-                target_type=next(iter(params), None), target_id=next(iter(params.values()), None),
-                details={"permission": permission, "params": params, "body": _redact(body),
-                         "query": dict(request.query_params)},
-            )
+            await audit_mutation(request, ctx, db, permission=permission)
         return ctx
 
     return dependency
+
+
+async def audit_mutation(request: Request, ctx: AdminContext, db: AsyncSession, *, permission: str) -> None:
+    """Danger-code check (deletes, blocks, cancellations, publishing…) and the
+    audit-log row, in the same transaction as the action."""
+    import json
+
+    from app.governance import danger
+
+    admin_path = danger.admin_route_path(request)
+    reason = None
+    if admin_path is not None and danger.is_dangerous(request.method, admin_path):
+        reason = await danger.confirm(request, ctx)
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw else None
+    except ValueError:
+        body = {"_non_json_bytes": len(raw)}
+    params = dict(request.path_params)
+    details = {"permission": permission, "params": params, "body": _redact(body),
+               "query": dict(request.query_params)}
+    if reason is not None:
+        details["reason"] = reason
+        details["danger_code"] = "confirmed"
+    await ctx.audit(
+        db, f"{request.method} /api/admin{admin_path}" if admin_path is not None
+        else f"{request.method} {request.url.path}",
+        target_type=next(iter(params), None), target_id=next(iter(params.values()), None), details=details,
+    )
 
 
 async def super_admin_or_master_key(ctx: AdminContext = Depends(admin_auth)) -> AdminContext:

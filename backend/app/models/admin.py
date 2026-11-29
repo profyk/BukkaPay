@@ -24,6 +24,9 @@ class AdminUser(Base, CreatedOnlyMixin):
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     mfa_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_login_at: Mapped[OptionalTimestamp]
+    # Danger code (app.governance.danger): hashed, asked with a reason before destructive actions.
+    danger_code_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    danger_code_set_at: Mapped[OptionalTimestamp]
     # Organisation (app.models.org / app.governance.scope)
     department_id: Mapped[UUIDFk | None] = mapped_column(UUID(as_uuid=True), ForeignKey("departments.id",
                                                                                       ondelete="SET NULL"))

@@ -163,16 +163,20 @@ async def merchant(db: AsyncSession, m: Merchant, *, days: int = 30) -> dict:
 
     sales, count, customers, refunds = await totals(start, now)
     psales, pcount, pcustomers, _ = await totals(prev, start)
+    # Labelled columns, grouped by label: timezone($1, created_at) in SELECT and timezone($2, created_at)
+    # in GROUP BY are different expressions to Postgres once the time zone is a bound parameter.
     local = func.timezone(tz, mt.created_at)
-    day = cast(local, Date)
+    day = cast(local, Date).label("day")
+    hour = func.extract("hour", local).label("hour")
+    dow = func.extract("isodow", local).label("dow")
     daily = {d: {"sales": s, "count": c} for d, s, c in (await db.execute(
         select(day, func.sum(mt.amount), func.count()).where(paid, mt.created_at >= start).group_by(day))).all()}
     hours = {int(h): (Decimal(s), int(c)) for h, s, c in (await db.execute(
-        select(func.extract("hour", local), func.sum(mt.amount), func.count()).where(paid, mt.created_at >= start)
-        .group_by(func.extract("hour", local)))).all()}
+        select(hour, func.sum(mt.amount), func.count()).where(paid, mt.created_at >= start)
+        .group_by(hour))).all()}
     weekdays = {int(d): (Decimal(s), int(c)) for d, s, c in (await db.execute(
-        select(func.extract("isodow", local), func.sum(mt.amount), func.count()).where(paid, mt.created_at >= start)
-        .group_by(func.extract("isodow", local)))).all()}
+        select(dow, func.sum(mt.amount), func.count()).where(paid, mt.created_at >= start)
+        .group_by(dow))).all()}
     per_payer = (select(mt.payer_id, func.count().label("n")).where(paid, mt.created_at >= start,
                                                                      mt.payer_id.is_not(None))
                  .group_by(mt.payer_id).subquery())

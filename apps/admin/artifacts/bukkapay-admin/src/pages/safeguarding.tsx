@@ -17,7 +17,7 @@ const STALE_HOURS = 36
 export default function SafeguardingPage() {
   const perms = usePermissions()
   const report = useApi<Row[]>(["reserves"], "/admin/treasury/reserves")
-  const custodians = useApi<Custodian[]>(["custodians"], "/admin/network/custodians")
+  const custodians = useApi<{ custodians: Custodian[] }>(["custodians"], "/admin/network/custodians")
   const action = useAction([["reserves"]])
   const [open, setOpen] = useState(false)
   const rows = report.data ?? []
@@ -54,7 +54,7 @@ export default function SafeguardingPage() {
       <FormDialog open={open} onOpenChange={setOpen} title="Record custodian balance"
         description="Enter the closing balance from the custodian's statement or API for one currency."
         fields={[
-          { name: "custodianId", label: "Custodian", type: "select", required: true, options: (custodians.data ?? []).map((c) => ({ value: c.id, label: `${c.name} (${c.countryCode})` })) },
+          { name: "custodianId", label: "Custodian", type: "select", required: true, options: (custodians.data?.custodians ?? []).map((c) => ({ value: c.id, label: `${c.name} (${c.countryCode})` })) },
           { name: "currency", label: "Currency", type: "select", required: true, options: ["ZAR", "BWP", "USD"].map((c) => ({ value: c, label: c })) },
           { name: "balance", label: "Balance", required: true, placeholder: "1250000.00" },
           { name: "asOf", label: "As of (YYYY-MM-DD HH:MM, UTC)", required: true, placeholder: "2026-11-22 23:59" },
