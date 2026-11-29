@@ -131,14 +131,14 @@ async def audit_mutation(request: Request, ctx: AdminContext, db: AsyncSession, 
     from app.governance import danger
 
     admin_path = danger.admin_route_path(request)
-    reason = None
-    if admin_path is not None and danger.is_dangerous(request.method, admin_path):
-        reason = await danger.confirm(request, ctx)
     raw = await request.body()
     try:
         body = json.loads(raw) if raw else None
     except ValueError:
         body = {"_non_json_bytes": len(raw)}
+    reason = None
+    if admin_path is not None and danger.is_dangerous(request.method, admin_path, body):
+        reason = await danger.confirm(request, ctx)
     params = dict(request.path_params)
     details = {"permission": permission, "params": params, "body": _redact(body),
                "query": dict(request.query_params)}

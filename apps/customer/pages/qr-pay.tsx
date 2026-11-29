@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { Redirect, useRouter, useLocalSearchParams } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useToast } from "../hooks/use-toast";
 import { sendMoney, fetchCards, lookupRecipient, resolveMerchantQr, payMerchantQr, type ResolvedQr } from "../lib/api";
@@ -71,10 +71,7 @@ export default function QRPay() {
       })();
       return () => { cancelled = true; };
     }
-    if (!incomingWalletId) {
-      router.replace("/(tabs)/scan" as any);
-      return;
-    }
+    if (!incomingWalletId) return; // rendered as <Redirect> below (navigating here crashed a cold page load)
     let cancelled = false;
     (async () => {
       try {
@@ -139,6 +136,10 @@ export default function QRPay() {
       setLoading(false);
     }
   };
+
+  // Opened without a scan: go to the one real scanner. A <Redirect> waits for the router to mount;
+  // router.replace() in an effect crashed a fresh page load ("navigate before mounting the Root Layout").
+  if (!merchantPayload && !params.walletId) return <Redirect href={"/(tabs)/scan" as any} />;
 
   if (stage === "loading") {
     return (

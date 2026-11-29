@@ -44,7 +44,7 @@ export async function fetchTransactions(limit?: number) {
 
 export type PublicCountry = {
   code: string; name: string; region: string; status: "planned" | "pilot" | "live" | "suspended";
-  currency: string; dialCode?: string | null;
+  currency: string; dialCode?: string | null; flag?: string;
 };
 
 export async function fetchPublicCountries(): Promise<PublicCountry[]> {

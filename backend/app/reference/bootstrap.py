@@ -48,6 +48,10 @@ async def seed_reference_data(conn) -> None:
 
     for stmt, params in africa_seed.statements():
         await conn.execute(stmt, params)
+    from app.reference import world_seed
+
+    for stmt, params in world_seed.statements():
+        await conn.execute(stmt, params)
     for product, level, mn, mx, daily, monthly in seed.LIMITS:
         await conn.execute(insert(TransactionLimit).values(
             product=product, country_code="ZA", currency="ZAR", kyc_level=level,

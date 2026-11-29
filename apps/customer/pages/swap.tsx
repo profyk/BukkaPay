@@ -25,6 +25,7 @@ export default function Swap() {
   const [amount, setAmount] = useState("");
   const [quote, setQuote] = useState<SwapQuote | null>(null);
   const [quoting, setQuoting] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
   const [key, setKey] = useState(newIdempotencyKey());
 
@@ -32,12 +33,14 @@ export default function Swap() {
 
   useEffect(() => {
     setQuote(null);
+    setQuoteError(null);
     const n = Number(amount);
     if (!amount || !(n > 0) || from === to) return;
     const t = setTimeout(async () => {
       setQuoting(true);
       try { setQuote(await swapQuote(from, to, Number(amount).toFixed(2))); }
-      catch (e: any) { toast({ title: "No quote", description: e.message, variant: "destructive" }); }
+      // Inline, not a toast: a toast for the previous currency lingered next to the new, valid quote.
+      catch (e: any) { setQuoteError(e.message || "No quote right now"); }
       finally { setQuoting(false); }
     }, 400);
     return () => clearTimeout(t);
@@ -50,7 +53,7 @@ export default function Swap() {
     setKey(newIdempotencyKey());
     qc.invalidateQueries({ queryKey: ["cards"] });
     toast({ title: "Swapped", description: `${getCurrency(res.from).symbol}${res.debited} → ${getCurrency(res.to).symbol}${res.received}` });
-    router.back();
+    if (router.canGoBack()) router.back(); else router.replace("/(tabs)/wallet" as any);
   };
 
   const chip = (value: string, selected: string, set: (v: string) => void, disabled?: string) => (
@@ -86,6 +89,9 @@ export default function Swap() {
           <Text style={[st.label, { color: colors.textMuted }]}>To</Text>
           {chip(to, to, setTo, from)}
           {quoting && <ActivityIndicator color={PRIMARY} style={{ marginTop: 8 }} />}
+          {!quoting && quoteError && (
+            <Text accessibilityRole="alert" style={{ color: "#DC2626", marginTop: 8, fontSize: 13 }}>{quoteError}</Text>
+          )}
           {quote && (
             <View style={{ marginTop: 6, gap: 4 }}>
               <Text style={{ color: colors.text, fontSize: 28, fontWeight: "800" }}>{getCurrency(to).symbol}{quote.receive}</Text>

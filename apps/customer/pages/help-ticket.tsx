@@ -16,7 +16,9 @@ export default function HelpTicket() {
   const { colors } = useTheme();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const { data: t, isLoading } = useQuery({ queryKey: ["ticket", id], queryFn: () => fetchTicket(String(id)), refetchInterval: 15000 });
+  const { data: t, isLoading, isError } = useQuery({
+    queryKey: ["ticket", id], queryFn: () => fetchTicket(String(id)), refetchInterval: 15000, enabled: !!id, retry: 1,
+  });
   const [reply, setReply] = useState("");
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState("");
@@ -32,7 +34,16 @@ export default function HelpTicket() {
         <Text style={st.headerTitle} numberOfLines={1}>{t?.reference ?? "Request"}</Text>
         <View style={{ width: 40 }} />
       </View>
-      {isLoading || !t ? <ActivityIndicator color={PRIMARY} style={{ marginTop: 32 }} /> : (
+      {!id || isError ? (
+        <View style={{ alignItems: "center", padding: 32, gap: 12 }}>
+          <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700" }}>Request not found</Text>
+          <Text style={{ color: colors.textMuted, textAlign: "center" }}>Open it from Help Center → My requests.</Text>
+          <TouchableOpacity onPress={() => router.replace("/(screens)/help-center" as any)} accessibilityRole="button"
+            style={{ backgroundColor: PRIMARY, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 20 }}>
+            <Text style={{ color: "#fff", fontWeight: "600" }}>Go to Help Center</Text>
+          </TouchableOpacity>
+        </View>
+      ) : isLoading || !t ? <ActivityIndicator color={PRIMARY} style={{ marginTop: 32 }} /> : (
         <ScrollView contentContainerStyle={st.body} keyboardShouldPersistTaps="handled">
           <Text style={{ color: colors.text, fontSize: 18, fontWeight: "800" }}>{t.subject}</Text>
           <Text style={{ color: colors.textSecondary }}>{STATUS_LABEL[t.status]}</Text>

@@ -417,7 +417,7 @@ function CompleteProfileSheet({ visible, onCancel, onSubmit }: {
               onPress={() => setCountry(c.code)}
               accessibilityState={{ selected: country === c.code }}
             >
-              <Text style={{ color: colors.text, flex: 1 }}>{c.name}</Text>
+              <Text style={{ color: colors.text, flex: 1 }}>{c.flag ? `${c.flag} ` : ""}{c.name}</Text>
               <Text style={{ color: colors.textMuted }}>{c.currency}</Text>
               {country === c.code && <Ionicons name="checkmark-circle" size={20} color="#7C3AED" style={{ marginLeft: 8 }} />}
             </TouchableOpacity>

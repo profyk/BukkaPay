@@ -23,11 +23,12 @@ router = APIRouter(prefix="/api", tags=["public"])
 async def public_countries(db: AsyncSession = Depends(get_db)):
     countries = (await db.execute(select(Country).order_by(Country.region, Country.name))).scalars().all()
     from app.network.countries import OPERATING
+    from app.reference.world import flag
 
     # `open`: customers can sign up and sign in there. Apps list only open
     # countries at sign-up; the backend refuses the rest regardless.
     return [{"code": c.code, "name": c.name, "region": c.region, "status": c.status, "open": c.status in OPERATING,
-             "currency": c.default_currency, "dialCode": c.dial_code,
+             "currency": c.default_currency, "dialCode": c.dial_code, "flag": flag(c.code),
              "phoneLengths": c.phone_nsn_lengths or []} for c in countries]
 
 

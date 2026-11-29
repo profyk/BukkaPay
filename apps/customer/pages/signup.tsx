@@ -264,7 +264,7 @@ export default function Signup() {
                     }}
                   >
                     <Text style={{ color: residence === c.code ? "#5B21B6" : colors.text, fontWeight: "600" }}>
-                      {c.name} · {c.currency}{c.status === "pilot" ? " (pilot)" : ""}
+                      {c.flag ? `${c.flag} ` : ""}{c.name} · {c.currency}{c.status === "pilot" ? " (pilot)" : ""}
                     </Text>
                   </TouchableOpacity>
                 ))}

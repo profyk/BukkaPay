@@ -30,6 +30,16 @@ async function call<T>(method: string, path: string, body?: unknown, headers: Re
 /** True when the error means "top up first" (empty or short wallet). */
 export const needsTopUp = (e: unknown) => ["no_funds", "insufficient_funds"].includes((e as MoneyError)?.code ?? "");
 
+/** Bank / mobile-money options for the customer's own country (each country uses its own banks). */
+export type BankingOption = {
+  provider: string; name: string; capability: string; method: "bank" | "mobile_money" | "card";
+  currencies: string[]; status: "available" | "coming_soon"; route: string | null;
+};
+export type BankingOptions = { country: string | null; currency: string | null; topUp: BankingOption[]; withdraw: BankingOption[] };
+export const bankingOptions = () =>
+  call<BankingOptions>("GET", "/api/wallet/banking-options")
+    .catch(() => ({ country: null, currency: null, topUp: [], withdraw: [] } as BankingOptions));
+
 export const bankRailStatus = () => call<{ configured: boolean }>("GET", "/api/stitch/status").catch(() => ({ configured: false }));
 export const fetchBanks = () => call<{ banks: Bank[] }>("GET", "/api/stitch/banks").then((r) => r.banks || []).catch(() => [] as Bank[]);
 

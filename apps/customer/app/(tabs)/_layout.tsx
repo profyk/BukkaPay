@@ -2,6 +2,7 @@ import { Tabs } from "expo-router";
 import { View, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../lib/ThemeContext";
+import RequireAuth from "../../components/RequireAuth";
 
 const PRIMARY = "#7C3AED";
 
@@ -9,6 +10,7 @@ export default function TabLayout() {
   const { colors } = useTheme();
 
   return (
+    <RequireAuth>
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -82,6 +84,7 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+    </RequireAuth>
   );
 }
 

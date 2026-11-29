@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { View, Text, TouchableOpacity, Modal, StyleSheet, Platform, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../lib/ThemeContext";
@@ -39,6 +39,20 @@ export default function PinPrompt({ visible, title = "Enter your PIN", subtitle,
     if (pin.length >= 6) return;
     setPin((p) => p + key);
   };
+
+  // On a computer, the keyboard works too: digits, Backspace, Escape to cancel.
+  const keyRef = useRef(handleKey);
+  keyRef.current = handleKey;
+  useEffect(() => {
+    if (!visible || Platform.OS !== "web" || typeof window === "undefined") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); keyRef.current(e.key); }
+      else if (e.key === "Backspace") { e.preventDefault(); keyRef.current("del"); }
+      else if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, onCancel]);
 
   const handleSubmit = async (finalPin: string) => {
     setSubmitting(true);

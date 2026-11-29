@@ -227,3 +227,32 @@ def verify(issuer: CardIssuer, body: bytes, header: str | None) -> bool:
         return False
     expected = hmac.new(secret.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, given)
+
+
+async def for_customer(db, *, country: str | None, currency: str) -> CardIssuer:
+    """The issuer for a customer's card, by THEIR country (like banking: each
+    country uses its own partners). A card-issuing provider that is `live` and
+    `active` in the customer's country, has an adapter here and supports the
+    wallet currency wins; otherwise the one global issuer (CARD_ISSUER) issues
+    the card, so every wallet can still get one where that issuer is allowed."""
+    from sqlalchemy import select
+
+    from app.models.platform import PaymentProvider, ProviderCountry
+
+    if country:
+        rows = (await db.execute(
+            select(PaymentProvider.code, ProviderCountry.currencies)
+            .join(ProviderCountry, ProviderCountry.provider_id == PaymentProvider.id)
+            .where(ProviderCountry.country_code == country.upper(), ProviderCountry.status == "live",
+                   PaymentProvider.status == "active")
+            .where(ProviderCountry.capabilities.contains(["card_issuing"]))
+            .order_by(PaymentProvider.code)
+        )).all()
+        for code, currencies in rows:
+            issuer = by_code_or_none(code)
+            ccys = [c.upper() for c in (currencies or [])]
+            if issuer is not None and issuer.supports_currency(currency) and (not ccys or currency.upper() in ccys):
+                if code == "paymentology" and not get_settings().paymentology_enabled:
+                    continue
+                return issuer
+    return configured()

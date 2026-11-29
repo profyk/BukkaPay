@@ -6,10 +6,13 @@ import { ThemeProvider } from "../lib/ThemeContext";
 import { CurrencyProvider } from "../lib/CurrencyContext";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { installIdempotency } from "../lib/idempotency";
+import { installSessionGuard } from "../lib/sessionGuard";
 import PushBridge from "../components/PushBridge";
 
 // Every payment request carries an Idempotency-Key (see lib/idempotency).
 installIdempotency();
+// An expired session sends the customer to sign in instead of showing "Unauthorized" everywhere.
+installSessionGuard();
 
 export default function RootLayout() {
   return (

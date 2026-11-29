@@ -89,22 +89,28 @@ async def quote(db: AsyncSession, user: User, *, source_wallet_id: str, recipien
 
     rate = None
     spread = 0
-    if side == "send":
-        send = amount
-        if w_ccy == r_ccy:
-            receive = send
+    try:
+        if side == "send":
+            send = amount
+            if w_ccy == r_ccy:
+                receive = send
+            else:
+                q = await swap_service.quote(db, w_ccy, r_ccy, _dec(send, w_ccy))
+                receive, spread, rate = _minor(q.receive, r_ccy), _minor(q.spread, r_ccy), q.rate
+        elif side == "receive":
+            receive = amount
+            if w_ccy == r_ccy:
+                send = receive
+            else:
+                q = await swap_service.quote_for_target(db, w_ccy, r_ccy, _dec(receive, r_ccy))
+                send, spread, rate = _minor(q.amount, w_ccy), _minor(q.spread, r_ccy), q.rate
         else:
-            q = await swap_service.quote(db, w_ccy, r_ccy, _dec(send, w_ccy))
-            receive, spread, rate = _minor(q.receive, r_ccy), _minor(q.spread, r_ccy), q.rate
-    elif side == "receive":
-        receive = amount
-        if w_ccy == r_ccy:
-            send = receive
-        else:
-            q = await swap_service.quote_for_target(db, w_ccy, r_ccy, _dec(receive, r_ccy))
-            send, spread, rate = _minor(q.amount, w_ccy), _minor(q.spread, r_ccy), q.rate
-    else:
-        raise ApiError("side must be send or receive")
+            raise ApiError("side must be send or receive")
+    except ApiError as e:
+        if e.status_code == 409 and e.message.startswith("Swapping"):
+            # Same rate table as Swap, but here the customer is sending money abroad.
+            raise ApiError(f"Sending {w_ccy} to a {r_ccy} account isn't available yet", status_code=409) from e
+        raise
     if receive <= 0:
         raise ApiError("Amount is too small")
 

@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { Redirect, useRouter, useLocalSearchParams } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useToast } from "../hooks/use-toast";
 import { sendMoney, fetchCards } from "../lib/api";
@@ -25,9 +25,6 @@ export default function SendMoney() {
   // the app. This screen used to fake one here — a static icon labelled
   // "Camera QR scanning" with no actual camera behind it — so redirect to
   // the real one instead of rendering that.
-  useEffect(() => {
-    if (isFloatingButtonMode) router.replace("/(tabs)/scan" as any);
-  }, [isFloatingButtonMode]);
   const [walletId, setWalletId] = useState("");
   const [amount, setAmount] = useState("");
   const [selectedCard, setSelectedCard] = useState("");
@@ -130,6 +127,9 @@ export default function SendMoney() {
       setBankDetails({ accountName: "", accountNumber: "", bankName: "", country: "" });
     }
   };
+
+  // <Redirect> waits for the router to mount (router.replace in an effect crashed a fresh page load).
+  if (isFloatingButtonMode) return <Redirect href={"/(tabs)/scan" as any} />;
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.content}>

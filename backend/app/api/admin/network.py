@@ -131,6 +131,7 @@ class CountryPatch(CamelModel):
 async def list_countries(_=Depends(require("network.view")), db: AsyncSession = Depends(get_db)):
     from app.models.platform import ProviderCountry
     from app.reference.africa import COLLECT, PAYOUT
+    from app.reference.world import flag
 
     countries = (await db.execute(select(Country).order_by(Country.region, Country.name))).scalars().all()
     custodians = {
@@ -147,7 +148,7 @@ async def list_countries(_=Depends(require("network.view")), db: AsyncSession = 
     out = []
     for c in countries:
         caps = live.get(c.code, set())
-        out.append({**row(c), "hasActiveCustodian": c.code in custodians,
+        out.append({**row(c), "flag": flag(c.code), "hasActiveCustodian": c.code in custodians,
                     "liveCollection": bool(caps & set(COLLECT)), "livePayout": bool(caps & set(PAYOUT)),
                     "liveKyc": "kyc" in caps, "open": c.status in countries_mod.OPERATING})
     return out

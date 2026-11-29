@@ -19,7 +19,7 @@ import { useToast } from "../hooks/use-toast";
 import PinPrompt from "../components/PinPrompt";
 import { doSwap, newIdempotencyKey, swapQuote, type SwapQuote } from "../lib/trade";
 import {
-  bankRailStatus, fetchBanks, maskAccount, moveBetweenOwn, needsTopUp, rememberBank, savedBank, withdrawToBank,
+  bankRailStatus, bankingOptions, fetchBanks, maskAccount, moveBetweenOwn, needsTopUp, rememberBank, savedBank, withdrawToBank,
   type Bank, type BankDetails,
 } from "../lib/money";
 
@@ -289,7 +289,11 @@ function Withdraw({ wallets, colors, router }: { wallets: Wallet[]; colors: any;
   const qc = useQueryClient();
   const { toast } = useToast();
   const rail = useQuery({ queryKey: ["bank-rail"], queryFn: bankRailStatus, staleTime: 60_000 });
-  const banks = useQuery({ queryKey: ["banks"], queryFn: fetchBanks, staleTime: 3_600_000 });
+  // Each country uses its own banks: only offer a payout partner that's live in the customer's country.
+  const options = useQuery({ queryKey: ["banking-options"], queryFn: bankingOptions, staleTime: 60_000 });
+  const payout = options.data?.withdraw.find((o) => o.status === "available" && o.provider === "stitch");
+  const comingSoon = (options.data?.withdraw ?? []).filter((o) => o.status !== "available");
+  const banks = useQuery({ queryKey: ["banks"], queryFn: fetchBanks, staleTime: 3_600_000, enabled: !!payout });
   const zar = useMemo(() => wallets.filter((w) => w.currency === "ZAR"), [wallets]);
   const [walletId, setWalletId] = useState("");
   const [amount, setAmount] = useState("");
@@ -309,13 +313,18 @@ function Withdraw({ wallets, colors, router }: { wallets: Wallet[]; colors: any;
     });
   }, []);
 
-  if (rail.isLoading) return <ActivityIndicator color={colors.primary} style={{ marginTop: 30 }} />;
-  if (!rail.data?.configured) {
+  if (rail.isLoading || options.isLoading) return <ActivityIndicator color={colors.primary} style={{ marginTop: 30 }} />;
+  if (!rail.data?.configured || !payout) {
     return (
       <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={[st.navIcon, { backgroundColor: colors.primaryLight }]}><Ionicons name="time-outline" size={22} color={colors.primary} /></View>
         <Text style={[st.label, { color: colors.text }]}>Bank withdrawals are switching on soon</Text>
-        <Text style={[st.muted, { color: colors.textMuted }]}>We're finishing the connection with our banking partner. Your money is safe in your wallet, and you can still spend it with your Visa card, pay by QR, or send it to anyone on BukkaPay.</Text>
+        <Text style={[st.muted, { color: colors.textMuted }]}>
+          {comingSoon.length
+            ? `We're connecting ${comingSoon.map((o) => o.name).slice(0, 3).join(", ")} for withdrawals in your country.`
+            : "We're finishing the connection with a banking partner in your country."}
+          {" "}Your money is safe in your wallet, and you can still spend it with your Visa card, pay by QR, or send it to anyone on BukkaPay.
+        </Text>
         <TouchableOpacity style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => rail.refetch()}><Text style={st.btnText}>Check again</Text></TouchableOpacity>
       </View>
     );

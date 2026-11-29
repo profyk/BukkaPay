@@ -8,7 +8,7 @@ import {
 } from "@/components/network/kit"
 
 type Country = {
-  code: string; name: string; region: string; defaultCurrency: string; status: string; dialCode?: string
+  code: string; name: string; region: string; defaultCurrency: string; status: string; dialCode?: string; flag?: string
   complianceApproved: boolean; hasActiveCustodian: boolean; liveCollection: boolean; livePayout: boolean
   liveKyc: boolean; open: boolean; iso3?: string; regionalBlocs?: string[]
 }
@@ -30,7 +30,7 @@ type Detail = {
   blocs: { code: string; name: string }[]
 }
 
-const REGIONS = ["Africa", "Europe", "Americas", "Middle East", "Asia", "Oceania", "all"]
+const REGIONS = ["open", "Africa", "Europe", "Americas", "Middle East", "Asia", "Oceania", "all"]
 const LICENCE_MODELS = ["own_licence", "partner_bank", "psp_partner", "emi_passport", "sandbox_exemption", "other"]
 const COVERAGE_STATUSES = ["planned", "contracting", "sandbox", "live", "suspended"]
 
@@ -43,7 +43,7 @@ export default function NetworkCountriesPage() {
   const [query, setQuery] = useState("")
 
   const rows = useMemo(() => (data ?? [])
-    .filter((c) => regionFilter === "all" || c.region === regionFilter)
+    .filter((c) => regionFilter === "all" || (regionFilter === "open" ? c.open : c.region === regionFilter))
     .filter((c) => !query || `${c.name} ${c.code} ${c.defaultCurrency}`.toLowerCase().includes(query.toLowerCase())),
   [data, regionFilter, query])
   const counts = (s: string) => (data ?? []).filter((c) => c.status === s).length
@@ -51,7 +51,7 @@ export default function NetworkCountriesPage() {
   return (
     <Page
       title="Countries"
-      subtitle="Every African Union member is listed. A country stays locked (no sign-up, no sign-in) until its readiness checklist passes and a second admin approves the unlock."
+      subtitle="Every country in the world is listed. A country stays locked (no sign-up, no sign-in) until its readiness checklist passes; opening it needs your danger code and a second admin's approval (with theirs)."
       actions={<Button onClick={() => setCreating(true)}><Plus className="w-4 h-4 mr-2" />Add country</Button>}
     >
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -63,7 +63,7 @@ export default function NetworkCountriesPage() {
       <div className="flex flex-wrap gap-2 items-center">
         {REGIONS.map((r) => (
           <Button key={r} size="sm" variant={regionFilter === r ? "default" : "outline"} onClick={() => setRegionFilter(r)}>
-            {r === "all" ? "All" : r}
+            {r === "all" ? `All (${data?.length ?? 0})` : r === "open" ? `Open (${(data ?? []).filter((c) => c.open).length})` : r}
           </Button>
         ))}
         <div className="relative ml-auto w-64">
@@ -76,7 +76,7 @@ export default function NetworkCountriesPage() {
         columns={[
           { header: "Country", cell: (c) => (
             <button className="text-left" onClick={() => setSelected(c.code)}>
-              <p className="font-semibold hover:underline">{c.name}</p>
+              <p className="font-semibold hover:underline"><span aria-hidden className="mr-1.5">{c.flag}</span>{c.name}</p>
               <p className="text-xs text-muted-foreground">{c.code}{c.iso3 ? ` · ${c.iso3}` : ""}{c.dialCode ? ` · ${c.dialCode}` : ""}</p>
             </button>
           ) },

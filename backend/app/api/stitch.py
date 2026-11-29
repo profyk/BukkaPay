@@ -109,3 +109,21 @@ async def contribution_callback(
     ref: str = Query(default=""), id: str | None = Query(default=None), db: AsyncSession = Depends(get_db),
 ) -> RedirectResponse:
     return RedirectResponse(await svc.contribution_callback_redirect(db, ref=ref, payment_request_id=id))
+
+
+@router.get("/api/wallet/banking-options")
+async def banking_options(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> dict:
+    """The banks / mobile-money providers this customer can use, from THEIR country:
+    available ones carry the route to call; the rest are listed as coming soon."""
+    from sqlalchemy import select
+
+    from app.models.user import User
+    from app.models.wallet import WalletCard
+    from app.network import banking
+
+    user = await db.get(User, user_id)
+    default = (await db.execute(select(WalletCard.currency).where(
+        WalletCard.user_id == user_id, WalletCard.is_default.is_(True)))).scalar_one_or_none()
+    out = await banking.options(db, user.residence_country if user else None)
+    out["currency"] = default
+    return out

@@ -110,9 +110,32 @@ export default function CardScreen() {
     </View>
   );
 
-  if (!wallet) {
+  if (!wallets) {
     return <View style={[styles.container, { backgroundColor: colors.background }]}>{header}<ActivityIndicator color={colors.primary} /></View>;
   }
+
+  // Wallets loaded but none matches the link (no walletId, or not theirs): say so instead of spinning forever.
+  if (!wallet) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        {header}
+        <View style={{ alignItems: "center", padding: 32, gap: 12 }}>
+          <Ionicons name="card-outline" size={40} color={colors.textMuted} />
+          <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700", textAlign: "center" }}>
+            Card not found
+          </Text>
+          <Text style={{ color: colors.textMuted, textAlign: "center" }}>
+            Open a wallet from the Cards tab to see its card.
+          </Text>
+          <TouchableOpacity onPress={() => router.replace("/(tabs)/wallet" as any)} accessibilityRole="button"
+            style={{ marginTop: 8, backgroundColor: colors.primary, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 20 }}>
+            <Text style={{ color: "#FFFFFF", fontWeight: "600" }}>Go to Cards</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
 
   if (!issuedId) {
     return (

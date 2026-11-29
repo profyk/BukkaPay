@@ -91,6 +91,12 @@ async def initiate_topup(
     card = await _get_user_card(db, wallet_card_id, user_id)
     if card.currency != STITCH_CURRENCY:
         raise ApiError(f"Bank top-ups are only available for {STITCH_CURRENCY} wallets")
+    from app.network import banking
+
+    owner = await db.get(User, user_id)
+    # Each country uses its own banks: Stitch only for customers where it's live (South Africa).
+    await banking.require_live(db, provider="stitch", country=owner.residence_country if owner else None,
+                               capability="collect_bank", currency=card.currency)
     if card.frozen or card.blocked:
         raise ApiError("This card is restricted", status_code=403)
     user = await db.get(User, user_id)
@@ -233,6 +239,11 @@ async def withdraw(
     card = await _get_user_card(db, wallet_card_id, user_id)
     if card.currency != STITCH_CURRENCY:
         raise ApiError(f"Bank withdrawals are only available from {STITCH_CURRENCY} wallets")
+    from app.network import banking
+
+    owner = await db.get(User, user_id)
+    await banking.require_live(db, provider="stitch", country=owner.residence_country if owner else None,
+                               capability="payout_bank", currency=card.currency)
     if card.frozen or card.blocked or card.flagged:
         raise ApiError("This card is restricted", status_code=403)
     user = await db.get(User, user_id)

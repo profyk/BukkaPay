@@ -10,7 +10,7 @@ import { API_BASE } from "../lib/config";
 import { getAuthHeader } from "../lib/auth";
 import { fetchCards } from "../lib/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { bankRailStatus } from "../lib/money";
+import { bankRailStatus, bankingOptions } from "../lib/money";
 import { useTheme } from "../lib/ThemeContext";
 
 const BLUE  = "#1D4ED8";
@@ -27,7 +27,12 @@ export default function TopUp() {
   const qc = useQueryClient();
   // Is the bank partner (Stitch) switched on? Checked before any form is shown.
   const rail = useQuery({ queryKey: ["bank-rail"], queryFn: bankRailStatus, staleTime: 60_000 });
-  const bankReady = rail.data?.configured === true;
+  // Each country uses its own banks: the options come from the customer's country of residence.
+  const options = useQuery({ queryKey: ["banking-options"], queryFn: bankingOptions, staleTime: 60_000 });
+  const stitchTopUp = options.data?.topUp.find((o) => o.provider === "stitch" && o.status === "available");
+  const otherTopUps = (options.data?.topUp ?? []).filter((o) => o !== stitchTopUp);
+  const payout = options.data?.withdraw.find((o) => o.status === "available");
+  const bankReady = rail.data?.configured === true && !!stitchTopUp;
   const { toast } = useToast();
   const { colors, darkMode } = useTheme();
 
@@ -237,15 +242,16 @@ export default function TopUp() {
         <ScrollView style={{ flex: 1 }} contentContainerStyle={s.content}>
           <Text style={[s.sectionLabel, { color: MUTED }]}>Add Money</Text>
 
-          {rail.isSuccess && !bankReady && (
+          {rail.isSuccess && options.isSuccess && !bankReady && (
             <View style={[s.infoBox, { backgroundColor: darkMode ? "rgba(234,179,8,0.15)" : "#FEF3C7" }]}>
               <Ionicons name="time-outline" size={18} color="#B45309" />
               <Text style={[s.infoText, { color: darkMode ? "#FDE68A" : "#78350F" }]}>
-                Bank top-ups are switching on soon. Meanwhile, anyone can pay you with a payment link or your BukkaPay QR code.
+                Bank top-ups in your country are switching on soon. Meanwhile, anyone can pay you with a payment link or your BukkaPay QR code.
               </Text>
             </View>
           )}
 
+          {(stitchTopUp || !options.data?.topUp.length) && (
           <TouchableOpacity style={[s.optionCard, { backgroundColor: SURFACE, borderColor: BORDER }, !bankReady && { opacity: 0.5 }]}
             disabled={!bankReady} accessibilityState={{ disabled: !bankReady }} onPress={() => setSection("stitch")}>
             <View style={[s.optionIcon, { backgroundColor: BLUE }]}>
@@ -259,6 +265,23 @@ export default function TopUp() {
               <Text style={s.badgeText}>{rail.isLoading ? "…" : bankReady ? "Instant" : "Soon"}</Text>
             </View>
           </TouchableOpacity>
+          )}
+
+          {otherTopUps.map((o) => (
+            <View key={`${o.provider}-${o.method}`} style={[s.optionCard, { backgroundColor: SURFACE, borderColor: BORDER, opacity: 0.5 }]}
+              accessibilityState={{ disabled: true }}>
+              <View style={[s.optionIcon, { backgroundColor: o.method === "mobile_money" ? "#0EA5E9" : BLUE }]}>
+                <Ionicons name={o.method === "mobile_money" ? "phone-portrait-outline" : o.method === "card" ? "card-outline" : "business-outline"} size={22} color="#fff" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.optionTitle, { color: NAVY }]}>{o.method === "mobile_money" ? "Mobile money" : o.method === "card" ? "Debit card" : "Bank transfer"}</Text>
+                <Text style={[s.optionSub, { color: MUTED }]}>via {o.name}</Text>
+              </View>
+              <View style={[s.badge, { backgroundColor: darkMode ? "rgba(234,179,8,0.2)" : "#FEF3C7" }]}>
+                <Text style={[s.badgeText, { color: "#B45309" }]}>Soon</Text>
+              </View>
+            </View>
+          ))}
 
           <TouchableOpacity style={[s.optionCard, { backgroundColor: SURFACE, borderColor: BORDER }]} onPress={() => router.push("/(screens)/create-payment-link" as any)}>
             <View style={[s.optionIcon, { backgroundColor: "#8B5CF6" }]}>
@@ -292,7 +315,7 @@ export default function TopUp() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[s.optionTitle, { color: "#EA580C" }]}>Withdraw to Bank</Text>
-              <Text style={[s.optionSub, { color: MUTED }]}>Send to your bank account via Stitch</Text>
+              <Text style={[s.optionSub, { color: MUTED }]}>{payout ? `Send to your bank account via ${payout.name}` : "Coming soon in your country"}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={MUTED} />
           </TouchableOpacity>

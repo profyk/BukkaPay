@@ -99,7 +99,7 @@ async def issue_for_wallet(db: AsyncSession, wallet_card_id) -> IssuedCard | Non
     if card is None:
         wallet = await default_wallet(db, user, fallback=wallet) or wallet
     try:
-        issuer = issuers.configured()
+        issuer = await issuers.for_customer(db, country=user.residence_country, currency=wallet.currency)
     except issuers.IssuerUnavailable:
         return None
     if not issuer.supports_currency(wallet.currency):

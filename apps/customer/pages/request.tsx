@@ -7,11 +7,19 @@ import { getCurrentUser, getAuthToken } from "../lib/auth";
 import { API_BASE, APP_URL } from "../lib/config";
 import * as Clipboard from "expo-clipboard";
 import { useTheme } from "../lib/ThemeContext";
+import { useQuery } from "@tanstack/react-query";
+import { fetchCards } from "../lib/api";
+import { getCurrency } from "../lib/currency";
 
 export default function Request() {
   const router = useRouter();
   const { toast } = useToast();
   const { colors } = useTheme();
+  // Requests are in the customer's own wallet currency, not a hard-coded "$"/ZAR.
+  const { data: wallets = [] } = useQuery({ queryKey: ["cards"], queryFn: fetchCards });
+  const defaultWallet = (wallets as any[]).find((w) => w.isDefault) ?? (wallets as any[])[0];
+  const currency: string = defaultWallet?.currency ?? "ZAR";
+  const symbol = getCurrency(currency as any).symbol;
   const [amount, setAmount] = useState("0");
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("");
@@ -64,22 +72,25 @@ export default function Request() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ amount, currency: "ZAR", recipientName, recipientPhone }),
+        body: JSON.stringify({ amount, currency, recipientName, recipientPhone }),
       });
 
-      if (!response.ok) throw new Error("Failed to create request");
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || "Couldn't create the request");
+      }
 
       const request = await response.json();
       setRequestId(request.id);
       setStep("share");
       toast({ title: "Success", description: "Payment request created!" });
-    } catch {
-      toast({ title: "Error", description: "Error creating payment request", variant: "destructive" });
+    } catch (e: any) {
+      toast({ title: "Error", description: e?.message || "Couldn't create the request", variant: "destructive" });
     }
   };
 
-  // Requests go to a BukkaPay user: the link opens their incoming requests.
-  const requestLink = `${APP_URL}/request?id=${requestId}`;
+  // The link opens the request itself (pay.tsx reads ?id=), not an empty "new request" form.
+  const requestLink = `${APP_URL}/pay?id=${requestId}`;
 
   const handleCopyLink = async () => {
     try {
@@ -90,7 +101,7 @@ export default function Request() {
 
   const handleShareLink = async () => {
     try {
-      await Share.share({ message: `I'm requesting R${amount} payment from you via BukkaPay. Click here to pay: ${requestLink}` });
+      await Share.share({ message: `I'm requesting ${symbol}${amount} from you via BukkaPay. Click here to pay: ${requestLink}` });
     } catch {}
   };
 
@@ -128,7 +139,7 @@ export default function Request() {
           />
 
           <View style={styles.amountDisplay}>
-            <Text style={[styles.amountDollar, { color: colors.textMuted }]}>$</Text>
+            <Text style={[styles.amountDollar, { color: colors.textMuted }]}>{symbol}</Text>
             <Text style={[styles.amountValue, { color: colors.text }]}>{amount}</Text>
           </View>
 

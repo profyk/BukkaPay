@@ -10,16 +10,17 @@ import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import { API_BASE } from "../lib/config";
+import { useQuery } from "@tanstack/react-query";
+import { fetchCards } from "../lib/api";
+import { getCurrency } from "../lib/currency";
+import { linkUrl } from "../lib/paymentLinks";
 import { getAuthHeader } from "../lib/auth";
 import { getCurrentUser } from "../lib/auth";
 import { useTheme } from "../lib/ThemeContext";
 
 const PRIMARY = "#7C3AED";
 const GREEN = "#10B981";
-const CURRENCY = "ZAR";
-const CURRENCY_SYMBOL = "R";
 const NUMPAD = ["1","2","3","4","5","6","7","8","9",".","0","⌫"];
-const SHARE_URL_BASE = "https://app.bukkapay.com/pay";
 
 type Step = 1 | 2 | 3;
 
@@ -81,7 +82,11 @@ export default function CreatePaymentLink() {
     })();
   }, []);
 
-  const sym = CURRENCY_SYMBOL;
+  // The link is in the customer's own wallet currency (ZAR, BWP, USD…), not always rand.
+  const { data: wallets = [] } = useQuery({ queryKey: ["cards"], queryFn: fetchCards });
+  const defaultWallet = (wallets as any[]).find((w) => w.isDefault) ?? (wallets as any[])[0];
+  const CURRENCY: string = defaultWallet?.currency ?? "ZAR";
+  const sym = getCurrency(CURRENCY as any).symbol;
 
   const handleNumpad = (key: string) => {
     if (key === "⌫") { setAmount(p => p.length <= 1 ? "0" : p.slice(0, -1)); return; }
@@ -180,7 +185,8 @@ export default function CreatePaymentLink() {
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || "Failed to create link"); }
       const data = await res.json();
-      setCreatedLink({ ...data, shareUrl: `${SHARE_URL_BASE}/${data.id}` });
+      // The API's paymentUrl (pay.bukkapay.com/<id>) is the public page payers open.
+      setCreatedLink({ ...data, shareUrl: linkUrl(data) });
       setStep(3);
     } catch (e: any) {
       setCreateError(e.message);

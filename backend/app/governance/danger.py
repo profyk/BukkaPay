@@ -76,8 +76,17 @@ DANGEROUS: set[tuple[str, str]] = {
 _WEAK = {"12345678", "87654321", "01234567", "123456", "654321", "1234567", "7654321", "000000", "0000000"}
 
 
-def is_dangerous(method: str, admin_path: str) -> bool:
-    return method == "DELETE" or (method, admin_path) in DANGEROUS
+# Approval requests whose action is dangerous on its own: asking to open, pause or close a
+# country (so opening a country needs the danger code of the admin who asks AND of the one who approves).
+DANGEROUS_APPROVAL_ACTIONS = {"country.set_status"}
+
+
+def is_dangerous(method: str, admin_path: str, body: dict | None = None) -> bool:
+    if method == "DELETE" or (method, admin_path) in DANGEROUS:
+        return True
+    if (method, admin_path) == ("POST", "/approvals") and isinstance(body, dict):
+        return body.get("action") in DANGEROUS_APPROVAL_ACTIONS
+    return False
 
 
 def admin_route_path(request: Request) -> str | None:

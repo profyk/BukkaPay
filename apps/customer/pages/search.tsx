@@ -160,13 +160,6 @@ const ALL_ITEMS: AppItem[] = [
     route: "/(screens)/contributions",
   },
   {
-    id: "bill-split", category: "Community",
-    title: "Bill Splitting", description: "Split a bill with friends and settle up in the app",
-    keywords: ["bill", "split", "group", "friends", "settle", "share"],
-    icon: "people-outline", iconBg: "#FFF7ED", iconColor: "#EA580C",
-    route: "/(screens)/bill-split",
-  },
-  {
     id: "loyalty", category: "Community",
     title: "Loyalty Rewards", description: "Earn and redeem loyalty points for exclusive perks",
     keywords: ["loyalty", "rewards", "points", "perks", "earn", "redeem"],
