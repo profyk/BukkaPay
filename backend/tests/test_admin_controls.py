@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 from httpx import AsyncClient
 
-from tests.conftest import fund_card
+from tests.conftest import fund_card, unique_phone
 from tests.test_ledger import assert_ledger_consistent, card_balance
 from tests.test_network import named_admin, signup
 from tests.test_trade import _balance, _rate
@@ -132,7 +132,7 @@ async def test_conflict_of_interest_and_owner_only_limits(client: AsyncClient, a
 
     r = await client.post("/api/auth/signup", json={
         "name": "finance_admin", "email": unique_email(), "username": unique_username(), "password": "password123",
-        "residenceCountry": "ZA", "acceptTerms": True})
+        "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     wid = r.json()["user"]["walletId"]
     await set_test_pin(client, {"Authorization": f"Bearer {r.json()['token']}"})
     r = await _file(client, finance, {"wallet_id": wid, "currency": "ZAR", "source": "goodwill",

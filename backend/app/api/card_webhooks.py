@@ -75,3 +75,25 @@ async def card_reverse(request: Request, db: AsyncSession = Depends(get_db),
                        issuer: str = Header(alias="X-Card-Issuer"),
                        signature: str | None = Header(default=None, alias="X-Card-Issuer-Signature")) -> dict:
     return await _once(request, db, issuer, signature, "authorization.reversed")
+
+
+# ─── Rain aliases (the paths Rain is given) ─────────────────────────────────
+
+rain_router = APIRouter(prefix="/webhooks/rain", tags=["card-webhooks"])
+
+
+@rain_router.post("/authorize")
+async def rain_authorize(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
+    """Real-time authorisation: hold on the IB wallet (or LB via the debit toggle), < 300 ms."""
+    return await card_api.issuer_authorize("rain", request, db, request.headers.get("X-Card-Issuer-Signature"))
+
+
+@rain_router.post("/settlement")
+async def rain_settlement(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
+    return await _once(request, db, "rain", None, "transaction.cleared")
+
+
+@rain_router.post("/reversal")
+async def rain_reversal(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
+    return await _once(request, db, "rain", None, "authorization.reversed")
+

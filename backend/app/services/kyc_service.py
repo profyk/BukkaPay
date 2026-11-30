@@ -17,6 +17,10 @@ async def submit_kyc(
         raise ApiError(f"Unsupported document type: {document_type}")
     if not document_number.strip():
         raise ApiError("Document number is required")
+    from app.governance import onboarding
+
+    # South African residents: a real SA ID (13 digits, date of birth, check digit, 18+) or a passport.
+    document_number, _manual = onboarding.check_kyc_document(user.residence_country, document_type, document_number)
     if user.kyc_status == KycStatus.APPROVED:
         raise ApiError("Your identity is already verified")
 

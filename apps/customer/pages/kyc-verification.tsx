@@ -12,7 +12,6 @@ import { useTheme } from "../lib/ThemeContext";
 const DOCUMENT_TYPES: { value: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: "national_id", label: "National ID", icon: "card-outline" },
   { value: "passport", label: "Passport", icon: "book-outline" },
-  { value: "driver_license", label: "Driver's License", icon: "car-outline" },
 ];
 
 export default function KycVerification() {

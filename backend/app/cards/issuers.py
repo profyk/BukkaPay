@@ -169,8 +169,9 @@ class SandboxIssuer(CardIssuer):
 
 def _registry() -> dict[str, CardIssuer]:
     from app.cards.paymentology import PaymentologyIssuer
+    from app.cards.rain import RainIssuer
 
-    return {i.code: i for i in (SandboxIssuer(), PaymentologyIssuer())}
+    return {i.code: i for i in (SandboxIssuer(), PaymentologyIssuer(), RainIssuer())}
 
 
 ISSUERS: dict[str, CardIssuer] = {}

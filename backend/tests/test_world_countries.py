@@ -6,7 +6,7 @@ import uuid
 from httpx import AsyncClient
 
 from app.reference.world import WORLD, flag
-from tests.conftest import unique_email, unique_username
+from tests.conftest import unique_email, unique_phone, unique_username
 
 
 def test_world_reference_is_complete():
@@ -31,7 +31,7 @@ async def test_signup_only_in_open_countries(client: AsyncClient):
     for country, ok in (("ZA", True), ("US", False), ("GB", False), ("NG", False)):
         r = await client.post("/api/auth/signup", json={
             "name": "World", "email": unique_email(), "username": unique_username(), "password": "password123",
-            "residenceCountry": country, "acceptTerms": True})
+            "phone": unique_phone(country), "residenceCountry": country, "acceptTerms": True})
         assert (r.status_code == 201) is ok, (country, r.text)
 
 

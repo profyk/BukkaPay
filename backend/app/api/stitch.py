@@ -23,6 +23,17 @@ from app.services import stitch_service as svc
 router = APIRouter(tags=["stitch"])
 
 
+def _wallet_rails_retired() -> None:
+    """Yellow Card replaced Stitch for wallet top-ups and withdrawals (2026-11-30).
+    STITCH_WALLET_RAILS=true switches the old routes back on (tests of the legacy flow)."""
+    from app.core.config import get_settings
+    from app.core.errors import ApiError
+
+    if not get_settings().stitch_wallet_rails:
+        raise ApiError("Bank top-ups and withdrawals now go through Yellow Card. Please update the app.",
+                       status_code=410)
+
+
 @router.get("/api/stitch/banks")
 async def list_banks() -> BanksResponse:
     return BanksResponse.model_validate({"banks": svc.list_banks()})
@@ -37,6 +48,7 @@ async def status() -> StitchStatusResponse:
 async def topup_initiate(
     body: TopupInitiateRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
 ) -> TopupInitiateResponse:
+    _wallet_rails_retired()
     result = await svc.initiate_topup(
         db, user_id, wallet_card_id=body.wallet_card_id, amount=body.amount, currency=body.currency
     )
@@ -68,6 +80,7 @@ async def withdraw(
 ) -> WithdrawResponse:
     from app.services import pin_service
 
+    _wallet_rails_retired()
     await pin_service.verify_pin(db, user_id, body.pin)
     result = await svc.withdraw(
         db, user_id, wallet_card_id=body.wallet_card_id, amount=body.amount, currency=body.currency,

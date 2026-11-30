@@ -206,7 +206,32 @@ def by_code(code: str) -> PayoutRail:
         from app.payouts.onafriq import OnafriqRail
 
         return OnafriqRail()
+    if code == "yellowcard":
+        from app.payouts.africa_rails import YellowCardPayoutRail
+
+        return YellowCardPayoutRail()
+    if code == "zim_momo":
+        from app.payouts.africa_rails import ZimMomoRail
+
+        return ZimMomoRail()
     raise RailUnavailable(f"No payout rail '{code}'")
+
+
+def code_for_country(country: str | None) -> str:
+    """Each destination uses its own rail: Zimbabwe → USD mobile money aggregator,
+    Yellow Card's payout countries → Yellow Card (once connected), else PAYOUT_RAIL."""
+    from app.integrations import yellowcard as yc
+    from app.payouts.africa_rails import YELLOWCARD_PAYOUT_COUNTRIES
+
+    s = get_settings()
+    c = (country or "").upper()
+    # A rail is chosen only once it is really connected (keys set, not its mock):
+    # otherwise PAYOUT_RAIL decides (mock in tests/dev; in production an honest "unavailable").
+    if c == "ZW" and s.zim_momo_env != "mock":
+        return "zim_momo"
+    if c in YELLOWCARD_PAYOUT_COUNTRIES and s.yellowcard_env != "mock" and yc.is_available():
+        return "yellowcard"
+    return s.payout_rail
 
 
 def configured() -> PayoutRail:

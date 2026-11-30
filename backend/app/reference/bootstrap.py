@@ -52,6 +52,11 @@ async def seed_reference_data(conn) -> None:
 
     for stmt, params in world_seed.statements():
         await conn.execute(stmt, params)
+    from app.reference import rails_seed
+
+    # Tests set up their own FX pairs; pricing and the Yellow Card rail are seeded as in production.
+    for stmt, params in rails_seed.statements(with_pairs=False):
+        await conn.execute(stmt, params)
     for product, level, mn, mx, daily, monthly in seed.LIMITS:
         await conn.execute(insert(TransactionLimit).values(
             product=product, country_code="ZA", currency="ZAR", kyc_level=level,

@@ -16,7 +16,14 @@ from app.integrations import stitch
 from app.ledger import accounts, posting
 from app.models.ledger import FundingRequest, JournalEntry, JournalLine, LedgerAccount
 from app.models.wallet import WalletCard
-from tests.conftest import TEST_PIN, fund_card, set_test_pin, unique_email, unique_username
+from tests.conftest import (
+    TEST_PIN,
+    fund_card,
+    set_test_pin,
+    unique_email,
+    unique_phone,
+    unique_username,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -52,7 +59,7 @@ async def assert_ledger_consistent() -> None:
 async def signup(client: AsyncClient) -> dict:
     r = await client.post("/api/auth/signup", json={
         "name": "Ledger User", "email": unique_email(), "username": unique_username(),
-        "password": "password123", "residenceCountry": "ZA", "acceptTerms": True,
+        "password": "password123", "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True,
     })
     assert r.status_code == 201, r.text
     body = r.json()

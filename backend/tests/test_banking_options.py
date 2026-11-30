@@ -3,28 +3,28 @@ Stitch (South Africa) refuses customers elsewhere."""
 
 from httpx import AsyncClient
 
-from tests.conftest import unique_email, unique_username
+from tests.conftest import unique_email, unique_phone, unique_username
 
 
 async def _customer(client: AsyncClient, country: str) -> dict:
     r = await client.post("/api/auth/signup", json={
         "name": "Bank Test", "email": unique_email(), "username": unique_username(), "password": "password123",
-        "residenceCountry": country, "acceptTerms": True})
+        "phone": unique_phone(country), "residenceCountry": country, "acceptTerms": True})
     assert r.status_code == 201, r.text
     token = r.json()["token"]
     return {"headers": {"Authorization": f"Bearer {token}"}}
 
 
-async def test_south_africa_gets_stitch(client: AsyncClient):
+async def test_south_africa_gets_yellowcard_not_stitch(client: AsyncClient):
     za = await _customer(client, "ZA")
     r = await client.get("/api/wallet/banking-options", headers=za["headers"])
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["country"] == "ZA" and body["currency"] == "ZAR"
-    stitch_in = [o for o in body["topUp"] if o["provider"] == "stitch"]
-    stitch_out = [o for o in body["withdraw"] if o["provider"] == "stitch"]
-    assert stitch_in and stitch_out
-    assert stitch_in[0]["method"] == "bank" and stitch_in[0]["route"] == "/api/wallet/topup/stitch"
+    assert body["country"] == "ZA" and body["currency"] in ("ZAR", "USD")
+    providers = {o["provider"] for o in body["topUp"] + body["withdraw"]}
+    assert "yellowcard" in providers and "stitch" not in providers  # Yellow Card replaced Stitch
+    # Shipped as `contracting`: listed, but not usable until an admin marks it live.
+    assert all(o["status"] == "coming_soon" for o in body["topUp"] if o["provider"] == "yellowcard")
 
 
 async def test_other_countries_never_get_south_african_banks(client: AsyncClient):
@@ -51,7 +51,7 @@ async def test_botswana_options_are_its_own_providers(client: AsyncClient):
     assert "stitch" not in providers
     assert providers, "Botswana should list its contracted/planned providers (coming soon)"
     assert all(o["status"] == "coming_soon" and o["route"] is None for o in bw["topUp"] + bw["withdraw"])
-    assert any(o["provider"] == "stitch" and o["status"] == "available" for o in za["topUp"])
+    assert not any(o["provider"] == "stitch" for o in za["topUp"])  # retired for wallet top-ups
 
 
 async def test_stitch_refuses_customers_outside_south_africa(client: AsyncClient):

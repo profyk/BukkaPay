@@ -18,7 +18,7 @@ from app.models.platform import (
 )
 from app.models.reference import Currency
 from app.reference import africa
-from tests.conftest import unique_email, unique_username
+from tests.conftest import unique_email, unique_phone, unique_username
 from tests.test_network import approve, named_admin
 
 pytestmark = pytest.mark.asyncio
@@ -74,7 +74,7 @@ async def test_rollout_catalogue_and_coverage(client: AsyncClient, admin: dict):
 async def _signup(client, app=None):
     return await client.post("/api/auth/signup", json={
         "name": "Rw User", "email": (email := unique_email()), "username": unique_username(), "password": "password123",
-        "residenceCountry": CODE, "acceptTerms": True, **({"app": app} if app else {})}), email
+        "phone": unique_phone(CODE), "residenceCountry": CODE, "acceptTerms": True, **({"app": app} if app else {})}), email
 
 
 async def _set_live(provider_code: str, caps: list[str]) -> None:

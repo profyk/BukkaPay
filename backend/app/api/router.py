@@ -33,7 +33,9 @@ from app.api import (
     travel,
     upload,
     wallet,
+    wallet_move,
     webauthn,
+    yellowcard,
 )
 from app.api import board as board_api  # noqa: E402
 from app.api import payouts as payouts_api
@@ -44,6 +46,8 @@ from app.api import trade as trade_api
 api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(wallet.router)
+api_router.include_router(yellowcard.router)
+api_router.include_router(wallet_move.router)
 api_router.include_router(cards.router)
 api_router.include_router(misc.router)
 api_router.include_router(merchant.router)
@@ -72,6 +76,7 @@ api_router.include_router(chat.router)
 api_router.include_router(public.router)
 api_router.include_router(trade_api.router)
 api_router.include_router(card_webhooks.router)
+api_router.include_router(card_webhooks.rain_router)
 api_router.include_router(board_api.router)
 from app.api import boardroom as boardroom_api  # noqa: E402
 

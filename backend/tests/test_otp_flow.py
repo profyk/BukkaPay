@@ -5,7 +5,7 @@ app/integrations/supabase_auth.py."""
 import pytest
 
 from app.integrations import supabase_auth
-from tests.conftest import unique_email, unique_username
+from tests.conftest import unique_email, unique_phone, unique_username
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def fake_supabase(monkeypatch):
 async def _signup(client, email: str) -> None:
     r = await client.post("/api/auth/signup", json={
         "name": "Otp", "email": email, "username": unique_username(), "password": "password123",
-        "residenceCountry": "ZA", "acceptTerms": True})
+        "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 201, r.text
 
 

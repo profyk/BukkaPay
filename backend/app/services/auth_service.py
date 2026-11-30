@@ -50,6 +50,7 @@ async def signup(db: AsyncSession, *, name: str, email: str, username: str, pass
 
     if len(password) < 8:
         raise ApiError("Password must be at least 8 characters")
+    phone = await _onboarding_phone(db, country, phone, business=_account_type(app) == "business")
 
     user = User(
         name=name,
@@ -75,6 +76,22 @@ async def signup(db: AsyncSession, *, name: str, email: str, username: str, pass
         # Email delivery must not block onboarding; the app offers "resend code".
         log.warning("signup_email_code_failed", user_id=str(user.id))
     return user
+
+
+async def _onboarding_phone(db: AsyncSession, country, phone: str | None, *, business: bool = False) -> str | None:
+    """Personal accounts need a mobile number from their country of residence (one account per
+    number); business accounts are checked only if they give one. app.governance.onboarding."""
+    from app.governance import onboarding
+
+    if business and not (phone or "").strip():
+        return None
+    e164 = onboarding.normalize_mobile(country.code, phone, country.dial_code)
+    if not business:
+        taken = (await db.execute(select(User.id).where(
+            User.phone == e164, User.account_type == "personal", User.deleted_at.is_(None)))).first()
+        if taken is not None:
+            raise ApiError("This mobile number is already linked to a BukkaPay account. Sign in instead.")
+    return e164
 
 
 async def _issue_default_card(db: AsyncSession, user: User, *, currency: str) -> WalletCard:

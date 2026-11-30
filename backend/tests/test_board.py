@@ -65,9 +65,9 @@ async def test_board_portal_end_to_end(client: AsyncClient, admin: dict, monkeyp
     assert (await client.get("/api/admin/users", headers=h)).status_code in (401, 403)
 
     # Owner enters management accounts; the board sees P&L and runway.
-    from datetime import date
+    from datetime import UTC, datetime
 
-    month = date.today().replace(day=1).isoformat()
+    month = datetime.now(UTC).date().replace(day=1).isoformat()  # the server's month (UTC), not the local one
     r = await client.put("/api/admin/board/financials", headers=admin["headers"], json={
         "month": month, "currency": "USD", "staffCosts": "8000", "technologyCosts": "2000", "cashBalance": "120000",
         "headcount": 6})

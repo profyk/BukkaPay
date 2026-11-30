@@ -53,7 +53,8 @@ class Settings(BaseSettings):
 
     # Card issuing (Visa, via a licensed issuer-processor). "sandbox" in
     # development; "none" until an issuer is contracted. See app/cards/issuers.py.
-    card_issuer: str = Field(default="sandbox", alias="CARD_ISSUER")
+    # rain (default: Visa cards on Rain, simulated until RAIN_ENV=production + key) | sandbox | paymentology | none
+    card_issuer: str = Field(default="rain", alias="CARD_ISSUER")
     card_issuer_webhook_secret: str | None = Field(default=None, alias="CARD_ISSUER_WEBHOOK_SECRET")
 
     # ── Paymentology (virtual cards). Off unless enabled; sandbox by default.
@@ -75,8 +76,38 @@ class Settings(BaseSettings):
     onafriq_client_secret: str | None = Field(default=None, alias="ONAFRIQ_CLIENT_SECRET")
     onafriq_webhook_secret: str | None = Field(default=None, alias="ONAFRIQ_WEBHOOK_SECRET")
     payout_quote_ttl_seconds: int = Field(default=60, alias="PAYOUT_QUOTE_TTL_SECONDS")
-    # Payout rail used for bank / mobile-wallet payouts: mock | onafriq
+    # Legacy Stitch wallet top-up/withdraw routes (replaced by Yellow Card); payment links still use Stitch.
+    stitch_wallet_rails: bool = Field(default=False, alias="STITCH_WALLET_RAILS")
+    # Payout rail used for bank / mobile-wallet payouts: mock | onafriq | yellowcard
     payout_rail: str = Field(default="mock", alias="PAYOUT_RAIL")
+
+    # Yellow Card Payments API (local fiat on/off-ramps). mode: mock (no keys; refused in
+    # production) | sandbox | production. Docs: https://docs.yellowcard.engineering
+    yellowcard_env: Literal["mock", "sandbox", "production"] = Field(default="mock", alias="YELLOWCARD_ENV")
+    yellowcard_api_key: str | None = Field(default=None, alias="YELLOWCARD_API_KEY")
+    yellowcard_api_secret: str | None = Field(default=None, alias="YELLOWCARD_API_SECRET")
+    # Webhook signature: "hmac" = base64(HMAC-SHA256(secret, body)); "sha256" = base64(sha256(body))
+    yellowcard_webhook_secret: str | None = Field(default=None, alias="YELLOWCARD_WEBHOOK_SECRET")
+    yellowcard_webhook_signature: Literal["hmac", "sha256"] = Field(default="hmac",
+                                                                  alias="YELLOWCARD_WEBHOOK_SIGNATURE")
+    # Local deposits (ZAR/BWP) land in the USD (IB) wallet at our rate + spread, or stay local.
+    yellowcard_deposit_auto_convert: bool = Field(default=True, alias="YELLOWCARD_DEPOSIT_AUTO_CONVERT")
+    yellowcard_redirect_url: str = Field(default="https://app.bukkapay.com/topup?section=pending",
+                                         alias="YELLOWCARD_REDIRECT_URL")
+
+    # Zimbabwe USD mobile money (EcoCash USD, InnBucks) through a Paynow/Onafriq-style aggregator.
+    zim_momo_env: Literal["mock", "sandbox", "production"] = Field(default="mock", alias="ZIM_MOMO_ENV")
+    zim_momo_base_url: str | None = Field(default=None, alias="ZIM_MOMO_BASE_URL")
+    zim_momo_integration_id: str | None = Field(default=None, alias="ZIM_MOMO_INTEGRATION_ID")
+    zim_momo_integration_key: str | None = Field(default=None, alias="ZIM_MOMO_INTEGRATION_KEY")
+    zim_momo_webhook_secret: str | None = Field(default=None, alias="ZIM_MOMO_WEBHOOK_SECRET")
+
+    # Rain (Visa card issuing, USDC collateral). mode: sandbox (simulated cards, refused in
+    # production) | production. The live API needs Rain's partner docs and an API key.
+    rain_env: Literal["sandbox", "production"] = Field(default="sandbox", alias="RAIN_ENV")
+    rain_api_key: str | None = Field(default=None, alias="RAIN_API_KEY")
+    rain_base_url: str | None = Field(default=None, alias="RAIN_BASE_URL")
+    rain_webhook_secret: str | None = Field(default=None, alias="RAIN_WEBHOOK_SECRET")
 
     # Public website (apps/website): after an admin edits content, the API
     # calls this endpoint so the site refreshes immediately.

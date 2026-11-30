@@ -226,6 +226,10 @@ async def _create(db: AsyncSession, identity: VerifiedIdentity, *, name: str | N
     from app.services.auth_service import _issue_default_card
 
     country = await country_service.require_operating(db, residence_country, what="BukkaPay")
+    from app.services.auth_service import _onboarding_phone
+
+    phone = await _onboarding_phone(db, country, phone,
+                                    business=account_type_for_app(app) == "business")
     if not USERNAME_RE.match(username):
         raise ApiError("Usernames are 3-30 letters, numbers, dots or underscores")
     if (await db.execute(select(User.id).where(User.username == username))).first() is not None:

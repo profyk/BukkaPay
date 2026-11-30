@@ -1,7 +1,7 @@
 import pytest
 from httpx import AsyncClient
 
-from tests.conftest import TEST_PIN, unique_email, unique_username
+from tests.conftest import TEST_PIN, unique_email, unique_phone, unique_username
 
 pytestmark = pytest.mark.asyncio
 
@@ -22,7 +22,7 @@ async def test_transfer_insufficient_balance(client: AsyncClient, user: dict):
 
     r = await client.post("/api/auth/signup", json={
         "name": "Recipient", "email": unique_email(), "username": unique_username(),
-        "password": "password123", "residenceCountry": "ZA", "acceptTerms": True,
+        "password": "password123", "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True,
     })
     recipient_wallet_id = r.json()["user"]["walletId"]
 

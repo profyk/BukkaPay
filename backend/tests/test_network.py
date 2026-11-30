@@ -17,7 +17,14 @@ from app.models.platform import AuditLog, Country, FxQuote, PaymentCorridor
 from app.models.reference import Currency
 from app.models.user import User
 from app.network import outbox, webhooks
-from tests.conftest import TEST_PIN, fund_card, set_test_pin, unique_email, unique_username
+from tests.conftest import (
+    TEST_PIN,
+    fund_card,
+    set_test_pin,
+    unique_email,
+    unique_phone,
+    unique_username,
+)
 from tests.test_ledger import assert_ledger_consistent, card_balance
 
 pytestmark = pytest.mark.asyncio
@@ -30,7 +37,7 @@ async def signup(client: AsyncClient, country: str = "ZA", kyc_level: int | None
                  app: str | None = None) -> dict:
     r = await client.post("/api/auth/signup", json={
         "name": "Net User", "email": unique_email(), "username": unique_username(), "password": "password123",
-        "residenceCountry": country, "acceptTerms": True, **({"app": app} if app else {}),
+        "phone": unique_phone(country), "residenceCountry": country, "acceptTerms": True, **({"app": app} if app else {}),
     })
     assert r.status_code == 201, r.text
     body = r.json()
@@ -151,11 +158,11 @@ async def test_country_cannot_go_live_without_readiness(client: AsyncClient, adm
 async def test_new_user_cannot_register_in_planned_country(client: AsyncClient):
     r = await client.post("/api/auth/signup", json={
         "name": "X", "email": unique_email(), "username": unique_username(), "password": "password123",
-        "residenceCountry": "EG", "acceptTerms": True})
+        "phone": unique_phone("EG"), "residenceCountry": "EG", "acceptTerms": True})
     assert r.status_code == 403
     r = await client.post("/api/auth/signup", json={
         "name": "X", "email": unique_email(), "username": unique_username(), "password": "password123",
-        "residenceCountry": "ZA", "acceptTerms": False})
+        "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": False})
     assert r.status_code == 400
 
 

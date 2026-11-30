@@ -12,13 +12,13 @@ async def test_kyc_status_starts_not_submitted(client: AsyncClient, user: dict):
 
 async def test_kyc_submit_happy_path(client: AsyncClient, user: dict):
     r = await client.post("/api/kyc/submit", json={
-        "fullName": "Test User", "documentType": "national_id", "documentNumber": "8001015800086",
+        "fullName": "Test User", "documentType": "national_id", "documentNumber": "8001015800089",
     }, headers=user["headers"])
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["kycStatus"] == "pending"
     assert body["kycDocumentType"] == "national_id"
-    assert body["kycDocumentNumber"] == "8001015800086"
+    assert body["kycDocumentNumber"] == "8001015800089"
 
     r = await client.get("/api/kyc/status", headers=user["headers"])
     assert r.json()["kycStatus"] == "pending"
@@ -58,7 +58,7 @@ async def test_admin_kyc_approve_flow(client: AsyncClient, admin: dict, user: di
 
 async def test_admin_kyc_reject_then_resubmit(client: AsyncClient, admin: dict, user: dict):
     await client.post("/api/kyc/submit", json={
-        "fullName": "Blurry Doc", "documentType": "driver_license", "documentNumber": "DL999",
+        "fullName": "Blurry Doc", "documentType": "passport", "documentNumber": "A09876543",
     }, headers=user["headers"])
 
     r = await client.get("/api/admin/kyc", headers=admin["headers"])
@@ -77,7 +77,7 @@ async def test_admin_kyc_reject_then_resubmit(client: AsyncClient, admin: dict, 
 
     # Resubmission clears the rejection and goes back to pending.
     r = await client.post("/api/kyc/submit", json={
-        "fullName": "Clear Doc", "documentType": "driver_license", "documentNumber": "DL999",
+        "fullName": "Clear Doc", "documentType": "passport", "documentNumber": "A09876543",
     }, headers=user["headers"])
     assert r.status_code == 200, r.text
     body = r.json()
@@ -87,12 +87,25 @@ async def test_admin_kyc_reject_then_resubmit(client: AsyncClient, admin: dict, 
 
 async def test_cannot_resubmit_after_approval(client: AsyncClient, admin: dict, user: dict):
     await client.post("/api/kyc/submit", json={
-        "fullName": "Approved User", "documentType": "national_id", "documentNumber": "111",
+        "fullName": "Approved User", "documentType": "national_id", "documentNumber": "9001015009086",
     }, headers=user["headers"])
     await client.post(f"/api/admin/kyc/{user['user']['id']}/approve", headers=admin["headers"])
 
     r = await client.post("/api/kyc/submit", json={
-        "fullName": "Approved User", "documentType": "national_id", "documentNumber": "111",
+        "fullName": "Approved User", "documentType": "national_id", "documentNumber": "9001015009086",
     }, headers=user["headers"])
     assert r.status_code == 400
     assert "already verified" in r.json()["error"].lower()
+
+
+
+async def test_south_african_residents_need_a_real_sa_id(client: AsyncClient, user: dict):
+    """Strict onboarding: a made-up ID number, an under-18 ID or a driver's licence is refused."""
+    for doc_type, number, reason in (("national_id", "1234567890123", "valid"),
+                                     ("national_id", "9013325009081", "date"),
+                                     ("national_id", "2001015009083", "18"),
+                                     ("driver_license", "DL999", "South African ID")):
+        r = await client.post("/api/kyc/submit", json={"fullName": "Test User", "documentType": doc_type,
+                                                        "documentNumber": number}, headers=user["headers"])
+        assert r.status_code == 400, (doc_type, number, r.text)
+        assert reason.lower() in r.json()["error"].lower(), r.json()

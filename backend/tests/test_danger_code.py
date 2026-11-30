@@ -8,7 +8,7 @@ from httpx import AsyncClient
 
 from app.core.redis import get_redis
 from app.governance import danger
-from tests.conftest import unique_email, unique_username
+from tests.conftest import unique_email, unique_phone, unique_username
 
 CODE = "482913"
 
@@ -26,7 +26,7 @@ async def _ops_admin(client: AsyncClient, admin: dict) -> dict:
 async def _customer(client: AsyncClient) -> dict:
     r = await client.post("/api/auth/signup", json={
         "name": "Danger Test", "email": unique_email(), "username": unique_username(),
-        "password": "password123", "residenceCountry": "ZA", "acceptTerms": True})
+        "password": "password123", "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 201, r.text
     return r.json()
 

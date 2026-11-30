@@ -23,10 +23,15 @@ from app.core.errors import ApiError
 from app.models.platform import PaymentProvider, ProviderCountry
 
 # Providers with a working integration, and the API routes the app uses for them.
+# Yellow Card replaced Stitch for wallet top-ups and withdrawals (owner's decision, 2026-11-30).
 ADAPTERS: dict[str, dict[str, str]] = {
-    "stitch": {"collect_bank": "/api/wallet/topup/stitch", "payout_bank": "/api/wallet/withdraw/stitch"},
+    "yellowcard": {"collect_bank": "/api/wallet/topup/yellowcard", "collect_mobile_money": "/api/wallet/topup/yellowcard",
+                   "payout_bank": "/api/wallet/withdraw/yellowcard",
+                   "payout_mobile_money": "/api/wallet/withdraw/yellowcard"},
 }
 
+# Providers no longer offered for wallet top-ups/withdrawals (Stitch: replaced by Yellow Card).
+RETIRED = {"stitch"}
 TOP_UP = ("collect_bank", "collect_mobile_money", "collect_card")
 WITHDRAW = ("payout_bank", "payout_mobile_money")
 _METHOD = {"collect_bank": "bank", "payout_bank": "bank", "collect_mobile_money": "mobile_money",
@@ -49,6 +54,8 @@ async def options(db: AsyncSession, country: str | None, currency: str | None = 
         .order_by(PaymentProvider.name)
     )).all()
     for coverage, provider in rows:
+        if provider.code in RETIRED:
+            continue
         currencies = [c.upper() for c in (coverage.currencies or [])]
         if currency and currencies and currency.upper() not in currencies:
             continue

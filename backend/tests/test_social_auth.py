@@ -12,7 +12,7 @@ from httpx import AsyncClient
 
 from app.core.config import get_settings
 from app.services import social_auth_service as social
-from tests.conftest import unique_email, unique_username
+from tests.conftest import unique_email, unique_phone, unique_username
 
 pytestmark = pytest.mark.asyncio
 
@@ -46,20 +46,22 @@ async def test_apple_new_account_needs_country_then_signs_in(client: AsyncClient
 
     # Country and terms alone are not enough: username and phone are required too.
     r = await client.post("/api/auth/apple", json={
-        "identityToken": token, "nonce": "n0nce", "residenceCountry": "ZA", "acceptTerms": True})
+        "identityToken": token, "nonce": "n0nce", "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 428, r.text
 
     username = unique_username()
+    phone = unique_phone("ZA")
+    local = "0" + phone[3:6] + " " + phone[6:9] + " " + phone[9:]  # typed the local way: 082 123 4567
     r = await client.post("/api/auth/apple", json={
         "identityToken": token, "nonce": "n0nce", "name": "Ama Mensah",
-        "residenceCountry": "ZA", "acceptTerms": True, "username": username, "phone": "082 123 4567",
+        "phone": local, "residenceCountry": "ZA", "acceptTerms": True, "username": username,
     })
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["user"]["email"] == email
     assert body["user"]["name"] == "Ama Mensah"
     assert body["user"]["username"] == username
-    assert body["user"]["phone"] == "0821234567"
+    assert body["user"]["phone"] == phone  # stored as +27… (E.164)
 
     # Returning without an email (Apple only sends it once): matched by subject.
     r = await client.post("/api/auth/apple", json={
@@ -74,7 +76,7 @@ async def test_apple_links_existing_password_account(client: AsyncClient):
     email = unique_email()
     r = await client.post("/api/auth/signup", json={
         "name": "Kofi", "email": email, "username": unique_username(), "password": "password123",
-        "residenceCountry": "ZA", "acceptTerms": True})
+        "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 201
     r = await client.post("/api/auth/apple", json={
         "identityToken": apple_token(sub="apple-link-1", email=email), "nonce": "n0nce"})
@@ -91,14 +93,14 @@ async def test_apple_links_existing_password_account(client: AsyncClient):
 async def test_apple_rejects_forged_tokens(client: AsyncClient, bad):
     token = apple_token(sub="apple-bad", email=unique_email(), **bad)
     r = await client.post("/api/auth/apple", json={"identityToken": token, "nonce": "n0nce",
-                                                   "residenceCountry": "ZA", "acceptTerms": True})
+                                                   "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 401
 
 
 async def test_apple_rejects_wrong_nonce(client: AsyncClient):
     token = apple_token(sub="apple-nonce", email=unique_email())
     r = await client.post("/api/auth/apple", json={"identityToken": token, "nonce": "different",
-                                                   "residenceCountry": "ZA", "acceptTerms": True})
+                                                   "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 401
 
 
@@ -106,11 +108,11 @@ async def test_google_new_account_rejects_taken_or_invalid_username(client: Asyn
     taken = unique_username()
     r = await client.post("/api/auth/signup", json={
         "name": "Taken", "email": unique_email(), "username": taken, "password": "password123",
-        "residenceCountry": "ZA", "acceptTerms": True})
+        "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 201
     monkeypatch.setattr(social, "verify_google",
                         lambda _t: social.VerifiedIdentity("google", "g-new", unique_email(), "New Person"))
-    base = {"idToken": "x", "residenceCountry": "ZA", "acceptTerms": True, "phone": "0821234567"}
+    base = {"idToken": "x", "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True}
     r = await client.post("/api/auth/google", json={**base, "username": taken})
     assert r.status_code == 400 and "taken" in r.json()["error"]
     r = await client.post("/api/auth/google", json={**base, "username": "no spaces!"})
@@ -128,7 +130,7 @@ async def test_google_frozen_account_refused(client: AsyncClient, monkeypatch):
     email = unique_email()
     r = await client.post("/api/auth/signup", json={
         "name": "Zola", "email": email, "username": unique_username(), "password": "password123",
-        "residenceCountry": "ZA", "acceptTerms": True})
+        "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 201
     async with get_session_factory()() as db:
         await db.execute(update(User).where(User.email == email).values(frozen=True))
@@ -168,8 +170,8 @@ async def test_google_access_token_business_signup_then_sign_in(client: AsyncCli
     r = await client.post("/api/auth/google", json={"accessToken": "ya29.good", "app": "merchant"})
     assert r.status_code == 428, r.text
     r = await client.post("/api/auth/google", json={
-        "accessToken": "ya29.good", "app": "merchant", "username": unique_username(), "phone": "+27 82 555 0101",
-        "residenceCountry": "ZA", "acceptTerms": True})
+        "accessToken": "ya29.good", "app": "merchant", "username": unique_username(),
+        "phone": "+27 82 555 0101", "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 200, r.text
     assert r.json()["user"]["email"] == email
     # Signing in again (same token, same key) gives a fresh session.

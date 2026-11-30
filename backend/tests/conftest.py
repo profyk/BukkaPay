@@ -22,6 +22,8 @@ os.environ.setdefault("DATABASE_URL", "postgresql://bukkapay:bukkapay@localhost:
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("FX_FEED_ENABLED", "false")  # tests set rates by hand; test_fx_feed turns it on
 os.environ["ADMIN_API_KEY"] = "test-master-key"  # fixtures send this exact key
+os.environ.setdefault("STITCH_WALLET_RAILS", "true")
+os.environ.setdefault("CARD_ISSUER", "sandbox")  # the issuer-neutral card tests; Rain has its own tests  # legacy Stitch ledger tests still exercise those routes
 
 import app.core.redis as redis_module
 
@@ -109,6 +111,18 @@ async def set_test_pin(client: AsyncClient, headers: dict) -> None:
     assert r.status_code == 200, r.text
 
 
+def unique_phone(country: str = "ZA") -> str:
+    """A unique, valid mobile number for `country` (sign-up requires one from the country of residence)."""
+    from app.governance.onboarding import MOBILE_RULES
+
+    rule = MOBILE_RULES.get((country or "ZA").upper())
+    tail = str(uuid.uuid4().int)
+    if rule is None:
+        return "+999" + tail[:9]
+    first = rule.mobile_prefix[1] if rule.mobile_prefix.startswith("[") else rule.mobile_prefix[0]
+    return "+" + rule.dial + first + tail[: rule.nsn_length - 1]
+
+
 def unique_email() -> str:
     return f"test-{uuid.uuid4().hex[:10]}@example.com"
 
@@ -122,7 +136,7 @@ async def user(client: AsyncClient) -> dict:
     """Signs up a fresh user and returns {token, user, headers}."""
     r = await client.post("/api/auth/signup", json={
         "name": "Test User", "email": unique_email(), "username": unique_username(),
-        "password": "password123", "residenceCountry": "ZA", "acceptTerms": True,
+        "password": "password123", "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True,
     })
     assert r.status_code == 201, r.text
     body = r.json()
@@ -135,7 +149,7 @@ async def signup_business(client: AsyncClient, name: str = "Biz Owner") -> dict:
     """A Business account (merchant dashboard sign-up), with a PIN set."""
     r = await client.post("/api/auth/signup", json={
         "name": name, "email": unique_email(), "username": unique_username(),
-        "password": "password123", "residenceCountry": "ZA", "acceptTerms": True, "app": "merchant",
+        "password": "password123", "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True, "app": "merchant",
     })
     assert r.status_code == 201, r.text
     body = r.json()
@@ -192,7 +206,7 @@ async def other_user(client: AsyncClient) -> dict:
     share one underlying account since `funded_user` depends on `user`."""
     r = await client.post("/api/auth/signup", json={
         "name": "Other User", "email": unique_email(), "username": unique_username(),
-        "password": "password123", "residenceCountry": "ZA", "acceptTerms": True,
+        "password": "password123", "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True,
     })
     assert r.status_code == 201, r.text
     body = r.json()

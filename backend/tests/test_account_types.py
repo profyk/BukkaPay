@@ -8,7 +8,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.db.base import get_session_factory
 from app.services import social_auth_service as social
-from tests.conftest import SUPER_ADMIN_EMAIL, unique_email, unique_username
+from tests.conftest import SUPER_ADMIN_EMAIL, unique_email, unique_phone, unique_username
 
 pytestmark = pytest.mark.asyncio
 
@@ -53,8 +53,8 @@ async def test_google_creates_business_accounts_from_the_merchant_dashboard(clie
     body = {"idToken": "x", "app": "merchant"}
     r = await client.post("/api/auth/google", json=body)
     assert r.status_code == 428  # new: needs username, phone, country, terms
-    r = await client.post("/api/auth/google", json={**body, "residenceCountry": "ZA", "acceptTerms": True,
-                                                    "username": unique_username(), "phone": "0821234567"})
+    r = await client.post("/api/auth/google", json={**body, "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True,
+                                                    "username": unique_username()})
     assert r.status_code == 200, r.text
     assert r.json()["user"]["accountType"] == "business"
     # The same Google account can't then sign in to the customer app.
@@ -66,7 +66,7 @@ async def test_admin_emails_are_never_customer_accounts(client: AsyncClient, adm
     # The owner (an admin) can't sign up as a customer or business.
     r = await client.post("/api/auth/signup", json={
         "name": "Owner", "email": SUPER_ADMIN_EMAIL, "username": unique_username(), "password": "password123",
-        "residenceCountry": "ZA", "acceptTerms": True})
+        "phone": unique_phone("ZA"), "residenceCountry": "ZA", "acceptTerms": True})
     assert r.status_code == 403
     # A customer's email can't be invited as an admin.
     r = await client.post("/api/admin/invites", json={"email": user["user"]["email"], "name": "C", "role": "auditor"},
