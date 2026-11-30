@@ -210,7 +210,7 @@ function GoogleButtonWeb({ label, busy, setBusy, onToken, onError }: {
   onToken: (accessToken: string) => Promise<void> | void; onError: (e: any) => void;
 }) {
   const client = useRef<any>(null);
-  const [ready, setReady] = useState(false);
+  const [, setReady] = useState(false);
   const cb = useRef({ onToken, onError, setBusy });
   cb.current = { onToken, onError, setBusy };
 
@@ -248,14 +248,28 @@ function GoogleButtonWeb({ label, busy, setBusy, onToken, onError }: {
     <GoogleButton
       label={label}
       busy={busy}
-      disabled={!ready || busy}
+      disabled={busy}
       onPress={() => {
-        if (!client.current) return;
+        // Google refuses sign-in inside app browsers (WhatsApp, Instagram, Facebook, TikTok…):
+        // say so instead of failing silently.
+        if (isInAppBrowser()) {
+          onError(new Error("Google sign-in doesn't work inside this app's browser. Open app.bukkapay.com in Safari or Chrome, or sign in with email."));
+          return;
+        }
+        if (!client.current) {
+          onError(new Error("Google sign-in is still loading. Check your connection and try again."));
+          return;
+        }
         setBusy(true);
         client.current.requestAccessToken();
       }}
     />
   );
+}
+
+function isInAppBrowser(): boolean {
+  const ua = (globalThis as any).navigator?.userAgent ?? "";
+  return /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Snapchat|TikTok|musical_ly|Twitter|LinkedInApp|; wv\)/i.test(ua);
 }
 
 let googleScript: Promise<void> | null = null;

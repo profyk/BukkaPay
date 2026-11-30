@@ -131,7 +131,9 @@ async def login(db: AsyncSession, *, email: str, password: str) -> tuple[User, b
             await redis.expire(f"login_fail:{email_key}", LOGIN_FAIL_TTL_SECONDS)
         if fail_count >= LOGIN_LOCK_THRESHOLD:
             await redis.set(f"login_lock:{email_key}", "1", ex=LOGIN_LOCK_SECONDS)
-        raise ApiError("Invalid email or password", status_code=401)
+        # Accounts created with Google/Apple have no password the customer knows.
+        raise ApiError("Invalid email or password. If you signed up with Google, tap Continue with Google, "
+                       "or use Forgot password to set one.", status_code=401)
 
     await redis.delete(f"login_fail:{email_key}", f"login_lock:{email_key}")
 

@@ -45,7 +45,7 @@ async def test_login_wrong_password(client: AsyncClient):
     })
     r = await client.post("/api/auth/login", json={"email": email, "password": "wrongpassword"})
     assert r.status_code == 401
-    assert r.json()["error"] == "Invalid email or password"
+    assert r.json()["error"].startswith("Invalid email or password")
 
 
 async def test_login_lockout_after_ten_failures(client: AsyncClient):
