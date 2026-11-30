@@ -145,7 +145,7 @@ export default function CardScreen() {
           <Ionicons name="card-outline" size={36} color={colors.primary} />
           <Text style={[styles.panelTitle, { color: colors.text }]}>Your Visa card is on its way</Text>
           <Text style={[styles.muted, { color: colors.textMuted }]}>
-            Every BukkaPay wallet gets a Visa card for online payments and tap to pay. If it hasn't appeared yet, request it now.
+            Your BukkaPay Visa card works for online payments everywhere Visa is accepted. If it hasn't appeared yet, request it now.
           </Text>
           <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: colors.primary }]} onPress={() => requestCard.mutate()} disabled={requestCard.isPending}>
             <Text style={styles.primaryBtnText}>{requestCard.isPending ? "Requesting…" : "Get my card"}</Text>
@@ -221,13 +221,20 @@ export default function CardScreen() {
             <View><Text style={[styles.label, { color: colors.textMuted }]}>CVV</Text><Text style={[styles.value, { color: colors.text }]}>{revealed.cvv}</Text></View>
           </View>
           {revealed.kind === "sandbox" && <Text style={[styles.muted, { color: colors.textMuted, marginTop: 8 }]}>Test card (sandbox) — works only in the BukkaPay test environment.</Text>}
-          <Text style={[styles.muted, { color: colors.textMuted, marginTop: 4 }]}>Details hide automatically in a minute.</Text>
+          <View style={[styles.row, { marginTop: 8 }]}>
+            <Text style={[styles.muted, { color: colors.textMuted }]}>Details hide automatically in a minute.</Text>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setRevealed(null)}>
+              <Text style={{ color: colors.primary, fontWeight: "700" }}>Hide</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       )}
 
       {(card.status === "active" || frozen) && (
         <View style={styles.actions}>
-          <Action icon="eye-outline" label="Details" onPress={() => setPinAction({ kind: "reveal" })} disabled={frozen} colors={colors} />
+          {revealed
+            ? <Action icon="eye-off-outline" label="Hide" onPress={() => setRevealed(null)} colors={colors} />
+            : <Action icon="eye-outline" label="Show details" onPress={() => setPinAction({ kind: "reveal" })} disabled={frozen} colors={colors} />}
           {frozen && card.frozenReason === "no_funds" ? (
             <Action icon="add-circle-outline" label="Top up" onPress={() => router.push("/(screens)/topup" as any)} colors={colors} />
           ) : (
@@ -243,7 +250,7 @@ export default function CardScreen() {
           <Text style={[styles.panelTitle, { color: colors.text }]}>Where this card works</Text>
           {([
             ["online", "globe-outline", "Online payments", "Shops, apps and subscriptions"],
-            ["contactless", "wifi", "Tap to pay", "Card machines, with your phone or card"],
+            ["contactless", "wifi", "Contactless", "Tap your physical card at card machines"],
           ] as [keyof CardControls, any, string, string][]).map(([key, icon, label, hint]) => (
             <View key={key} style={styles.quickRow}>
               <View style={[styles.quickIcon, { backgroundColor: card.controls[key] ? colors.primaryLight : colors.border }]}>
@@ -262,55 +269,8 @@ export default function CardScreen() {
         </View>
       )}
 
-      {card.status === "active" && (
-        <View style={[styles.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={styles.row}>
-            <Text style={[styles.panelTitle, { color: colors.text }]}>Tap to pay</Text>
-            <Ionicons name="wifi" size={20} color={colors.primary} style={{ transform: [{ rotate: "90deg" }] }} />
-          </View>
-          {card.form === "physical" && (
-            <Text style={[styles.muted, { color: colors.textMuted }]}>
-              {card.controls.contactless ? "Your physical card taps at any contactless card machine." : "Contactless is off for your physical card. Switch it on in Card controls."}
-            </Text>
-          )}
-          {!card.controls.contactless ? (
-            <View style={[styles.notice, { backgroundColor: "#FEF3C7" }]}>
-              <Ionicons name="pause-circle-outline" size={18} color="#B45309" />
-              <Text style={[styles.noticeText, { color: "#78350F" }]}>Tap to pay is switched off for this card. Turn it on above to pay at card machines.</Text>
-            </View>
-          ) : phoneToken ? (
-            <>
-              <View style={[styles.notice, { backgroundColor: "#ECFDF5" }]}>
-                <Ionicons name="checkmark-circle" size={18} color="#059669" />
-                <Text style={[styles.noticeText, { color: "#065F46" }]}>In {WALLET_NAME[phoneToken.wallet]}{phoneToken.tokenLast4 ? ` · device card •••• ${phoneToken.tokenLast4}` : ""}. Ready to tap anywhere Visa is accepted.</Text>
-              </View>
-              <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: "#010C38" }]} onPress={() => setTapOpen(true)}>
-                <Ionicons name="phone-portrait-outline" size={16} color="#fff" />
-                <Text style={styles.primaryBtnText}>Pay with your phone</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => removeToken.mutate(phoneToken.id)}><Text style={{ color: "#DC2626", fontWeight: "600", textAlign: "center" }}>Remove from {WALLET_NAME[phoneToken.wallet]}</Text></TouchableOpacity>
-            </>
-          ) : settingUp ? (
-            <View style={[styles.notice, { backgroundColor: colors.primaryLight }]}>
-              <ActivityIndicator color={colors.primary} />
-              <Text style={[styles.noticeText, { color: colors.text }]}>Visa is confirming your card in {WALLET_NAME[settingUp.wallet]}. This usually takes under a minute.</Text>
-            </View>
-          ) : support?.ok ? (
-            <>
-              <Text style={[styles.muted, { color: colors.textMuted }]}>Add this card to {WALLET_NAME[phoneWallet]} and pay by holding your phone to any contactless card machine, anywhere in the world. Payments come straight from your {currency} balance.</Text>
-              <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: "#000" }]} onPress={() => setPinAction({ kind: "wallet", wallet: phoneWallet })}>
-                <Ionicons name={Platform.OS === "ios" ? "logo-apple" : "logo-google"} size={16} color="#fff" />
-                <Text style={styles.primaryBtnText}>Add to {WALLET_NAME[phoneWallet]}</Text>
-              </TouchableOpacity>
-            </>
-          ) : support ? (
-            <View style={[styles.notice, { backgroundColor: colors.primaryLight }]}>
-              <Ionicons name="information-circle-outline" size={18} color={colors.primary} />
-              <Text style={[styles.noticeText, { color: colors.text }]}>{support.message}</Text>
-            </View>
-          ) : <ActivityIndicator color={colors.primary} />}
-        </View>
-      )}
+      {/* Phone tap-to-pay (Apple Pay / Google Pay) needs Apple/Google approval for the issuer and Rain
+          push provisioning: removed until both exist. The physical card's contactless switch stays above. */}
 
       {(card.status === "active" || frozen) && (
         <View style={[styles.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>

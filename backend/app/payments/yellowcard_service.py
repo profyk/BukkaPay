@@ -49,6 +49,16 @@ from app.models.wallet import Transaction, WalletCard
 from app.network import banking, fees, limits
 from app.wallets import provisioning
 
+
+async def _notify(db: AsyncSession, user_id, ok: bool, title: str, message: str, ref: str) -> None:
+    """In-app + push (money category: customers can switch it off in Notification settings)."""
+    from app.models.enums import NotificationType
+    from app.services import notification_service
+
+    await notification_service.create_notification(
+        db, user_id, NotificationType.SUCCESS if ok else NotificationType.ERROR, title, message,
+        related_id=ref, related_type="transfer")
+
 PROVIDER = "yellowcard"
 CENT = Decimal("0.01")
 # Country → payout / deposit currency on Yellow Card.
@@ -173,11 +183,17 @@ async def complete_topup(db: AsyncSession, funding: FundingRequest, *, usd: Deci
     funding.journal_entry_id, funding.provider_amount, funding.credit_amount = entry.id, usd, credit
     db.add(Transaction(user_id=user.id, card_id=wallet.id, title=f"Top-up ({funding.currency} {funding.amount})",
                        category="topup", amount=credit, type=TransactionType.CREDIT, icon="arrow-down-circle"))
+    await _notify(db, user.id, True, "Money added",
+                  f"{wallet.currency} {credit} is in your {'USD' if wallet.currency == 'USD' else wallet.currency} "
+                  f"wallet (top-up of {funding.currency} {funding.amount}).", funding.reference)
 
 
-async def fail_topup(funding: FundingRequest, reason: str | None) -> None:
+async def fail_topup(db: AsyncSession, funding: FundingRequest, reason: str | None) -> None:
     if funding.status == "pending":
         funding.status, funding.review_reason = "failed", (reason or "Yellow Card reported the payment failed")[:200]
+        await _notify(db, funding.user_id, False, "Top-up didn't go through",
+                      f"Your {funding.currency} {funding.amount} top-up failed. No money was taken by BukkaPay.",
+                      funding.reference)
 
 
 # ─── withdrawals ────────────────────────────────────────────────────────────
@@ -262,6 +278,9 @@ async def start_withdrawal(db: AsyncSession, user_id, *, wallet_id: str, amount:
     request.provider_reference = str(result["id"])
     db.add(Transaction(user_id=user.id, card_id=wallet.id, title=f"Withdrawal to {account_name}",
                        category="withdrawal", amount=total, type=TransactionType.DEBIT, icon="arrow-up-circle"))
+    await _notify(db, user.id, True, "Withdrawal on its way",
+                  f"{local} {payout_amount} to {account_name} (••{account_number[-4:]}). We'll tell you when it lands.",
+                  reference)
     await db.flush()
     return request
 
@@ -280,6 +299,9 @@ async def complete_withdrawal(db: AsyncSession, request: WithdrawalRequest, *, u
     await posting.post(db, kind="yellowcard_withdrawal_paid", description=f"Withdrawal {request.reference} paid",
                        legs=legs, details={"reference": request.reference, "usd_cost": str(usd_cost)})
     request.status = "completed"
+    await _notify(db, request.user_id, True, "Withdrawal paid",
+                  f"{request.payout_currency} {request.payout_amount} was paid to {request.account_name} "
+                  f"(••{request.account_number_last4}).", request.reference)
 
 
 async def _release(db: AsyncSession, request: WithdrawalRequest, reason: str) -> None:
@@ -294,6 +316,9 @@ async def _release(db: AsyncSession, request: WithdrawalRequest, reason: str) ->
     request.status, request.failure_reason, request.reversal_entry_id = "failed", reason[:500], entry.id
     db.add(Transaction(user_id=request.user_id, card_id=wallet.id, title="Withdrawal returned",
                        category="withdrawal", amount=total, type=TransactionType.CREDIT, icon="arrow-down-circle"))
+    await _notify(db, request.user_id, False, "Withdrawal returned",
+                  f"Your withdrawal couldn't be paid, so {request.currency} {total} is back in your wallet.",
+                  request.reference)
 
 
 async def fail_withdrawal(db: AsyncSession, request: WithdrawalRequest, reason: str | None) -> None:
@@ -322,7 +347,7 @@ async def apply_webhook(db: AsyncSession, payload: dict) -> str:
             await complete_topup(db, funding, usd=usd, local_amount=local if local is not None else funding.amount)
             return "topup_completed"
         if status == "failed":
-            await fail_topup(funding, payload.get("errorCode"))
+            await fail_topup(db, funding, payload.get("errorCode"))
             return "topup_failed"
         return "pending"
     if kind in ("SEND", "PAYMENT"):

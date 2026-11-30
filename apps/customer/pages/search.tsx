@@ -68,13 +68,6 @@ const ALL_ITEMS: AppItem[] = [
     route: "/(screens)/scan-pay",
   },
   {
-    id: "tap-pay", category: "Payments",
-    title: "Tap to Pay", description: "Pay with NFC by tapping your phone",
-    keywords: ["tap", "nfc", "contactless", "pay", "phone"],
-    icon: "phone-portrait-outline", iconBg: "#FFF7ED", iconColor: "#F59E0B",
-    route: "/(screens)/tap-pay",
-  },
-  {
     id: "pay-supplier", category: "Payments",
     title: "Pay Supplier", description: "Pay a supplier's trade invoice instantly or through escrow",
     keywords: ["supplier", "invoice", "trade", "escrow", "wholesale", "border", "afcfta"],
@@ -83,7 +76,7 @@ const ALL_ITEMS: AppItem[] = [
   },
   {
     id: "swap", category: "Payments",
-    title: "Swap currency", description: "Convert between your ZAR, BWP and USD wallets",
+    title: "Move money (LB ⇄ IB)", description: "Move money between your local wallet and your USD card wallet",
     keywords: ["swap", "exchange", "fx", "convert", "currency", "pula", "rand", "dollar"],
     icon: "swap-horizontal", iconBg: "#F0F9FF", iconColor: "#0EA5E9",
     route: "/(screens)/swap",

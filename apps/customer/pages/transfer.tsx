@@ -17,14 +17,10 @@ import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 import { useToast } from "../hooks/use-toast";
 import PinPrompt from "../components/PinPrompt";
-import { doSwap, newIdempotencyKey, swapQuote, type SwapQuote } from "../lib/trade";
-import {
-  bankRailStatus, bankingOptions, fetchBanks, maskAccount, moveBetweenOwn, needsTopUp, rememberBank, savedBank, withdrawToBank,
-  type Bank, type BankDetails,
-} from "../lib/money";
+import { rememberBank, savedBank, ycOptions, ycWithdraw, ycWithdrawQuote, type YcWithdrawQuote } from "../lib/money";
 
 type Tab = "send" | "wallets" | "withdraw";
-type Wallet = { id: string; title: string; currency: string; balance: string | number; isDefault?: boolean };
+type Wallet = { id: string; title: string; currency: string; balance: string | number; isDefault?: boolean; walletType?: string };
 
 const money = (ccy: string, v: string | number) => `${getCurrency(ccy).symbol}${Number(v || 0).toFixed(2)}`;
 const cleanAmount = (t: string) => t.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1").replace(/^(\d*\.\d{0,2}).*$/, "$1");
@@ -169,104 +165,20 @@ function Done({ colors, title, lines, onAgain, router }: { colors: any; title: s
 /* ─── Between my wallets ───────────────────────────────────────────────── */
 
 function BetweenWallets({ wallets, colors, router }: { wallets: Wallet[]; colors: any; router: any }) {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const [fromId, setFromId] = useState("");
-  const [toId, setToId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [quote, setQuote] = useState<SwapQuote | null>(null);
-  const [quoting, setQuoting] = useState(false);
-  const [askPin, setAskPin] = useState(false);
-  const [done, setDone] = useState<string[] | null>(null);
-
-  useEffect(() => {
-    if (!fromId && wallets.length) setFromId((wallets.find((w) => Number(w.balance) > 0) ?? wallets[0]).id);
-  }, [wallets.length]);
-  const from = wallets.find((w) => w.id === fromId);
-  const to = wallets.find((w) => w.id === toId);
-  const convert = !!from && !!to && from.currency !== to.currency;
-  const value = Number(amount || 0);
-  const balance = Number(from?.balance || 0);
-
-  // Live quote when converting between currencies.
-  useEffect(() => {
-    setQuote(null);
-    if (!convert || !from || !to || value <= 0) return;
-    setQuoting(true);
-    const t = setTimeout(() => {
-      swapQuote(from.currency, to.currency, value.toFixed(2)).then(setQuote).catch(() => setQuote(null)).finally(() => setQuoting(false));
-    }, 350);
-    return () => clearTimeout(t);
-  }, [fromId, toId, amount]);
-
-  if (wallets.length < 2) {
-    return (
-      <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[st.label, { color: colors.text }]}>You have one wallet</Text>
-        <Text style={[st.muted, { color: colors.textMuted }]}>Open another wallet (for example USD or BWP) to move or convert money between them.</Text>
-        <TouchableOpacity style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => router.push("/(tabs)/wallet" as any)}>
-          <Text style={st.btnText}>Open a wallet</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-  if (done) return <Done colors={colors} router={router} title="Money moved" lines={done} onAgain={() => { setDone(null); setAmount(""); }} />;
-
-  const problem = !from ? "Choose a wallet to move from"
-    : !to ? "Choose where to move it"
-    : value <= 0 ? "Enter an amount"
-    : value > balance ? `You have ${money(from.currency, balance)} in ${from.title}`
-    : convert && !quote ? (quoting ? "Getting today's rate…" : "This conversion isn't available right now")
-    : null;
-
-  const submit = async (pin: string) => {
-    try {
-      if (convert && quote && from && to) {
-        const r = await doSwap({ fromCardId: from.id, toCurrency: to.currency, amount: value.toFixed(2), expectedReceive: quote.receive, pin }, newIdempotencyKey());
-        setDone([`${money(from.currency, r.debited)} converted to ${money(to.currency, r.received)}`, `Rate ${Number(quote.rate).toFixed(4)}`]);
-      } else if (from && to) {
-        await moveBetweenOwn(from.id, to.id, value.toFixed(2), pin);
-        setDone([`${money(from.currency, value)} moved from ${from.title} to ${to.title}`, "Instant and free"]);
-      }
-      setAskPin(false);
-      ["cards", "transactions", "issued-cards"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-    } catch (e: any) {
-      setAskPin(false);
-      toast({ title: needsTopUp(e) ? "Top up first" : "Couldn't move money", description: e?.message, variant: "destructive" });
-    }
-  };
-
+  // Your wallets are the LB (local) and IB (USD card) wallets: moving between them is "Move money".
+  const lb: any = wallets.find((w: any) => w.walletType === "local_sub");
+  const ib: any = wallets.find((w: any) => w.walletType === "core_usd");
   return (
-    <View style={{ gap: 16 }}>
-      <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <WalletPicker label="FROM" wallets={wallets} value={fromId} onChange={(id) => { setFromId(id); if (id === toId) setToId(""); }} colors={colors} />
-        <View style={st.arrowRow}><View style={[st.arrow, { backgroundColor: colors.primaryLight }]}><Ionicons name="arrow-down" size={18} color={colors.primary} /></View></View>
-        <WalletPicker label="TO" wallets={wallets} value={toId} onChange={setToId} colors={colors} exclude={fromId} />
-      </View>
-      {from && balance <= 0 && <TopUpNudge colors={colors} router={router} text={`${from.title} is empty. Top up or choose another wallet.`} />}
-      {from && (
-        <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <AmountField value={amount} onChange={setAmount} currency={from.currency} colors={colors} max={balance} />
-          {convert && (
-            <View style={[st.quote, { backgroundColor: colors.primaryLight }]}>
-              {quoting ? <ActivityIndicator color={colors.primary} /> : quote ? (
-                <>
-                  <Row k="You get" v={money(quote.to, quote.receive)} colors={colors} strong />
-                  <Row k="Rate" v={`1 ${quote.from} = ${Number(quote.rate).toFixed(4)} ${quote.to}`} colors={colors} />
-                  <Row k="Conversion margin" v={`${quote.spreadPercent}% (${money(quote.to, quote.spread)})`} colors={colors} />
-                </>
-              ) : <Text style={[st.muted, { color: colors.textMuted }]}>Enter an amount to see today's rate.</Text>}
-            </View>
-          )}
-          {!convert && to && <Text style={[st.muted, { color: colors.textMuted }]}>Between your own {from.currency} wallets: instant, no fee.</Text>}
-          <TouchableOpacity disabled={!!problem} onPress={() => setAskPin(true)} accessibilityRole="button"
-            style={[st.btn, { backgroundColor: problem ? colors.border : colors.primary }]}>
-            <Text style={[st.btnText, problem && { color: colors.textMuted }]}>{problem ?? (convert ? "Convert" : "Move money")}</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-      <PinPrompt visible={askPin} title="Confirm with your PIN" subtitle={from && to ? `${money(from.currency, value)} → ${to.title}` : undefined}
-        onCancel={() => setAskPin(false)} onSubmit={submit} />
+    <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <Text style={[st.label, { color: colors.text }]}>Your wallets</Text>
+      {lb && <Row k={`LB · ${lb.currency} (local)`} v={money(lb.currency, lb.balance)} colors={colors} />}
+      {ib && <Row k="IB · USD (card & global)" v={money("USD", ib.balance)} colors={colors} />}
+      <Text style={[st.muted, { color: colors.textMuted }]}>
+        Move money between your local and USD card wallets at the live rate. The fee is shown before you confirm.
+      </Text>
+      <TouchableOpacity style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => router.push("/(screens)/swap" as any)}>
+        <Text style={st.btnText}>Move money LB ⇄ IB</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -282,136 +194,121 @@ function Row({ k, v, colors, strong }: { k: string; v: string; colors: any; stro
 
 /* ─── Withdraw ──────────────────────────────────────────────────────────── */
 
-const ACCOUNT_TYPES: BankDetails["accountType"][] = ["savings", "current", "transmission"];
 const MIN_WITHDRAW = 50;
 
 function Withdraw({ wallets, colors, router }: { wallets: Wallet[]; colors: any; router: any }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const rail = useQuery({ queryKey: ["bank-rail"], queryFn: bankRailStatus, staleTime: 60_000 });
-  // Each country uses its own banks: only offer a payout partner that's live in the customer's country.
-  const options = useQuery({ queryKey: ["banking-options"], queryFn: bankingOptions, staleTime: 60_000 });
-  const payout = options.data?.withdraw.find((o) => o.status === "available" && o.provider === "stitch");
-  const comingSoon = (options.data?.withdraw ?? []).filter((o) => o.status !== "available");
-  const banks = useQuery({ queryKey: ["banks"], queryFn: fetchBanks, staleTime: 3_600_000, enabled: !!payout });
-  const zar = useMemo(() => wallets.filter((w) => w.currency === "ZAR"), [wallets]);
+  const options = useQuery({ queryKey: ["yc-options"], queryFn: ycOptions, staleTime: 60_000 });
+  const eligible = useMemo(() => wallets.filter((w: any) => w.walletType === "local_sub" || w.walletType === "core_usd"), [wallets]);
   const [walletId, setWalletId] = useState("");
   const [amount, setAmount] = useState("");
-  const [bank, setBank] = useState<Bank | null>(null);
+  const [channel, setChannel] = useState<"bank" | "momo">("bank");
+  const [networkId, setNetworkId] = useState<string | null>(null);
   const [accountNumber, setAccountNumber] = useState("");
   const [accountName, setAccountName] = useState("");
-  const [accountType, setAccountType] = useState<BankDetails["accountType"]>("savings");
-  const [pickBank, setPickBank] = useState(false);
+  const [quote, setQuote] = useState<YcWithdrawQuote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [askPin, setAskPin] = useState(false);
   const [done, setDone] = useState<string[] | null>(null);
 
-  useEffect(() => { if (!walletId && zar.length) setWalletId((zar.find((w) => w.isDefault) ?? zar[0]).id); }, [zar.length]);
   useEffect(() => {
-    savedBank().then((b) => {
-      if (!b) return;
-      setBank({ id: b.bankId, name: b.bankName }); setAccountNumber(b.accountNumber); setAccountName(b.accountName); setAccountType(b.accountType);
-    });
+    if (!walletId && eligible.length) setWalletId((eligible.find((w: any) => w.walletType === "local_sub") ?? eligible[0]).id);
+  }, [eligible.length]);
+  useEffect(() => {
+    savedBank().then((b) => { if (b) { setNetworkId(b.bankId); setAccountNumber(b.accountNumber); setAccountName(b.accountName); } });
   }, []);
+  useEffect(() => {
+    setQuote(null); setQuoteError(null);
+    const n = Number(amount);
+    if (!walletId || !(n >= MIN_WITHDRAW)) return;
+    const t = setTimeout(() => ycWithdrawQuote(walletId, n.toFixed(2)).then(setQuote).catch((e) => setQuoteError(e.message)), 400);
+    return () => clearTimeout(t);
+  }, [walletId, amount]);
 
-  if (rail.isLoading || options.isLoading) return <ActivityIndicator color={colors.primary} style={{ marginTop: 30 }} />;
-  if (!rail.data?.configured || !payout) {
+  const o = options.data;
+  if (options.isLoading) return <ActivityIndicator color={colors.primary} style={{ marginTop: 30 }} />;
+  if (!o?.available) {
     return (
       <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={[st.navIcon, { backgroundColor: colors.primaryLight }]}><Ionicons name="time-outline" size={22} color={colors.primary} /></View>
         <Text style={[st.label, { color: colors.text }]}>Bank withdrawals are switching on soon</Text>
         <Text style={[st.muted, { color: colors.textMuted }]}>
-          {comingSoon.length
-            ? `We're connecting ${comingSoon.map((o) => o.name).slice(0, 3).join(", ")} for withdrawals in your country.`
-            : "We're finishing the connection with a banking partner in your country."}
-          {" "}Your money is safe in your wallet, and you can still spend it with your Visa card, pay by QR, or send it to anyone on BukkaPay.
+          We are connecting a banking partner in your country. Your money is safe in your wallet, and you can still spend it
+          with your Visa card, pay by QR, or send it to anyone on BukkaPay.
         </Text>
-        <TouchableOpacity style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => rail.refetch()}><Text style={st.btnText}>Check again</Text></TouchableOpacity>
+        <TouchableOpacity style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => options.refetch()}><Text style={st.btnText}>Check again</Text></TouchableOpacity>
       </View>
     );
   }
-  if (!zar.length) {
-    return (
-      <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[st.label, { color: colors.text }]}>Withdrawals pay out in rand</Text>
-        <Text style={[st.muted, { color: colors.textMuted }]}>Open a ZAR wallet, or convert money into one under "My wallets", to withdraw to a South African bank.</Text>
-      </View>
-    );
-  }
-  if (done) return <Done colors={colors} router={router} title="Withdrawal on its way" lines={done} onAgain={() => { setDone(null); setAmount(""); }} />;
+  if (done) return <Done colors={colors} title="Withdrawal on its way" lines={done} onAgain={() => { setDone(null); setAmount(""); }} router={router} />;
 
-  const wallet = zar.find((w) => w.id === walletId);
-  const value = Number(amount || 0);
-  const balance = Number(wallet?.balance || 0);
-  const acctOk = /^\d{6,16}$/.test(accountNumber);
-  const problem = !wallet ? "Choose a wallet"
-    : value < MIN_WITHDRAW ? `Minimum withdrawal is R${MIN_WITHDRAW}`
-    : value > balance ? `You have ${money("ZAR", balance)} available`
-    : !bank ? "Choose your bank"
-    : !acctOk ? "Enter a valid account number"
-    : accountName.trim().length < 2 ? "Enter the account holder's name"
-    : null;
+  const local = o.currency ?? "ZAR";
+  const hasMomo = o.channels.some((c) => c.rampType === "withdraw" && c.channelType === "momo");
+  const networks = o.networks.filter((n) => n.channelType === channel);
+  const network = networks.find((n) => n.id === networkId);
+  const wallet: any = eligible.find((w) => w.id === walletId);
+  const ready = !!quote && !!network && accountNumber.trim().length >= 6 && accountName.trim().length >= 2;
 
   const submit = async (pin: string) => {
-    const details: BankDetails = { bankId: bank!.id, bankName: bank!.name, accountNumber, accountName: accountName.trim(), accountType };
-    try {
-      const r = await withdrawToBank(wallet!.id, value.toFixed(2), details, pin);
-      await rememberBank(details);
-      setAskPin(false);
-      setDone([`${money("ZAR", value)} to ${bank!.name} ${maskAccount(accountNumber)}`,
-        r.fee && Number(r.fee) > 0 ? `Fee ${money("ZAR", r.fee)}` : "No fee",
-        r.message || "Usually arrives the same day; at most 1–2 business days."]);
-      ["cards", "transactions"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-    } catch (e: any) {
-      setAskPin(false);
-      toast({ title: needsTopUp(e) ? "Not enough money" : "Withdrawal didn't go through", description: e?.message, variant: "destructive" });
-    }
+    if (!quote || !network) return;
+    const r = await ycWithdraw({ walletId, amount: Number(amount).toFixed(2), channel, accountNumber: accountNumber.trim(),
+                                 accountName: accountName.trim(), networkId: network.id, bankName: network.name, pin });
+    setAskPin(false);
+    rememberBank({ bankId: network.id, bankName: network.name, accountNumber: accountNumber.trim(), accountName: accountName.trim(), accountType: "savings" });
+    qc.invalidateQueries({ queryKey: ["cards"] });
+    qc.invalidateQueries({ queryKey: ["transactions"] });
+    setDone([`${money(r.payoutCurrency, r.payoutAmount)} to ${accountName.trim()} (${network.name} ••${accountNumber.trim().slice(-4)})`,
+             `Taken from your wallet: ${money(quote.walletCurrency, r.debited)} including the ${money(quote.walletCurrency, r.fee)} fee`,
+             `Reference ${r.reference}. We will notify you when it lands.`]);
+    toast({ title: "Withdrawal submitted", description: `Ref ${r.reference}` });
   };
 
   return (
-    <View style={{ gap: 16 }}>
-      <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        {zar.length > 1 && <WalletPicker label="FROM" wallets={zar} value={walletId} onChange={setWalletId} colors={colors} />}
-        {wallet && balance <= 0 && <TopUpNudge colors={colors} router={router} text="This wallet is empty, so there's nothing to withdraw yet." />}
-        <AmountField value={amount} onChange={setAmount} currency="ZAR" colors={colors} max={balance} />
-        <Text style={[st.muted, { color: colors.textMuted }]}>Available {money("ZAR", balance)} · minimum R{MIN_WITHDRAW}</Text>
-      </View>
-
-      <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[st.fieldLabel, { color: colors.textMuted }]}>TO BANK ACCOUNT</Text>
-        <TouchableOpacity onPress={() => setPickBank((v) => !v)} style={[st.input, st.selectRow, { borderColor: colors.border }]} accessibilityRole="button">
-          <Ionicons name="business-outline" size={18} color={colors.textMuted} />
-          <Text style={{ flex: 1, color: bank ? colors.text : colors.textMuted, fontSize: 15 }}>{bank?.name ?? "Choose your bank"}</Text>
-          <Ionicons name={pickBank ? "chevron-up" : "chevron-down"} size={18} color={colors.textMuted} />
-        </TouchableOpacity>
-        {pickBank && (
-          <View style={[st.bankList, { borderColor: colors.border }]}>
-            {(banks.data || []).map((b) => (
-              <TouchableOpacity key={b.id} onPress={() => { setBank(b); setPickBank(false); }} style={st.bankRow}>
-                <Text style={{ color: colors.text, fontSize: 15 }}>{b.name}</Text>
-                {bank?.id === b.id && <Ionicons name="checkmark" size={18} color={colors.primary} />}
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-        <TextInput value={accountNumber} onChangeText={(t) => setAccountNumber(t.replace(/\D/g, "").slice(0, 16))} keyboardType="number-pad"
-          placeholder="Account number" placeholderTextColor={colors.textMuted} style={[st.input, { borderColor: colors.border, color: colors.text }]} accessibilityLabel="Account number" />
-        <TextInput value={accountName} onChangeText={setAccountName} placeholder="Account holder name" placeholderTextColor={colors.textMuted}
-          style={[st.input, { borderColor: colors.border, color: colors.text }]} accessibilityLabel="Account holder name" autoCapitalize="words" />
-        <View style={st.typeRow}>
-          {ACCOUNT_TYPES.map((t) => (
-            <TouchableOpacity key={t} onPress={() => setAccountType(t)} style={[st.typeChip, { borderColor: accountType === t ? colors.primary : colors.border, backgroundColor: accountType === t ? colors.primaryLight : "transparent" }]}>
-              <Text style={{ color: accountType === t ? colors.primary : colors.textSecondary, fontWeight: "600", textTransform: "capitalize" }}>{t}</Text>
+    <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <WalletPicker label="From wallet" wallets={eligible} value={walletId} onChange={setWalletId} colors={colors} />
+      <Text style={[st.label, { color: colors.text }]}>Amount to receive ({local})</Text>
+      <AmountField value={amount} onChange={setAmount} currency={local} colors={colors} />
+      {quoteError && <Text style={{ color: "#DC2626" }}>{quoteError}</Text>}
+      {quote && (
+        <View style={{ gap: 4 }}>
+          {quote.rate && <Row k="Rate" v={`$1 = ${local} ${quote.rate}`} colors={colors} />}
+          <Row k="Fee" v={money(quote.walletCurrency, quote.fee)} colors={colors} />
+          <Row k="Taken from your wallet" v={money(quote.walletCurrency, quote.total)} colors={colors} strong />
+          {wallet && Number(wallet.balance) < Number(quote.total) && <Text style={{ color: "#DC2626" }}>Not enough in this wallet</Text>}
+        </View>
+      )}
+      {hasMomo && (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {(["bank", "momo"] as const).map((c) => (
+            <TouchableOpacity key={c} onPress={() => { setChannel(c); setNetworkId(null); }}
+              style={{ borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8,
+                       borderColor: channel === c ? colors.primary : colors.border, backgroundColor: channel === c ? colors.primary : "transparent" }}>
+              <Text style={{ color: channel === c ? "#fff" : colors.text }}>{c === "bank" ? "Bank account" : "Mobile money"}</Text>
             </TouchableOpacity>
           ))}
         </View>
-        <Text style={[st.muted, { color: colors.textMuted }]}>Paid out through Stitch. Only send to an account in your own name.</Text>
+      )}
+      <Text style={[st.label, { color: colors.text }]}>{channel === "bank" ? "Bank" : "Network"}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {networks.map((n) => (
+          <TouchableOpacity key={n.id} onPress={() => setNetworkId(n.id)}
+            style={{ borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8,
+                     borderColor: networkId === n.id ? colors.primary : colors.border, backgroundColor: networkId === n.id ? colors.primary : "transparent" }}>
+            <Text style={{ color: networkId === n.id ? "#fff" : colors.text }}>{n.name}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
-
-      <TouchableOpacity disabled={!!problem} onPress={() => setAskPin(true)} accessibilityRole="button"
-        style={[st.btn, { backgroundColor: problem ? colors.border : colors.primary }]}>
-        <Text style={[st.btnText, problem && { color: colors.textMuted }]}>{problem ?? `Withdraw ${money("ZAR", value)}`}</Text>
+      <TextInput value={accountNumber} onChangeText={(t) => setAccountNumber(t.replace(/[^0-9]/g, ""))} keyboardType="number-pad"
+        placeholder={channel === "bank" ? "Account number" : "Mobile money number"} placeholderTextColor={colors.textMuted}
+        style={{ borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: colors.text, borderColor: colors.border }} />
+      <TextInput value={accountName} onChangeText={setAccountName} placeholder="Account holder name" placeholderTextColor={colors.textMuted}
+        style={{ borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: colors.text, borderColor: colors.border }} />
+      <TouchableOpacity disabled={!ready} onPress={() => setAskPin(true)} style={[st.btn, { backgroundColor: colors.primary, opacity: ready ? 1 : 0.5 }]}>
+        <Text style={st.btnText}>Withdraw</Text>
       </TouchableOpacity>
-      <PinPrompt visible={askPin} title="Confirm withdrawal" subtitle={bank ? `${money("ZAR", value)} to ${bank.name} ${maskAccount(accountNumber)}` : undefined}
+      <Text style={[st.muted, { color: colors.textMuted }]}>Paid by Yellow Card to {local} bank or mobile money accounts. Minimum {money(local, MIN_WITHDRAW)}.</Text>
+      <PinPrompt visible={askPin} title="Confirm withdrawal" subtitle={quote ? `${money(local, Number(amount))} · ${money(quote.walletCurrency, quote.total)} from your wallet` : undefined}
         onCancel={() => setAskPin(false)} onSubmit={submit} />
     </View>
   );

@@ -79,3 +79,45 @@ export async function rememberBank(b: BankDetails) {
 }
 
 export const maskAccount = (n: string) => (n.length > 4 ? `•••• ${n.slice(-4)}` : n);
+
+// ── Yellow Card (top-ups and withdrawals in the customer's own country) ─────
+
+export type YcNetwork = { id: string; name: string; channelType: "bank" | "momo" };
+export type YcOptions = {
+  available: boolean; country: string; currency?: string; reason?: string;
+  channels: { id: string; rampType: "deposit" | "withdraw"; channelType: "bank" | "momo"; min?: number; max?: number }[];
+  networks: YcNetwork[];
+};
+export const ycOptions = () =>
+  call<YcOptions>("GET", "/api/wallet/yellowcard/options")
+    .catch(() => ({ available: false, country: "", channels: [], networks: [] } as YcOptions));
+
+export type YcTopUp = {
+  reference: string; status: string; amount: string; currency: string; creditCurrency: string;
+  redirectUrl?: string | null; bankInfo?: Record<string, string> | null; channel: string;
+};
+export const startYcTopUp = (amount: string, channel: "bank" | "momo" = "bank", momoNumber?: string, networkId?: string) =>
+  call<YcTopUp>("POST", "/api/wallet/topup/yellowcard", { amount, channel, momoNumber, networkId },
+    { "Idempotency-Key": newIdempotencyKey() });
+export const ycTopUpStatus = (reference: string) =>
+  call<{ reference: string; status: "pending" | "completed" | "failed" | "review"; amount: string; currency: string;
+         creditCurrency: string; credited: string | null }>("GET", `/api/wallet/topup/yellowcard/${encodeURIComponent(reference)}`);
+
+export type YcWithdrawQuote = { payoutAmount: string; payoutCurrency: string; debit: string; fee: string; total: string;
+                                walletCurrency: string; rate: string | null };
+export const ycWithdrawQuote = (walletId: string, amount: string) =>
+  call<YcWithdrawQuote>("POST", "/api/wallet/withdraw/yellowcard/quote", { walletId, amount });
+export const ycWithdraw = (p: { walletId: string; amount: string; channel: "bank" | "momo"; accountNumber: string;
+                                accountName: string; networkId: string; bankName?: string; pin: string }) =>
+  call<{ reference: string; status: string; payoutAmount: string; payoutCurrency: string; debited: string; fee: string }>(
+    "POST", "/api/wallet/withdraw/yellowcard", p, { "Idempotency-Key": newIdempotencyKey() });
+
+// ── Move between the LB (local) and IB (USD) wallets: market rate, fee on top ──
+
+export type MoveQuote = { fromCurrency: string; toCurrency: string; amount: string; fee: string; total: string;
+                          rate: string; receive: string; rateSource: "market" | "admin" };
+export const moveQuote = (fromCurrency: string, toCurrency: string, amount: string) =>
+  call<MoveQuote>("POST", "/api/wallets/move-currency/quote", { fromCurrency, toCurrency, amount });
+export const moveCurrency = (fromCurrency: string, toCurrency: string, amount: string, expectedReceive: string, pin: string) =>
+  call<MoveQuote & { reference: string }>("POST", "/api/wallets/move-currency",
+    { fromCurrency, toCurrency, amount, expectedReceive, pin }, { "Idempotency-Key": newIdempotencyKey() });

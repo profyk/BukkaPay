@@ -467,6 +467,12 @@ export default function SendMoney() {
             <Text style={[s.confirmAmount, { color: PRIMARY }]}>
               {getCurrency(quote.destinationCurrency).symbol}{quote.destinationAmount}
             </Text>
+            {sameCurrency && Number(quote.fee) === 0 && (
+              <View accessibilityLabel="Free and instant" style={{ alignSelf: "center", marginTop: 6, backgroundColor: "#DCFCE7",
+                borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4 }}>
+                <Text style={{ color: "#15803D", fontWeight: "800", fontSize: 12, letterSpacing: 0.5 }}>FREE • Instant</Text>
+              </View>
+            )}
 
             <View style={[s.confirmDivider, { backgroundColor: colors.divider }]} />
 
@@ -500,8 +506,8 @@ export default function SendMoney() {
             </View>
             <View style={s.confirmRow}>
               <Text style={[s.confirmLabel, { color: colors.textMuted }]}>Transfer fee</Text>
-              <Text style={[s.confirmValue, { color: colors.text }]}>
-                {getCurrency(quote.sourceCurrency).symbol}{quote.fee} {quote.sourceCurrency}
+              <Text style={[s.confirmValue, { color: Number(quote.fee) === 0 ? "#15803D" : colors.text }]}>
+                {Number(quote.fee) === 0 ? "Free" : `${getCurrency(quote.sourceCurrency).symbol}${quote.fee} ${quote.sourceCurrency}`}
               </Text>
             </View>
             {!sameCurrency && (

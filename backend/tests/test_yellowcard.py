@@ -295,3 +295,49 @@ async def test_payout_rails_by_country(monkeypatch):
     assert r.provider_reference.startswith("ZWM-")
     with pytest.raises(rails.RailRejected):
         await zim.create_payout(instruction("ZW", "USD", "bank"))
+
+
+# ─── notifications ──────────────────────────────────────────────────────────
+
+
+async def test_transfers_notify_both_people_with_a_push(client: AsyncClient):
+    from app.models.notification import Notification
+    from app.models.platform import OutboxEvent
+
+    a = await signup(client, kyc_level=2)
+    b = await signup(client, kyc_level=2)
+    await fund_card(a["card_id"], "100.00")
+    r = await client.post("/api/transfer", json={"pin": TEST_PIN, "fromCardId": a["card_id"],
+                                                 "toUserId": b["user"]["walletId"], "amount": "25.00"},
+                          headers=a["headers"])
+    assert r.status_code in (200, 201), r.text
+    async with get_session_factory()() as db:
+        notes = {}
+        for who in (a, b):
+            notes[who["user"]["id"]] = list((await db.execute(select(Notification).where(
+                Notification.user_id == uuid.UUID(who["user"]["id"]), Notification.related_type == "transfer")
+            )).scalars())
+        ids = [str(n.id) for ns in notes.values() for n in ns]
+        queued = (await db.execute(select(OutboxEvent).where(OutboxEvent.topic == "push.notification"))).scalars()
+        queued_ids = {e.payload.get("notification_id") for e in queued}
+    assert any("Sent" in n.title for n in notes[a["user"]["id"]])
+    assert any("Received" in n.title for n in notes[b["user"]["id"]])
+    assert set(ids) <= queued_ids  # every transfer notification is pushed
+
+
+async def test_wallet_move_sends_a_notification(client: AsyncClient):
+    from app.models.notification import Notification
+
+    await _rate("ZAR", "USD", "0.055000", "0")
+    await _no_market_mids()
+    u = await signup(client, kyc_level=2)
+    w = await _wallets(client, u)
+    await fund_card(w["local_sub"]["id"], "200.00")
+    r = await client.post("/api/wallets/move-currency", json={"fromCurrency": "ZAR", "toCurrency": "USD",
+                                                              "amount": "100.00", "pin": TEST_PIN},
+                          headers=u["headers"])
+    assert r.status_code == 200, r.text
+    async with get_session_factory()() as db:
+        titles = [n.title for n in (await db.execute(select(Notification).where(
+            Notification.user_id == uuid.UUID(u["user"]["id"])))).scalars()]
+    assert "Moved to your USD wallet" in titles

@@ -101,7 +101,9 @@ export default function Cards() {
                     disabled={on || !SHOWN.has(card.status)} onPress={() => setSwitchTo(w)}
                     style={[st.walletChip, { borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primaryLight : colors.background }]}>
                     <View style={st.rowBetween}>
-                      <Text style={[st.chipCcy, { color: on ? colors.primary : colors.textMuted }]}>{w.currency}</Text>
+                      <Text style={[st.chipCcy, { color: on ? colors.primary : colors.textMuted }]}>
+                        {(w as any).walletType === "core_usd" ? "IB · USD" : (w as any).walletType === "local_sub" ? `LB · ${w.currency}` : w.currency}
+                      </Text>
                       {on && <Ionicons name="checkmark-circle" size={16} color={colors.primary} />}
                     </View>
                     <Text style={[st.chipTitle, { color: colors.text }]} numberOfLines={1}>{w.title}</Text>
@@ -115,6 +117,12 @@ export default function Cards() {
                 ? `Card payments convert ${card.billingCurrency} → ${active.currency} at our rate, shown on every payment.`
                 : "Tap another wallet to pay from it. You'll confirm with your PIN."}
             </Text>
+            {list.some((w: any) => w.walletType === "local_sub") && (
+              <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/(screens)/swap" as any)}
+                style={{ marginTop: 10, borderRadius: 12, paddingVertical: 12, alignItems: "center", backgroundColor: colors.primary }}>
+                <Text style={{ color: "#fff", fontWeight: "700" }}>Add USD from your LB wallet</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </>
       )}
@@ -123,7 +131,7 @@ export default function Cards() {
         <View style={[st.empty, { borderColor: colors.border }]}>
           <View style={[st.emptyIcon, { backgroundColor: colors.primaryLight }]}><Ionicons name="card-outline" size={30} color={colors.primary} /></View>
           <Text style={[st.panelTitle, { color: colors.text }]}>Get your free Visa card</Text>
-          <Text style={[st.muted, { color: colors.textMuted, textAlign: "center" }]}>Shop online and tap to pay with your phone, from any of your wallets.</Text>
+          <Text style={[st.muted, { color: colors.textMuted, textAlign: "center" }]}>Shop online anywhere Visa is accepted, paid from your USD wallet.</Text>
           {preferred && (
             <TouchableOpacity style={[st.btn, { backgroundColor: colors.primary, alignSelf: "stretch" }]} disabled={request.isPending}
               onPress={() => request.mutate(preferred.id)}>

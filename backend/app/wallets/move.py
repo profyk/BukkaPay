@@ -156,6 +156,13 @@ async def execute(db: AsyncSession, user_id, *, from_currency: str, to_currency:
     db.add(Transaction(user_id=user.id, card_id=dst.id, title=f"From {q.from_currency} wallet ({label})",
                        category="wallet_move", amount=q.receive, type=TransactionType.CREDIT,
                        icon="swap-horizontal", exchange_rate=q.rate))
+    from app.models.enums import NotificationType
+    from app.services import notification_service
+
+    await notification_service.create_notification(
+        db, user.id, NotificationType.SUCCESS, f"Moved to your {q.to_currency} wallet",
+        f"{q.from_currency} {q.amount} (+ {q.from_currency} {q.fee} fee) → {q.to_currency} {q.receive}.",
+        related_id=reference, related_type="transfer")
     await db.flush()
     return {"reference": reference, "journalEntryId": str(entry.id), **q.as_dict(),
             "fromBalance": str(src.balance), "toBalance": str(dst.balance)}
