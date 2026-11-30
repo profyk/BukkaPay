@@ -69,6 +69,8 @@ async def create_wallet_card(
     if user is None:
         raise ApiError("User not found", status_code=404)
     existing = await get_wallet_cards(db, user_id)
+    if any(w.currency == currency for w in existing):
+        raise ApiError(f"You already have a {currency} wallet")
     if len(existing) >= MAX_WALLETS_PER_USER:
         raise ApiError(f"You can hold at most {MAX_WALLETS_PER_USER} wallets")
 
@@ -98,6 +100,8 @@ async def create_wallet_card(
         icon="credit-card",
         color="blue",
         is_default=False,
+        # One wallet per currency: a USD wallet is the core (card) wallet, any other is a sub-wallet.
+        wallet_type="core_usd" if currency == "USD" else "local_sub",
     )
     db.add(wallet)
     await db.flush()

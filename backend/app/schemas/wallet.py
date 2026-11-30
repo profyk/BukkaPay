@@ -47,9 +47,15 @@ class WalletCardResponse(CamelModel):
     spending_limit: OptionalMoneyStr
     created_at: JsDateTime
     issued_card: IssuedCardSummary | None = None
+    # core_usd (USD Card & Global Wallet) | local_sub (ZAR/BWP) | extra
+    wallet_type: str = "extra"
+    # Pending card authorisations and withdrawals already taken out of `balance`
+    # by the ledger: `available` = balance (spendable now), `held` = still pending.
+    held: MoneyStr = "0.00"
+    available: MoneyStr = "0.00"
 
     @classmethod
-    def from_wallet(cls, wallet, issued=None) -> "WalletCardResponse":
+    def from_wallet(cls, wallet, issued=None, held=None) -> "WalletCardResponse":
         # Built field by field: the wallet's deprecated card_number/cvv
         # columns must never be read into a response.
         return cls(
@@ -61,6 +67,8 @@ class WalletCardResponse(CamelModel):
             expiry_date=(f"{issued.exp_month:02d}/{str(issued.exp_year)[-2:]}"
                          if issued is not None and issued.exp_month else None),
             issued_card=IssuedCardSummary.model_validate(issued) if issued is not None else None,
+            wallet_type=getattr(wallet, "wallet_type", None) or "extra",
+            held=held if held is not None else 0, available=wallet.balance,
         )
 
 

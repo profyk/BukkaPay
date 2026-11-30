@@ -21,8 +21,12 @@ from tests.test_trade import _rate
 pytestmark = pytest.mark.asyncio
 
 
-async def _usd_wallet(client, u, amount="100.00") -> str:
-    r = await client.post("/api/cards", json={"title": "Dollars", "currency": "USD", "pin": TEST_PIN}, headers=u["headers"])
+async def _extra_wallet(client, u, amount="100.00", currency="BWP") -> str:
+    """A wallet beyond the IB (USD) + LB (ZAR) pair every customer gets at sign-up
+    (its issuance fee comes from the default LB wallet, so fund that first)."""
+    await fund_card(u.get("local_card_id", u["card_id"]), "100.00")
+    r = await client.post("/api/cards", json={"title": "Pula", "currency": currency, "pin": TEST_PIN},
+                          headers=u["headers"])
     assert r.status_code == 201, r.text
     await fund_card(r.json()["id"], amount)
     return r.json()["id"]
@@ -30,9 +34,9 @@ async def _usd_wallet(client, u, amount="100.00") -> str:
 
 async def test_one_card_per_customer_even_with_more_wallets(client: AsyncClient):
     u = await card_holder(client, fund="500.00")
-    usd = await _usd_wallet(client, u)
+    other = await _extra_wallet(client, u)
     async with get_session_factory()() as db:
-        again = await card_service.issue_for_wallet(db, uuid.UUID(usd))
+        again = await card_service.issue_for_wallet(db, uuid.UUID(other))
         await db.commit()
     assert again.id == u["card"].id
     cards = (await client.get("/api/issued-cards", headers=u["headers"])).json()
@@ -40,35 +44,41 @@ async def test_one_card_per_customer_even_with_more_wallets(client: AsyncClient)
 
 
 async def test_switch_active_wallet_pays_through_fx_and_settles_at_locked_rate(client: AsyncClient):
-    await _rate("USD", "ZAR", "18.000000", "2.00")
+    """The debit toggle: the USD-billed card spends from the IB (USD) wallet by default;
+    switched to the LB (ZAR) wallet it converts at our rate + spread, locked at authorisation."""
+    await _rate("ZAR", "USD", "0.050000", "2.00")
     u = await card_holder(client, fund="500.00")
-    card = u["card"]  # billed in ZAR
-    usd = await _usd_wallet(client, u, "100.00")
-    zar = await card_balance(u["card_id"])  # after the new-wallet fee
+    card = u["card"]  # billed in USD, on the IB wallet
+    assert card.billing_currency == "USD"
+    zar_id = u["local_card_id"]
+    await fund_card(zar_id, "1000.00")
+    usd_start = await card_balance(u["card_id"])
 
-    r = await client.post(f"/api/issued-cards/{card.id}/active-wallet", json={"walletId": usd, "pin": "0000"},
+    r = await client.post(f"/api/issued-cards/{card.id}/active-wallet", json={"walletId": zar_id, "pin": "0000"},
                           headers=u["headers"])
     assert r.status_code in (400, 401, 403)
-    r = await client.post(f"/api/issued-cards/{card.id}/active-wallet", json={"walletId": usd, "pin": TEST_PIN},
+    r = await client.post(f"/api/issued-cards/{card.id}/active-wallet", json={"walletId": zar_id, "pin": TEST_PIN},
                           headers=u["headers"])
-    assert r.status_code == 200 and r.json()["walletCardId"] == usd, r.text
+    assert r.status_code == 200 and r.json()["walletCardId"] == zar_id, r.text
 
-    a = await authorize(client, card, "176.40")  # R176.40 → $10.00 at 18 with a 2% spread
+    a = await authorize(client, card, "10.00")  # $10.00 → about R204 at R20/$ with a 2% spread
     assert a["approved"] is True, a
-    assert await card_balance(usd) == Decimal("90.00")
-    assert await card_balance(u["card_id"]) == zar  # ZAR wallet untouched
+    zar_after = await card_balance(zar_id)
+    spent = Decimal("1000.00") - zar_after
+    assert spent > Decimal("200.00")  # $10 at R20/$ plus the spread
+    assert await card_balance(u["card_id"]) == usd_start  # IB untouched
     async with get_session_factory()() as db:
         auth = (await db.execute(select(CardAuthorization).where(
             CardAuthorization.issuer_authorization_id == a["authorizationId"]))).scalar_one()
-        assert auth.wallet_currency == "USD" and auth.wallet_amount == Decimal("10.00") and auth.fx_rate
+        assert auth.wallet_currency == "ZAR" and auth.wallet_amount == spent and auth.fx_rate
 
-    # Switch back before the merchant clears: settlement still uses the USD hold.
-    r = await client.post(f"/api/issued-cards/{card.id}/active-wallet", json={"walletId": u["card_id"], "pin": TEST_PIN},
-                          headers=u["headers"])
+    # Switch back to IB before the merchant clears: settlement still uses the locked ZAR hold.
+    r = await client.post(f"/api/issued-cards/{card.id}/active-wallet",
+                          json={"walletId": u["card_id"], "pin": TEST_PIN}, headers=u["headers"])
     assert r.status_code == 200
-    await clear(client, card, a["authorizationId"], "176.40")
-    assert await card_balance(usd) == Decimal("90.00")
-    assert await card_balance(u["card_id"]) == zar
+    await clear(client, card, a["authorizationId"], "10.00")
+    assert await card_balance(zar_id) == zar_after
+    assert await card_balance(u["card_id"]) == usd_start
     await assert_ledger_consistent()
 
 

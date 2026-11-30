@@ -80,6 +80,11 @@ async def signup(db: AsyncSession, *, name: str, email: str, username: str, pass
 async def _issue_default_card(db: AsyncSession, user: User, *, currency: str) -> WalletCard:
     from app.reference import currencies
 
+    if getattr(user, "account_type", "personal") != "business":
+        # Personal accounts: USD core wallet (+ ZAR in ZA / BWP in BW), app.wallets.provisioning.
+        from app.wallets import provisioning
+
+        return (await provisioning.ensure_wallets(db, user)).default
     await currencies.require_wallet_currency(db, currency)
     card = WalletCard(
         user_id=user.id,

@@ -60,6 +60,28 @@ SYSTEM_ACCOUNTS: tuple[SystemAccount, ...] = (
                   purpose="Ticket money owed to airlines until settled with them"),
     SystemAccount("SYS_CARD_HOLD_ESCROW", "card:holds:{ccy}", "Card authorisation holds", "liability",
                   purpose="Card authorisations approved but not yet cleared"),
+    # ── Treasury: where the money behind customer balances actually sits ─────
+    SystemAccount("SYS_TREASURY_RAIN_USDC", "treasury:rain_usdc:{ccy}", "Rain USDC collateral", "asset",
+                  purpose="USDC collateral at Rain backing USD core wallets and Visa card spend"),
+    SystemAccount("SYS_TREASURY_YELLOWCARD_FLOAT", "treasury:yellowcard:{ccy}", "Yellow Card float", "asset",
+                  allow_negative=True,
+                  purpose="Our balance at Yellow Card: deposits collected in, payouts paid out"),
+    SystemAccount("SYS_TREASURY_LOCAL_BANK", "treasury:local_bank:{ccy}", "Local bank float", "asset",
+                  purpose="Local-currency bank balance backing resting ZAR/BWP sub-wallet balances"),
+    SystemAccount("SYS_TREASURY_ZIM_MOMO", "treasury:zim_momo:{ccy}", "Zimbabwe mobile money float", "asset",
+                  allow_negative=True,
+                  purpose="Our EcoCash USD / InnBucks merchant balance for Zimbabwe pay-ins and pay-outs"),
+    SystemAccount("SYS_PAYOUT_HOLD", "payout:holds:{ccy}", "Withdrawal holds", "liability",
+                  purpose="Customer money held for a bank / mobile-money withdrawal until the rail confirms"),
+    # ── Revenue ─────────────────────────────────────────────────────────────
+    SystemAccount("SYS_REVENUE_CARD_FEES", "revenue:card_fees:{ccy}", "Card fee revenue", "revenue",
+                  purpose="Monthly card fees and card transaction fees"),
+    SystemAccount("SYS_REVENUE_WITHDRAWAL_FEES", "revenue:withdrawal_fees:{ccy}", "Withdrawal fee revenue",
+                  "revenue", purpose="Flat fees on withdrawals to bank or mobile money"),
+    SystemAccount("SYS_REVENUE_DEPOSIT_FEES", "revenue:deposit_fees:{ccy}", "Deposit fee revenue", "revenue",
+                  purpose="Fees on deposits (0 by default: BukkaPay absorbs the rail's cost)"),
+    SystemAccount("SYS_EXPENSE_RAIL_FEES", "expense:rail_fees:{ccy}", "Payment rail costs", "expense",
+                  purpose="What the rail (Yellow Card, mobile money) charged us that the customer didn't pay"),
 )
 
 _BY_NAME = {a.name: a for a in SYSTEM_ACCOUNTS}

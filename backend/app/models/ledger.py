@@ -199,6 +199,11 @@ class FundingRequest(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")
     review_reason: Mapped[str | None] = mapped_column(Text)
     provider_amount: Mapped[Decimal | None] = mapped_column(LedgerAmount)
+    # Rail details (Yellow Card, Zimbabwe mobile money): bank | momo | eft, and,
+    # when a local deposit auto-converts, the currency/amount the wallet receives.
+    channel: Mapped[str | None] = mapped_column(String(20))
+    credit_currency: Mapped[str | None] = mapped_column(String(3))
+    credit_amount: Mapped[Decimal | None] = mapped_column(LedgerAmount)
     journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("journal_entries.id", ondelete="RESTRICT")
     )
@@ -232,6 +237,12 @@ class WithdrawalRequest(Base):
     amount: Mapped[Decimal] = mapped_column(LedgerAmount)
     currency: Mapped[CurrencyCode]
     bank_id: Mapped[str] = mapped_column(String(60))
+    # Rail details: channel (bank | momo), what the recipient gets (payout_currency/amount,
+    # which may differ from the wallet currency) and our flat fee (in the wallet currency).
+    channel: Mapped[str | None] = mapped_column(String(20))
+    payout_currency: Mapped[str | None] = mapped_column(String(3))
+    payout_amount: Mapped[Decimal | None] = mapped_column(LedgerAmount)
+    fee: Mapped[Decimal] = mapped_column(LedgerAmount, default=Decimal("0.00"), server_default="0")
     account_number_last4: Mapped[str] = mapped_column(String(4))
     account_name: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="submitted")

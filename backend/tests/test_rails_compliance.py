@@ -295,9 +295,24 @@ async def test_empty_wallet_card_fee_is_not_attempted_or_nagged_daily(client: As
 async def test_move_between_own_wallets(client: AsyncClient, other_user: dict):
     u = await signup(client)
     await fund_card(u["card_id"], "100.00")
-    second = await client.post("/api/cards", json={"title": "Savings", "currency": u["currency"]}, headers=u["headers"])
-    assert second.status_code in (200, 201), second.text
-    to_id = second.json()["id"]
+    # One wallet per currency now, so a same-currency move only applies to an older,
+    # pre-dual-wallet extra wallet: create one the way it existed before.
+    from app.db.base import get_session_factory
+    from app.models.wallet import WalletCard
+
+    async with get_session_factory()() as db:
+        extra = WalletCard(user_id=uuid.UUID(u["user"]["id"]), title="Savings", balance=Decimal("0.00"),
+                           currency=u["currency"], icon="wallet", color="blue", is_default=False,
+                           wallet_type="extra")
+        db.add(extra)
+        await db.commit()
+        to_id = str(extra.id)
+    # A different-currency wallet is a swap, not a move.
+    usd_id = next(c["id"] for c in (await client.get("/api/cards", headers=u["headers"])).json()
+                  if c["currency"] == "USD")
+    r = await client.post("/api/wallets/move", json={"fromCardId": u["card_id"], "toCardId": usd_id,
+                                                     "amount": "10.00", "pin": TEST_PIN}, headers=u["headers"])
+    assert r.status_code == 409 and "Swap" in r.json()["error"]
     start = await card_balance(u["card_id"])  # after any card issuance fee
     r = await client.post("/api/wallets/move", json={"fromCardId": u["card_id"], "toCardId": to_id, "amount": "40.00",
                                                      "pin": TEST_PIN}, headers=u["headers"])

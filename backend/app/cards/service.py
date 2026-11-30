@@ -29,8 +29,10 @@ from app.services import notification_service
 # Visa issuers need a verified identity: level 2 = ID document approved.
 MIN_KYC_LEVEL = 2
 LIVE_STATUSES = ("pending_kyc", "requested", "active", "frozen")
-# Which wallet a new card spends from, by country of residence.
-DEFAULT_CARD_CURRENCY = {"ZA": "ZAR", "BW": "BWP", "ZW": "USD"}
+# Which wallet a new card spends from, by country of residence: the USD core
+# wallet everywhere (dual wallets, app.wallets.provisioning). Local ZAR/BWP is
+# converted into USD by the customer ("Top up USD card"), not by the card.
+DEFAULT_CARD_CURRENCY = {"ZA": "USD", "BW": "USD", "ZW": "USD"}
 
 
 async def request_card(db: AsyncSession, wallet: WalletCard) -> None:
@@ -52,6 +54,9 @@ async def default_wallet(db: AsyncSession, user: User, fallback: WalletCard | No
     """The wallet a new card should spend from."""
     wallets = list((await db.execute(select(WalletCard).where(WalletCard.user_id == user.id)
                                      .order_by(WalletCard.created_at))).scalars())
+    for w in wallets:
+        if getattr(w, "wallet_type", None) == "core_usd":
+            return w
     wanted = DEFAULT_CARD_CURRENCY.get((user.residence_country or "").upper())
     for w in wallets:
         if wanted and w.currency == wanted:

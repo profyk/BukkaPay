@@ -35,8 +35,19 @@ async def issue(wallet_id: str) -> IssuedCard:
         return card
 
 
+async def core_wallet_id(user_id: str) -> str:
+    """The customer's USD core wallet: the one the Visa card spends from."""
+    from app.models.wallet import WalletCard
+
+    async with get_session_factory()() as db:
+        return str((await db.execute(select(WalletCard.id).where(
+            WalletCard.user_id == uuid.UUID(user_id), WalletCard.wallet_type == "core_usd"))).scalar_one())
+
+
 async def card_holder(client: AsyncClient, fund: str | None = "500.00") -> dict:
     u = await signup(client, kyc_level=2)
+    u["local_card_id"] = u["card_id"]
+    u["card_id"] = await core_wallet_id(u["user"]["id"])
     card = await issue(u["card_id"])
     assert card.status == "active"
     if fund:
@@ -77,6 +88,8 @@ async def clear(client, card: IssuedCard, auth_id: str | None, amount: str, **ex
 
 async def test_every_wallet_requests_a_card_and_issues_after_kyc(client: AsyncClient):
     u = await signup(client)
+    # Dual wallets: the card is queued for the USD core wallet (it funds the Visa card).
+    u["card_id"] = await core_wallet_id(u["user"]["id"])
     async with get_session_factory()() as db:
         queued = (await db.execute(
             select(OutboxEvent).where(OutboxEvent.topic == "card.issue",
@@ -106,7 +119,8 @@ async def test_every_wallet_requests_a_card_and_issues_after_kyc(client: AsyncCl
 async def test_new_wallet_has_no_locally_generated_card_number(client: AsyncClient):
     u = await signup(client, kyc_level=2)
     await fund_card(u["card_id"], "100.00")
-    r = await client.post("/api/cards", json={"title": "Travel", "currency": "USD"}, headers=u["headers"])
+    # USD (core) and ZAR (local) exist from sign-up; open a third currency.
+    r = await client.post("/api/cards", json={"title": "Travel", "currency": "BWP"}, headers=u["headers"])
     assert r.status_code == 201, r.text
     assert await card_balance(u["card_id"]) == Decimal("50.00")  # issuance fee from the default wallet
     async with get_session_factory()() as db:
@@ -196,7 +210,7 @@ async def test_refund_credits_wallet(client: AsyncClient):
     await clear(client, u["card"], a["authorizationId"], "100.00")
     await event(client, "transaction.refunded", {
         "transactionId": "rfd_" + uuid.uuid4().hex[:10], "cardId": u["card"].issuer_card_id,
-        "amount": "40.00", "currency": "ZAR", "merchantName": "Corner Shop",
+        "amount": "40.00", "currency": "USD", "merchantName": "Corner Shop",
     })
     assert await card_balance(u["card_id"]) == Decimal("440.00")
     await assert_ledger_consistent()
@@ -207,7 +221,7 @@ async def test_duplicate_clearing_event_applies_once(client: AsyncClient):
     a = await authorize(client, u["card"], "50.00")
     body = json.dumps({"id": "evt_dup_" + uuid.uuid4().hex, "type": "transaction.cleared", "data": {
         "transactionId": "txn_dup_" + uuid.uuid4().hex, "cardId": u["card"].issuer_card_id, "amount": "50.00",
-        "currency": "ZAR", "authorizationId": a["authorizationId"]}}).encode()
+        "currency": "USD", "authorizationId": a["authorizationId"]}}).encode()
     for expected in ("processed", "duplicate"):
         r = await client.post("/api/card-issuer/sandbox/events", content=body,
                               headers={"X-Card-Issuer-Signature": issuers.sign(SANDBOX, body)})
@@ -218,7 +232,7 @@ async def test_duplicate_clearing_event_applies_once(client: AsyncClient):
 async def test_forged_issuer_calls_rejected(client: AsyncClient):
     u = await card_holder(client)
     body = json.dumps({"authorizationId": "forged", "cardId": u["card"].issuer_card_id, "amount": "10.00",
-                       "currency": "ZAR"}).encode()
+                       "currency": "USD"}).encode()
     r = await client.post("/api/card-issuer/sandbox/authorize", content=body,
                           headers={"X-Card-Issuer-Signature": "t=1,v1=deadbeef"})
     assert r.status_code == 401
@@ -287,7 +301,7 @@ async def test_controls_block_international_and_limit(client: AsyncClient):
 
 async def test_foreign_transaction_fee_from_fee_engine(client: AsyncClient):
     async with get_session_factory()() as db:
-        db.add(FeeSchedule(product="card_foreign_transaction", currency="ZAR", percentage=Decimal("2.5"),
+        db.add(FeeSchedule(product="card_foreign_transaction", currency="USD", percentage=Decimal("2.5"),
                            fixed=Decimal("0"), active=True, priority=0))
         await db.commit()
     try:

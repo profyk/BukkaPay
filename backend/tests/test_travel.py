@@ -147,8 +147,9 @@ async def test_wrong_pin_or_currency_is_refused(client: AsyncClient, admin: dict
     body = {"offerId": offer["id"], "fromCardId": funded_user["card_id"], "adults": 1, "travellers": [_traveller()]}
     r = await client.post("/api/travel/flights/book", json={**body, "pin": "0000"}, headers=funded_user["headers"])
     assert r.status_code in (401, 403)
-    usd = (await client.post("/api/cards", json={"pin": TEST_PIN, "title": "USD", "currency": "USD"},
-                             headers=funded_user["headers"])).json()["id"]
+    # Every customer already has a USD (IB) wallet from sign-up.
+    usd = next(c["id"] for c in (await client.get("/api/cards", headers=funded_user["headers"])).json()
+               if c["currency"] == "USD")
     r = await client.post("/api/travel/flights/book", json={**body, "pin": TEST_PIN, "fromCardId": usd},
                           headers=funded_user["headers"])
     assert r.status_code == 400 and "zar" in r.json()["error"].lower()

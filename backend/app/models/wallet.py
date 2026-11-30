@@ -1,6 +1,16 @@
 from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, Numeric, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Enum,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,7 +43,13 @@ _transfer_zone_enum = Enum(
 
 class WalletCard(Base, TimestampMixin):
     __tablename__ = "wallet_cards"
-    __table_args__ = (CheckConstraint("balance >= 0", name="ck_wallet_cards_balance_nonneg"),)
+    __table_args__ = (
+        CheckConstraint("balance >= 0", name="ck_wallet_cards_balance_nonneg"),
+        CheckConstraint("wallet_type IN ('core_usd','local_sub','extra')", name="ck_wallet_cards_wallet_type"),
+        # One core USD wallet and one local sub-wallet per currency per customer.
+        Index("uq_wallet_cards_user_currency_primary", "user_id", "currency", unique=True,
+              postgresql_where=text("wallet_type IN ('core_usd','local_sub')")),
+    )
 
     id: Mapped[UUIDPk]
     user_id: Mapped[UUIDFk] = mapped_column(
@@ -54,6 +70,10 @@ class WalletCard(Base, TimestampMixin):
     cvv: Mapped[str | None] = mapped_column(EncryptedText)
     stitch_card_id: Mapped[str | None] = mapped_column(Text)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    # core_usd: the USD wallet behind the Visa card (every customer).
+    # local_sub: the ZAR (ZA) / BWP (BW) wallet for local money and free local transfers.
+    # extra: an older additional wallet from before one-wallet-per-currency.
+    wallet_type: Mapped[str] = mapped_column(String(12), default="extra", server_default="extra")
     frozen: Mapped[bool] = mapped_column(Boolean, default=False)
     flagged: Mapped[bool] = mapped_column(Boolean, default=False)
     blocked: Mapped[bool] = mapped_column(Boolean, default=False)

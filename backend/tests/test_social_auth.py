@@ -67,7 +67,7 @@ async def test_apple_new_account_needs_country_then_signs_in(client: AsyncClient
     assert r.status_code == 200, r.text
     assert r.json()["user"]["email"] == email
     cards = await client.get("/api/cards", headers={"Authorization": f"Bearer {r.json()['token']}"})
-    assert len(cards.json()) == 1
+    assert len(cards.json()) == 2  # dual wallets: ZAR (LB) + USD (IB)
 
 
 async def test_apple_links_existing_password_account(client: AsyncClient):
