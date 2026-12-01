@@ -43,6 +43,8 @@ import SecurityPage from "@/pages/security"
 import { DangerCodeDialog } from "@/components/DangerCodeDialog"
 import { OverlayGuard } from "@/components/OverlayGuard"
 import WalletsPage from "@/pages/wallets"
+import WalletDetailPage from "@/pages/wallet-detail"
+import UserDetailPage from "@/pages/user-detail"
 import CardsPage from "@/pages/cards"
 import WebsitePage from "@/pages/website"
 import LegalPage from "@/pages/legal"
@@ -101,11 +103,13 @@ function Router() {
       <Route path="/login"          component={Login} />
       <Route path="/accept-invite"  component={AcceptInvitePage} />
       <Route path="/"               component={DashboardPage} />
+      <Route path="/users/:id"      component={UserDetailPage} />
       <Route path="/users"          component={UsersPage} />
       <Route path="/transactions"   component={TransactionsPage} />
       <Route path="/kyc"            component={KycPage} />
       <Route path="/audit-logs"     component={AuditLogsPage} />
       <Route path="/security"       component={SecurityPage} />
+      <Route path="/wallets/:id"    component={WalletDetailPage} />
       <Route path="/wallets"        component={WalletsPage} />
       <Route path="/cards"          component={CardsPage} />
       <Route path="/website"        component={WebsitePage} />

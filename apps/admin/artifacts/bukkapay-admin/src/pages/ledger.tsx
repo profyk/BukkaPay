@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import { DataTable, Page, Section, money, useApi, when } from "@/components/network/kit"
+import MoneyMap from "@/components/ledger/MoneyMap"
 
 type Summary = { family: string; currency: string; balance: string; accounts: number }
 type Line = { lineNo: number; accountCode: string; currency: string; debit: string; credit: string }
@@ -21,8 +22,9 @@ export default function LedgerPage() {
   return (
     <Page
       title="Ledger"
-      subtitle="The double-entry record behind every balance. Each journal balances within each currency, posted entries are immutable (corrections are reversals), and balances can only change through postings. Currencies are never added together."
+      subtitle="The double-entry record behind every balance. Each journal balances within each currency, posted entries are immutable and sealed (an HMAC only our servers can produce, so any edit made outside the API is detected), and balances can only change through postings. Currencies are never added together."
     >
+      <MoneyMap />
       <Section title="Balances by account family">
         <DataTable
           rows={summary.data} loading={summary.isLoading} error={summary.error} rowKey={(s) => `${s.family}-${s.currency}`}

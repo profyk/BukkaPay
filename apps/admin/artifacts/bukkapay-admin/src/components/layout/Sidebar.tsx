@@ -122,7 +122,7 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
 
 function NavLink({ href, label, icon: Icon }: { href: string; label: string; icon: any }) {
   const [location] = useLocation()
-  const isActive = location === href
+  const isActive = location === href || (href !== "/" && location.startsWith(href + "/"))
   return (
     <Link href={href} className="block">
       <div

@@ -30,14 +30,6 @@ from app.models.user import User
 from app.network import fees
 
 DEFAULTS: dict[str, dict] = {
-    "account_fee": {
-        "enabled": True,
-        "free_months": 1,             # new customers pay nothing for their first N months
-        "waive_inactive": True,       # no fee for a month with no transactions (dormant accounts)
-        "min_kyc_level": 1,           # unverified accounts are never charged
-        "last_retry_day": 25,         # after this day of the month, an unpaid fee is waived
-        "charge_day": 1,              # first day of the month it's attempted
-    },
     "fx": {
         "min_spread_bps": 50,           # every swap earns at least 0.5%, even if a pair is set lower
         "max_rate_age_hours": 24,       # swaps pause on a pair whose rate is older than this
@@ -109,7 +101,7 @@ async def my_plan(db: AsyncSession, user: User, *, now: datetime | None = None) 
 # ─── reporting & tools ──────────────────────────────────────────────────────
 
 STREAMS = {
-    "account_fee": "Monthly account fees", "card_capture": "Card fees", "card_maintenance_fee": "Card fees",
+    "account_fee": "Account fees (retired)", "card_capture": "Card fees", "card_maintenance_fee": "Card fees",
     "merchant_payment": "Merchant fees", "qr_payment": "Merchant fees", "payment_link_payment": "Payment link fees",
     "payout_settlement": "Payout fees & FX", "cross_border_debit": "Cross-border fees", "swap": "FX margin",
     "withdrawal": "Withdrawal fees", "agent_cash_out": "Cash-out fees", "trade_payment": "Trade escrow fees",

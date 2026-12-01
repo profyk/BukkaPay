@@ -90,9 +90,11 @@ export function Stat({ label, value, tone }: { label: string; value: ReactNode; 
 
 export type Column<T> = { header: string; cell: (row: T) => ReactNode; className?: string }
 
-export function DataTable<T>({ rows, columns, loading, error, empty = "Nothing here yet.", rowKey }: {
+export function DataTable<T>({ rows, columns, loading, error, empty = "Nothing here yet.", rowKey, onRowClick }: {
   rows?: T[]; columns: Column<T>[]; loading?: boolean; error?: unknown; empty?: string
   rowKey: (row: T) => string
+  /** Opens the row's own page (never a popup stacked over this one). */
+  onRowClick?: (row: T) => void
 }) {
   if (loading) {
     return (
@@ -132,7 +134,10 @@ export function DataTable<T>({ rows, columns, loading, error, empty = "Nothing h
           </thead>
           <tbody className="divide-y divide-border">
             {rows.map((r) => (
-              <tr key={rowKey(r)} className="hover:bg-muted/30">
+              <tr key={rowKey(r)} className={`hover:bg-muted/30 ${onRowClick ? "cursor-pointer" : ""}`}
+                onClick={onRowClick ? () => onRowClick(r) : undefined}
+                onKeyDown={onRowClick ? (e) => { if (e.key === "Enter") onRowClick(r) } : undefined}
+                tabIndex={onRowClick ? 0 : undefined}>
                 {columns.map((c) => (
                   <td key={c.header} className={`px-4 py-3 align-top ${c.className ?? ""}`}>{c.cell(r)}</td>
                 ))}
@@ -155,6 +160,22 @@ const TONES: Record<string, "success" | "destructive" | "warning" | "secondary">
   suspended: "destructive", failed: "destructive", rejected: "destructive", reversed: "destructive",
   blocked: "destructive", integrity_error: "destructive", amount_mismatch: "destructive", escalated: "destructive",
   unmatched_ledger: "destructive", unmatched_provider: "destructive", duplicate: "destructive", high: "destructive",
+  frozen: "warning", flagged: "warning", covered: "success", short: "destructive", alert: "destructive", ok: "success",
+  captured: "success", declined: "destructive", expired: "secondary", charged: "success", due: "warning",
+}
+
+/** Page x of y with previous / next (server-side paging). */
+export function Pager({ page, pages, total, onPage }: { page: number; pages: number; total?: number; onPage: (p: number) => void }) {
+  if (pages <= 1) return null
+  return (
+    <div className="flex items-center justify-between pt-3 text-sm text-muted-foreground">
+      <span>Page {page} of {pages}{total !== undefined ? ` · ${total.toLocaleString()} total` : ""}</span>
+      <div className="flex gap-2">
+        <button className="rounded-lg border px-3 py-1.5 disabled:opacity-40" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
+        <button className="rounded-lg border px-3 py-1.5 disabled:opacity-40" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</button>
+      </div>
+    </div>
+  )
 }
 
 export function StatusBadge({ value }: { value?: string | null }) {
