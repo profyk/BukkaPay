@@ -97,3 +97,17 @@ async def rain_settlement(request: Request, db: AsyncSession = Depends(get_db)) 
 async def rain_reversal(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
     return await _once(request, db, "rain", None, "authorization.reversed")
 
+
+@rain_router.post("/refund")
+async def rain_refund(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
+    """Merchant refund: credited back to the wallets that paid, in the same IB/LB split."""
+    return await _once(request, db, "rain", None, "transaction.refunded")
+
+
+# The same handlers at /api/v1/webhooks/rain/* (ApiVersionMiddleware maps /api/v1/... to /api/...).
+v1_router = APIRouter(prefix="/api/webhooks", tags=["card-webhooks"])
+v1_router.add_api_route("/rain/authorize", rain_authorize, methods=["POST"])
+v1_router.add_api_route("/rain/clearing", rain_settlement, methods=["POST"])
+v1_router.add_api_route("/rain/reversal", rain_reversal, methods=["POST"])
+v1_router.add_api_route("/rain/refund", rain_refund, methods=["POST"])
+

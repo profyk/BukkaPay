@@ -32,7 +32,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
-from app.cards import issuers, processing
+from app.cards import issuers, processing, routing
 from app.cards import service as cards
 from app.core.config import get_settings
 from app.core.errors import ApiError
@@ -59,6 +59,8 @@ class CardControls(CamelModel):
     per_transaction_limit: str | None = None
     daily_limit: str | None = None
     blocked_mccs: list[str] = Field(default_factory=list)
+    auto_fx: bool = True                 # cover a shortfall from the other wallet (LB <-> IB)
+    priority: str = "local_first"        # local_first | usd_first
 
 
 class WalletTokenResponse(CamelModel):
@@ -118,6 +120,8 @@ class ControlsBody(CamelModel):
     per_transaction_limit: str | None = None
     daily_limit: str | None = None
     blocked_mccs: list[str] | None = None
+    auto_fx: bool | None = None
+    priority: str | None = None
 
 
 class WalletTokenBody(CamelModel):
@@ -160,6 +164,7 @@ class AuthorizationResponse(CamelModel):
     channel: str
     decline_reason: str | None
     created_at: JsDateTime
+    funding: dict | None = None  # which wallet(s) paid: {routing, legs[{wallet, currency, amount, fx}], fxRevenue}
 
 
 # ─── customer ───────────────────────────────────────────────────────────────
@@ -361,6 +366,7 @@ async def authorizations(card_id: str, user_id=Depends(get_current_user_id), db:
         "merchantAmount": a.merchant_amount, "merchantCurrency": a.merchant_currency,
         "merchantName": a.merchant_name, "merchantCountry": a.merchant_country, "channel": a.channel,
         "declineReason": a.decline_reason, "createdAt": a.created_at,
+        "funding": routing.funding_summary(a) if a.routing and a.status != "declined" else None,
     }) for a in rows]
 
 
@@ -442,6 +448,7 @@ async def _apply_event(db: AsyncSession, issuer: str, event_type: str, data: dic
         await processing.refund(
             db, issuer=issuer, issuer_transaction_id=str(data["transactionId"]), issuer_card_id=str(data["cardId"]),
             amount=_amount(data["amount"]), currency=str(data["currency"]), merchant_name=data.get("merchantName"),
+            issuer_authorization_id=data.get("authorizationId"),
         )
         return True
     if event_type == "token.updated":

@@ -400,3 +400,13 @@ async def support_housekeeping(ctx: dict) -> dict:
         counts = await support.sweep(db)
         await db.commit()
     return counts
+
+
+async def treasury_rebalance(ctx: dict) -> str | None:
+    """Every 10 minutes: Rain USDC collateral vs. USD liabilities; custody shortfall alerts."""
+    from app.services import treasury_sync
+
+    async with get_session_factory()() as db:
+        row = await treasury_sync.run(db, trigger="auto")
+        await db.commit()
+    return row.status if row else None

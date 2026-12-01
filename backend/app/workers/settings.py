@@ -33,6 +33,7 @@ from app.workers.tasks import (
     sweep_expired_claim_payments,
     sweep_expired_payment_requests,
     sweep_expired_rent_payment_links,
+    treasury_rebalance,
     weekly_settlement_run,
 )
 
@@ -80,6 +81,8 @@ class WorkerSettings:
         # every 30 s: swap pairs re-priced from live market rates (+ buffer; spread on top)
         cron(refresh_fx_rates, second={0, 30}),
         cron(support_housekeeping, minute=20),
+        # every 10 min: Rain USDC collateral top-up from Yellow Card custody; custody shortfall alerts
+        cron(treasury_rebalance, minute=set(range(3, 60, 10))),
     ]
     on_startup = on_startup
     on_shutdown = on_shutdown

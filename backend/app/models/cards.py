@@ -51,6 +51,9 @@ def default_controls() -> dict:
         "per_transaction_limit": None,
         "daily_limit": None,
         "blocked_mccs": [],
+        # Smart routing between the LB (local) and IB (USD) wallets.
+        "auto_fx": True,              # cover a shortfall from the other wallet
+        "priority": "local_first",    # local_first: LB pays local swipes | usd_first: IB always first
     }
 
 
@@ -110,6 +113,8 @@ class CardAuthorization(Base, TimestampMixin):
         ),
         UniqueConstraint("issuer", "issuer_authorization_id", name="uq_card_auth_issuer_id"),
         Index("ix_card_auth_open_holds", "status", "created_at"),
+        Index("ix_card_auth_secondary_wallet", "secondary_wallet_card_id",
+              postgresql_where=text("secondary_wallet_card_id IS NOT NULL")),
     )
 
     id: Mapped[UUIDPk]
@@ -151,6 +156,51 @@ class CardAuthorization(Base, TimestampMixin):
     wallet_amount: Mapped[Decimal | None] = mapped_column(Amount)
     fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
     fx_spread: Mapped[Decimal | None] = mapped_column(Amount)  # in the billing currency
+    # Smart dual-wallet routing (LB local / IB USD). `routing` is null for
+    # authorizations funded the old way (the card's active wallet only).
+    # The primary leg uses the wallet_* / held_amount / fx_* fields above and
+    # covers `primary_billing_amount`; when one wallet falls short and auto-FX
+    # is on, the second wallet covers the rest in the secondary_* fields.
+    routing: Mapped[str | None] = mapped_column(String(12))
+    primary_billing_amount: Mapped[Decimal | None] = mapped_column(Amount)
+    secondary_wallet_card_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("wallet_cards.id", ondelete="RESTRICT")
+    )
+    secondary_wallet_currency: Mapped[str | None] = mapped_column(String(3))
+    secondary_wallet_amount: Mapped[Decimal | None] = mapped_column(Amount)  # excl. buffer
+    secondary_held_amount: Mapped[Decimal] = mapped_column(Amount, default=Decimal("0.00"),
+                                                           server_default=text("0"))
+    secondary_billing_amount: Mapped[Decimal | None] = mapped_column(Amount)
+    secondary_fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    secondary_fx_spread: Mapped[Decimal | None] = mapped_column(Amount)  # in the billing currency
+    secondary_fx_buffer: Mapped[Decimal | None] = mapped_column(Amount)  # in the secondary wallet currency
+
+
+class TreasuryRebalanceLog(Base):
+    """Rain collateral checks and USDC top-ups from Yellow Card custody."""
+
+    __tablename__ = "treasury_rebalance_logs"
+    __table_args__ = (
+        CheckConstraint("status IN ('ok','skipped','pending','submitted','completed','failed','alert')",
+                        name="ck_treasury_rebalance_status"),
+        Index("ix_treasury_rebalance_created", "created_at"),
+    )
+
+    id: Mapped[UUIDPk]
+    created_at: Mapped[CreatedAt]
+    trigger: Mapped[str] = mapped_column(String(10))  # auto | manual
+    status: Mapped[str] = mapped_column(String(10))
+    usd_liabilities: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    target_collateral: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    rain_balance: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    yellowcard_usd_balance: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    collateral_ratio: Mapped[Decimal] = mapped_column(Numeric(10, 4))  # rain_balance / target
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 6), default=Decimal(0))
+    balance_source: Mapped[str] = mapped_column(String(20))  # provider | ledger
+    provider_reference: Mapped[str | None] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(Text)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CardClearing(Base):

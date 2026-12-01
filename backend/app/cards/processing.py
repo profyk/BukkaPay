@@ -33,6 +33,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cards import routing
 from app.cards.states import AUTHORIZATION, CARD
 from app.core.errors import ApiError
 from app.ledger import accounts as ledger_accounts
@@ -81,6 +82,67 @@ class Decline(Exception):
         self.reason = reason
 
 
+class _Approved(Exception):
+    """Internal: the smart-routed path approved and filled in the authorization."""
+
+
+async def _authorize_routed(db, req: AuthorizationRequest, card: IssuedCard, auth: CardAuthorization,
+                            fee: fees.FeeResult, total: Decimal, ib: WalletCard, lb: WalletCard) -> None:
+    plan = await routing.plan(db, card=card, ib=ib, lb=lb, amount=posting.money(req.amount), total=total,
+                              merchant_amount=req.merchant_amount, merchant_currency=req.merchant_currency)
+    net_legs = []
+    for leg in plan.legs:
+        if leg.hold > 0:
+            net_legs += [posting.debit(await ledger_accounts.wallet_account(db, leg.wallet), leg.hold),
+                         posting.credit(await ledger_accounts.card_holds(db, leg.currency), leg.hold)]
+    try:
+        async with db.begin_nested():
+            entry = await posting.post(
+                db, kind="card_authorization", description=f"Card hold: {req.merchant_name or 'card payment'}",
+                legs=net_legs,
+                details={"issued_card_id": str(card.id), "authorization": req.issuer_authorization_id,
+                         "billing": f"{req.currency} {total}", "routing": plan.routing,
+                         "legs": [{"currency": g.currency, "hold": str(g.hold), "billing": str(g.billing)}
+                                  for g in plan.legs]},
+            )
+    except posting.InsufficientFunds as e:
+        raise Decline("insufficient_funds") from e
+    first = plan.legs[0]
+    days = LONG_HOLD_DAYS if req.merchant_mcc in LONG_HOLD_MCCS else HOLD_DAYS
+    auth.status = "approved"
+    auth.routing = plan.routing
+    auth.fee = fee.fee
+    auth.fee_breakdown = fee.breakdown or None
+    auth.wallet_card_id, auth.wallet_currency = first.wallet.id, first.currency
+    auth.held_amount, auth.wallet_amount = first.hold, first.wallet_amount
+    auth.fx_rate, auth.fx_spread = first.rate, first.spread
+    auth.primary_billing_amount = first.billing
+    if len(plan.legs) > 1:
+        second = plan.legs[1]
+        auth.secondary_wallet_card_id, auth.secondary_wallet_currency = second.wallet.id, second.currency
+        auth.secondary_held_amount, auth.secondary_wallet_amount = second.hold, second.wallet_amount
+        auth.secondary_billing_amount, auth.secondary_fx_rate = second.billing, second.rate
+        auth.secondary_fx_spread, auth.secondary_fx_buffer = second.spread, second.buffer
+    auth.hold_entry_id = entry.id
+    auth.hold_expires_at = datetime.now(UTC) + timedelta(days=days)
+
+
+def _funded_text(auth: CardAuthorization) -> str:
+    """' Funded via IB ($15.00) + Auto-FX from LB (R95.20).' for split payments."""
+    if not auth.routing:
+        return ""
+    symbol = {"USD": "$", "ZAR": "R", "BWP": "P"}.get
+
+    def part(ccy, amt, fx):
+        tag = "IB" if ccy == "USD" else "LB"
+        return f"{'Auto-FX from ' if fx else ''}{tag} ({symbol(ccy, ccy + ' ')}{amt})"
+
+    parts = [part(auth.wallet_currency, auth.wallet_amount, False)]
+    if auth.secondary_wallet_currency:
+        parts.append(part(auth.secondary_wallet_currency, auth.secondary_wallet_amount, True))
+    return " Funded via " + " + ".join(parts) + "."
+
+
 async def _card_by_issuer_id(db: AsyncSession, issuer: str, issuer_card_id: str, *, lock: bool) -> IssuedCard:
     stmt = select(IssuedCard).where(IssuedCard.issuer == issuer, IssuedCard.issuer_card_id == issuer_card_id)
     if lock:
@@ -111,14 +173,15 @@ def _is_international(req: AuthorizationRequest, user: User) -> bool:
                 and req.merchant_country.upper() != user.residence_country.upper())
 
 
-async def _check(db, req: AuthorizationRequest, card: IssuedCard, wallet: WalletCard, user: User) -> None:
+async def _check(db, req: AuthorizationRequest, card: IssuedCard, wallet: WalletCard, user: User, *,
+                 routed: bool = False) -> None:
     if card.status == "frozen":
         raise Decline("card_frozen")
     if card.status != "active":
         raise Decline("card_inactive")
     if user.frozen or user.deleted_at is not None:
         raise Decline("account_restricted")
-    if wallet.frozen or wallet.blocked or wallet.flagged:
+    if not routed and (wallet.frozen or wallet.blocked or wallet.flagged):
         raise Decline("wallet_restricted")
     if req.currency != card.billing_currency:
         raise Decline("currency_mismatch")
@@ -184,7 +247,9 @@ async def authorize(db: AsyncSession, req: AuthorizationRequest) -> CardAuthoriz
         return existing
 
     card = await _card_by_issuer_id(db, req.issuer, req.issuer_card_id, lock=True)
-    wallet = await db.get(WalletCard, card.wallet_card_id)
+    # Smart routing: lock IB then LB (one order everywhere: no deadlocks, no double spend).
+    routed = await routing.locked_wallets(db, card)
+    wallet = routed[0] if routed else await db.get(WalletCard, card.wallet_card_id)
     user = await db.get(User, card.user_id)
     token_id = None
     if req.issuer_token_id:
@@ -210,10 +275,13 @@ async def authorize(db: AsyncSession, req: AuthorizationRequest) -> CardAuthoriz
             raise Decline("invalid_amount")
         if not token_ok:
             raise Decline("token_inactive")
-        await _check(db, req, card, wallet, user)
+        await _check(db, req, card, wallet, user, routed=routed is not None)
         await _fraud(db, req, card, user)
         fee = await _fee(db, req, user)
         total = posting.money(req.amount) + fee.fee
+        if routed is not None:
+            await _authorize_routed(db, req, card, auth, fee, total, *routed)
+            raise _Approved
         hold, rate, spread = total, None, None
         if wallet.currency != req.currency:
             # Our FX: what the active wallet must give to cover the billing amount.
@@ -246,11 +314,14 @@ async def authorize(db: AsyncSession, req: AuthorizationRequest) -> CardAuthoriz
         auth.fx_spread = spread
         auth.hold_entry_id = entry.id
         auth.hold_expires_at = datetime.now(UTC) + timedelta(days=days)
-    except Decline as d:
+    except _Approved:
+        pass
+    except (Decline, routing.Decline) as d:
         auth.status = "declined"
         auth.decline_reason = d.reason
-    auth.wallet_card_id = wallet.id
-    auth.wallet_currency = wallet.currency
+    if auth.wallet_card_id is None:
+        auth.wallet_card_id = wallet.id
+        auth.wallet_currency = wallet.currency
     db.add(auth)
     await db.flush()
     if auth.status == "declined" and auth.decline_reason in ("insufficient_funds", "card_frozen"):
@@ -265,9 +336,11 @@ async def authorize(db: AsyncSession, req: AuthorizationRequest) -> CardAuthoriz
     elif auth.status == "approved":
         where = req.merchant_name or "a merchant"
         how = {"wallet_token": "with your phone", "contactless": "by tap", "online": "online"}.get(req.channel, "")
+        funded = _funded_text(auth)
         await notification_service.create_notification(
             db, card.user_id, NotificationType.INFO, f"{req.currency} {auth.amount} at {where}",
-            f"Card •••• {card.last4 or ''} paid {how}. Not you? Freeze the card in BukkaPay now.".replace("  ", " "),
+            (f"Card •••• {card.last4 or ''} paid {how}.{funded} Not you? Freeze the card in BukkaPay now.")
+            .replace("  ", " "),
             related_id=str(card.id), related_type="issued_card",
         )
     return auth
@@ -310,6 +383,8 @@ async def _release(db, auth: CardAuthorization, amount: Decimal, *, kind: str, d
 async def reverse(db: AsyncSession, issuer: str, issuer_authorization_id: str, amount: Decimal | None = None) -> bool:
     """Merchant cancelled (fully, or partially with `amount`)."""
     auth = await _auth_by_issuer_id(db, issuer, issuer_authorization_id)
+    if auth is not None and auth.routing and auth.status == "approved":
+        return await _reverse_routed(db, auth, amount)
     if auth is None or auth.status != "approved" or auth.held_amount <= 0:
         return False
     if amount is None:
@@ -351,6 +426,9 @@ async def clear(
     auth = await _auth_by_issuer_id(db, issuer, issuer_authorization_id) if issuer_authorization_id else None
     if auth is not None and auth.issued_card_id != card.id:
         raise ApiError("Authorization belongs to another card", status_code=422)
+    if auth is not None and auth.routing:
+        return await _clear_routed(db, auth=auth, card=card, issuer=issuer, issuer_transaction_id=issuer_transaction_id,
+                                   amount=amount, currency=currency, merchant_name=merchant_name, final=final)
     wallet_id = auth.wallet_card_id if auth is not None and auth.wallet_card_id else card.wallet_card_id
     wallet = (
         await db.execute(select(WalletCard).where(WalletCard.id == wallet_id).with_for_update()
@@ -448,7 +526,7 @@ async def clear(
 
 async def refund(
     db: AsyncSession, *, issuer: str, issuer_transaction_id: str, issuer_card_id: str, amount: Decimal,
-    currency: str, merchant_name: str | None = None,
+    currency: str, merchant_name: str | None = None, issuer_authorization_id: str | None = None,
 ) -> CardClearing:
     existing = (
         await db.execute(select(CardClearing).where(CardClearing.issuer == issuer,
@@ -460,6 +538,11 @@ async def refund(
     if currency != card.billing_currency:
         raise ApiError("Refund currency does not match the card", status_code=422)
     amount = posting.money(amount)
+    auth = await _auth_by_issuer_id(db, issuer, issuer_authorization_id) if issuer_authorization_id else None
+    if auth is not None and auth.routing and auth.issued_card_id == card.id:
+        return await _refund_routed(db, auth=auth, card=card, issuer=issuer,
+                                    issuer_transaction_id=issuer_transaction_id, amount=amount, currency=currency,
+                                    merchant_name=merchant_name)
     wallet = await db.get(WalletCard, card.wallet_card_id)
     credit = await _credit_back(db, wallet, amount, currency)
     entry = await posting.post(
@@ -520,7 +603,10 @@ async def expire_stale_holds(db: AsyncSession, *, now: datetime | None = None, l
         ).scalar_one()
         if auth.status != "approved":
             continue
-        if auth.held_amount > 0:
+        if auth.routing:
+            await _release_routed(db, auth, None, kind="card_hold_expiry",
+                                  description=f"Expired card hold: {auth.merchant_name or 'card payment'}")
+        elif auth.held_amount > 0:
             await _release(db, auth, auth.held_amount, kind="card_hold_expiry",
                            description=f"Expired card hold: {auth.merchant_name or 'card payment'}")
         await AUTHORIZATION.move(db, auth, "expired", reason="hold_expired")
@@ -580,3 +666,250 @@ async def token_event(db: AsyncSession, issuer: str, issuer_token_id: str, statu
         token.deleted_at = datetime.now(UTC)
     await db.flush()
     return True
+
+
+# ─── Smart-routed authorizations (LB / IB split funding) ────────────────────
+
+
+@dataclass
+class _LegState:
+    wallet_id: object
+    currency: str
+    held: Decimal
+    wallet_amount: Decimal   # excl. buffer
+    billing: Decimal
+    spread: Decimal
+    buffer: Decimal
+    secondary: bool
+
+
+def _routed_legs(auth: CardAuthorization) -> list[_LegState]:
+    legs = [_LegState(auth.wallet_card_id, auth.wallet_currency or auth.currency, auth.held_amount,
+                      auth.wallet_amount or ZERO, auth.primary_billing_amount or ZERO, auth.fx_spread or ZERO,
+                      ZERO, False)]
+    if auth.secondary_wallet_card_id is not None:
+        legs.append(_LegState(auth.secondary_wallet_card_id, auth.secondary_wallet_currency,
+                              auth.secondary_held_amount, auth.secondary_wallet_amount or ZERO,
+                              auth.secondary_billing_amount or ZERO, auth.secondary_fx_spread or ZERO,
+                              auth.secondary_fx_buffer or ZERO, True))
+    return legs
+
+
+def _set_held(auth: CardAuthorization, leg: _LegState, held: Decimal) -> None:
+    if leg.secondary:
+        auth.secondary_held_amount = held
+    else:
+        auth.held_amount = held
+
+
+def _total_held(auth: CardAuthorization) -> Decimal:
+    return (auth.held_amount or ZERO) + (auth.secondary_held_amount or ZERO)
+
+
+def _split(total: Decimal, weights: list[Decimal]) -> list[Decimal]:
+    """Split `total` pro rata to `weights`; the last part takes the rounding."""
+    s = sum(weights)
+    if s <= 0:
+        return [total] + [ZERO] * (len(weights) - 1)
+    parts = [posting.money(total * w / s) for w in weights[:-1]]
+    return parts + [total - sum(parts)]
+
+
+class _Net:
+    """Signed amounts per ledger account (+ debit, - credit), so one account
+    never appears twice in an entry."""
+
+    def __init__(self):
+        self.rows: dict = {}
+
+    def add(self, account, amount: Decimal) -> None:
+        if amount:
+            acct, cur = self.rows.get(account.id, (account, ZERO))
+            self.rows[account.id] = (acct, cur + amount)
+
+    def legs(self) -> list:
+        out = []
+        for acct, amt in self.rows.values():
+            if amt > 0:
+                out.append(posting.debit(acct, amt))
+            elif amt < 0:
+                out.append(posting.credit(acct, -amt))
+        return out
+
+
+async def _release_routed(db, auth: CardAuthorization, parts: list[Decimal] | None, *, kind: str,
+                          description: str) -> Decimal:
+    """Release holds back to each funding wallet (all, or `parts` per leg)."""
+    net = _Net()
+    released = ZERO
+    for i, leg in enumerate(_routed_legs(auth)):
+        amount = leg.held if parts is None else min(leg.held, parts[i])
+        if amount <= 0:
+            continue
+        wallet = await db.get(WalletCard, leg.wallet_id)
+        net.add(await ledger_accounts.card_holds(db, leg.currency), amount)
+        net.add(await ledger_accounts.wallet_account(db, wallet), -amount)
+        _set_held(auth, leg, leg.held - amount)
+        released += amount
+    if released > 0:
+        await posting.post(db, kind=kind, description=description, legs=net.legs(),
+                           details={"authorization_id": str(auth.id), "routing": auth.routing})
+    return released
+
+
+async def _reverse_routed(db, auth: CardAuthorization, amount: Decimal | None) -> bool:
+    if amount is None:
+        parts = None
+    else:
+        billing_total = auth.amount + auth.fee
+        share = min(Decimal(1), posting.money(amount) / billing_total) if billing_total else Decimal(1)
+        parts = [posting.money((leg.wallet_amount + leg.buffer) * share) for leg in _routed_legs(auth)]
+    released = await _release_routed(db, auth, parts, kind="card_authorization_reversal",
+                                     description=f"Card hold released: {auth.merchant_name or 'card payment'}")
+    if released <= 0:
+        return False
+    if _total_held(auth) <= 0:
+        await AUTHORIZATION.move(db, auth, "reversed", reason="merchant_reversal")
+    await db.flush()
+    return True
+
+
+async def _clear_routed(db, *, auth: CardAuthorization, card: IssuedCard, issuer: str, issuer_transaction_id: str,
+                        amount: Decimal, currency: str, merchant_name: str | None, final: bool) -> CardClearing:
+    """Capture a split-funded authorization at the rates locked when it was
+    approved. Each wallet pays its share; unused holds (including the FX
+    volatility buffer) go back; anything cleared above the authorization is
+    taken from the IB card wallet (or becomes a card overdraft)."""
+    billing_total = auth.amount + auth.fee
+    fee = min(auth.fee, posting.money(auth.fee * amount / auth.amount)) if auth.fee > 0 and auth.amount else ZERO
+    due_billing = amount + fee
+    covered = min(due_billing, billing_total)
+    legs = _routed_legs(auth)
+    held_open = auth.status == "approved"
+    due_parts = [min(d, leg.billing) for d, leg in zip(_split(covered, [leg.billing for leg in legs]), legs,
+                                                         strict=True)]
+    # Above the authorization (or rounding left after capping each wallet at its share).
+    excess = due_billing - sum(due_parts)
+    net = _Net()
+    paid: list[tuple[WalletCard, Decimal]] = []
+    spreads = ZERO
+    for leg, due_b in zip(legs, due_parts, strict=True):
+        s = due_b / leg.billing if leg.billing else ZERO
+        spread = posting.money(leg.spread * s)
+        due_w = (due_b + spread) if leg.currency == currency else posting.money(leg.wallet_amount * s)
+        held = leg.held if held_open else ZERO
+        from_hold = min(held, due_w)
+        release = (held - from_hold) if final else ZERO
+        wallet = await db.get(WalletCard, leg.wallet_id)
+        wallet_acct = await ledger_accounts.wallet_account(db, wallet)
+        if from_hold + release:
+            net.add(await ledger_accounts.card_holds(db, leg.currency), from_hold + release)
+        net.add(wallet_acct, due_w - from_hold - release)  # normally just -release
+        if leg.currency != currency:
+            net.add(await chart.sys_account(db, "SYS_FX_POOL", leg.currency), -due_w)
+            net.add(await chart.sys_account(db, "SYS_FX_POOL", currency), due_b + spread)
+        if spread > 0:
+            net.add(await chart.sys_account(db, "SYS_REVENUE_FX", currency), -spread)
+        spreads += spread
+        _set_held(auth, leg, held - from_hold - release)
+        paid.append((wallet, due_w))
+    shortfall = ZERO
+    card_wallet = (
+        await db.execute(select(WalletCard).where(WalletCard.id == card.wallet_card_id).with_for_update()
+                         .execution_options(populate_existing=True))
+    ).scalar_one()
+    if excess > 0:
+        from_wallet = min(max(card_wallet.balance, ZERO), excess)
+        shortfall = excess - from_wallet
+        net.add(await ledger_accounts.wallet_account(db, card_wallet), from_wallet)
+        if shortfall > 0:
+            net.add(await ledger_accounts.card_overdraft(db, currency), shortfall)
+        paid.append((card_wallet, excess))
+    net.add(await ledger_accounts.card_issuer_payable(db, issuer, currency), -amount)
+    if fee > 0:
+        net.add(await ledger_accounts.fee_revenue(db, currency), -fee)
+    name = merchant_name or auth.merchant_name or "card"
+    entry = await posting.post(
+        db, kind="card_capture", description=f"Card payment: {name}", legs=net.legs(),
+        details={"issued_card_id": str(card.id), "issuer_transaction_id": issuer_transaction_id,
+                 "authorization_id": str(auth.id), "routing": auth.routing, "fx_revenue": str(spreads)},
+    )
+    auth.captured_amount += amount
+    if _total_held(auth) <= 0 and auth.status == "approved":
+        await AUTHORIZATION.move(db, auth, "captured", reason="cleared")
+    clearing = CardClearing(
+        issued_card_id=card.id, authorization_id=auth.id, issuer=issuer, issuer_transaction_id=issuer_transaction_id,
+        kind="capture", currency=currency, amount=amount, fee=fee, shortfall=shortfall, merchant_name=name,
+        journal_entry_id=entry.id,
+    )
+    db.add(clearing)
+    by_wallet: dict = {}
+    for wallet, amt in paid:
+        w, cur = by_wallet.get(wallet.id, (wallet, ZERO))
+        by_wallet[wallet.id] = (w, cur + amt)
+    split = len([1 for _, a in by_wallet.values() if a > 0]) > 1
+    for wallet, amt in by_wallet.values():
+        if amt <= 0:
+            continue
+        tag = "IB" if wallet.wallet_type == "core_usd" else "LB"
+        db.add(Transaction(
+            user_id=card.user_id, card_id=wallet.id,
+            title=f"Card: {name}" + (f" ({tag} part)" if split else ""), category="card_payment",
+            amount=amt, type=TransactionType.DEBIT, icon="card", fee_amount=None if split else (fee or None),
+        ))
+    if shortfall > 0:
+        card.overdraft_outstanding += shortfall
+        if card.status == "active":
+            from app.cards import issuers
+
+            await issuers.by_code(card.issuer).set_status(card.issuer_card_id, "frozen")
+            await CARD.move(db, card, "frozen", reason="overdraft")
+            card.frozen_reason = "overdraft"
+            await notification_service.create_notification(
+                db, card.user_id, NotificationType.ALERT, "Card payment exceeded your balance",
+                f"A card payment cleared for more than your balance. {currency} {shortfall} is owed; "
+                "your card is paused until you top up.", related_id=str(card.id), related_type="issued_card")
+    await db.flush()
+    return clearing
+
+
+async def _refund_routed(db, *, auth: CardAuthorization, card: IssuedCard, issuer: str, issuer_transaction_id: str,
+                         amount: Decimal, currency: str, merchant_name: str | None) -> CardClearing:
+    """Give a refund back to the wallets that paid, in the same split and at
+    the rates they paid (each wallet gets back exactly what it gave)."""
+    legs = _routed_legs(auth)
+    parts = _split(amount, [leg.billing for leg in legs])
+    net = _Net()
+    net.add(await ledger_accounts.card_issuer_payable(db, issuer, currency), amount)
+    credited: list[tuple[WalletCard, Decimal]] = []
+    for leg, r_b in zip(legs, parts, strict=True):
+        if r_b <= 0:
+            continue
+        s = r_b / leg.billing if leg.billing else ZERO
+        wallet = await db.get(WalletCard, leg.wallet_id)
+        if leg.currency == currency:
+            spread = posting.money(leg.spread * s)
+            back = r_b + spread
+            if spread > 0:
+                net.add(await chart.sys_account(db, "SYS_REVENUE_FX", currency), spread)
+        else:
+            back = posting.money(leg.wallet_amount * s)
+            net.add(await chart.sys_account(db, "SYS_FX_POOL", currency), -r_b)
+            net.add(await chart.sys_account(db, "SYS_FX_POOL", leg.currency), back)
+        net.add(await ledger_accounts.wallet_account(db, wallet), -back)
+        credited.append((wallet, back))
+    entry = await posting.post(db, kind="card_refund", description=f"Card refund: {merchant_name or 'merchant'}",
+                               legs=net.legs(), details={"issued_card_id": str(card.id),
+                                                         "authorization_id": str(auth.id),
+                                                         "issuer_transaction_id": issuer_transaction_id})
+    clearing = CardClearing(issued_card_id=card.id, authorization_id=auth.id, issuer=issuer,
+                            issuer_transaction_id=issuer_transaction_id, kind="refund", currency=currency,
+                            amount=amount, fee=ZERO, shortfall=ZERO, merchant_name=merchant_name,
+                            journal_entry_id=entry.id)
+    db.add(clearing)
+    for wallet, back in credited:
+        db.add(Transaction(user_id=card.user_id, card_id=wallet.id,
+                           title=f"Card refund: {merchant_name or auth.merchant_name or 'merchant'}",
+                           category="card_refund", amount=back, type=TransactionType.CREDIT, icon="card"))
+    await db.flush()
+    return clearing

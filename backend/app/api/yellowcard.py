@@ -123,6 +123,7 @@ async def withdraw(body: WithdrawIn, user_id=Depends(get_current_user_id), db: A
 
 
 @router.post("/webhooks/yellowcard")
+@router.post("/api/webhooks/yellowcard", include_in_schema=False)  # also /api/v1/webhooks/yellowcard
 async def webhook(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
     body = await request.body()
     if not yc.verify_webhook(body, request.headers):

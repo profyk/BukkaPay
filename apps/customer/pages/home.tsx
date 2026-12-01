@@ -7,6 +7,7 @@ import TransactionList from "../components/TransactionList";
 import ActionButtons from "../components/ActionButtons";
 import AppBar from "../components/AppBar";
 import PushPrompt from "../components/PushPrompt";
+import DualWalletHeader from "../components/DualWalletHeader";
 import { fetchCards, fetchTransactions } from "../lib/api";
 import { mapCardFromAPI, mapTransactionFromAPI } from "../lib/mappers";
 import { getCurrentUser } from "../lib/auth";
@@ -41,6 +42,8 @@ export default function Home() {
   const shown = (currency && (cards || []).find((c: any) => c.currency === currency)) || defaultWallet;
   const mainCard = shown ? mapCardFromAPI(shown) : null;
   const mappedTransactions = transactions?.map(mapTransactionFromAPI) || [];
+  // IB (USD) + LB (local) customers get the dual-wallet header instead of one card.
+  const dual = (cards || []).some((c: any) => c.walletType === "local_sub") && (cards || []).some((c: any) => c.walletType === "core_usd");
 
   return (
     <View style={[styles.outerContainer, { backgroundColor: colors.background }]}>
@@ -48,7 +51,8 @@ export default function Home() {
       <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.contentContainer}>
         <View style={styles.section}>
         {cardsLoading && <View style={[styles.skeleton, { backgroundColor: colors.surface }]} />}
-        {currencies.length > 1 && (
+        {dual && <DualWalletHeader />}
+        {!dual && currencies.length > 1 && (
           <View style={[styles.switcher, { backgroundColor: colors.surface }]} accessibilityRole="tablist">
             {currencies.map((c) => {
               const on = (mainCard?.currency ?? "") === c;
@@ -61,7 +65,7 @@ export default function Home() {
             })}
           </View>
         )}
-        {mainCard && (
+        {!dual && mainCard && (
           <WalletCard
             title={mainCard.title}
             cardNumber={mainCard.issuedCard?.last4 ? mainCard.cardNumber : ""}

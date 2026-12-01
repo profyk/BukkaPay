@@ -77,6 +77,8 @@ api_router.include_router(public.router)
 api_router.include_router(trade_api.router)
 api_router.include_router(card_webhooks.router)
 api_router.include_router(card_webhooks.rain_router)
+api_router.include_router(card_webhooks.v1_router)
+api_router.include_router(wallet_move.portfolio_router)
 api_router.include_router(board_api.router)
 from app.api import boardroom as boardroom_api  # noqa: E402
 

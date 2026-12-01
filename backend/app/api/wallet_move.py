@@ -52,3 +52,46 @@ async def execute(body: MoveIn, user_id=Depends(get_current_user_id), db: AsyncS
     return await move.execute(db, user_id, from_currency=body.from_currency, to_currency=body.to_currency,
                               amount=_dec(body.amount, "amount"),
                               expected_receive=_dec(body.expected_receive, "expected amount"))
+
+
+# ─── Portfolio: IB + LB combined (for the dual-wallet header) ──────────────
+
+portfolio_router = APIRouter(prefix="/api/wallets", tags=["wallets"])
+
+
+@portfolio_router.get("/portfolio")
+async def portfolio(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> dict:
+    """The customer's IB (USD) and LB (local) balances and their combined total
+    in either currency at the live mid rate (display only; moves are quoted)."""
+    from sqlalchemy import select
+
+    from app.models.wallet import WalletCard
+    from app.wallets import provisioning
+
+    rows = (await db.execute(select(WalletCard).where(
+        WalletCard.user_id == user_id, WalletCard.wallet_type.in_((provisioning.CORE, provisioning.LOCAL))))).scalars()
+    ib = lb = None
+    for w in rows:
+        if w.wallet_type == provisioning.CORE:
+            ib = w
+        else:
+            lb = w
+    out: dict = {"ib": None, "lb": None, "rate": None, "totalUsd": None, "totalLocal": None, "localCurrency": None}
+    if ib is not None:
+        out["ib"] = {"id": str(ib.id), "currency": ib.currency, "balance": f"{ib.balance:.2f}"}
+        out["totalUsd"] = f"{ib.balance:.2f}"
+    if lb is not None:
+        out["lb"] = {"id": str(lb.id), "currency": lb.currency, "balance": f"{lb.balance:.2f}"}
+        out["localCurrency"] = lb.currency
+        out["totalLocal"] = f"{lb.balance:.2f}"
+    if ib is not None and lb is not None:
+        try:
+            rate, source = await move._rate(db, lb.currency, ib.currency)  # 1 local = rate USD
+        except ApiError:
+            return out
+        if rate > 0:
+            cent = Decimal("0.01")
+            out["rate"] = {"from": lb.currency, "to": ib.currency, "value": str(rate), "source": source}
+            out["totalUsd"] = str((ib.balance + lb.balance * rate).quantize(cent))
+            out["totalLocal"] = str((lb.balance + ib.balance / rate).quantize(cent))
+    return out

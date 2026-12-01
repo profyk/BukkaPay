@@ -37,6 +37,8 @@ export function askForDangerCode(prompt: DangerPrompt): Promise<DangerAnswer> {
 
 const ACTION_WORDS: [RegExp, string][] = [
   [/^DELETE /, "Delete"],
+  [/\/treasury\/rebalance\/[^/]+\/complete$/, "Confirm USDC sent to Rain"],
+  [/\/treasury\/rebalance$/, "Top up Rain collateral"],
   [/\/freeze$/, "Freeze"],
   [/\/block$/, "Block"],
   [/\/cancel$/, "Cancel"],

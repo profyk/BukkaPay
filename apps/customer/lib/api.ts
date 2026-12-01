@@ -73,6 +73,7 @@ async function call<T = any>(method: string, path: string, body?: unknown, heade
 export type CardControls = {
   online: boolean; contactless: boolean; chip: boolean; atm: boolean; international: boolean;
   perTransactionLimit: string | null; dailyLimit: string | null; blockedMccs: string[];
+  autoFx?: boolean; priority?: "local_first" | "usd_first";
 };
 export type WalletToken = {
   id: string; wallet: "apple_pay" | "google_pay" | "samsung_pay"; status: string;
@@ -93,6 +94,7 @@ export type CardAuthorization = {
   id: string; status: "approved" | "declined" | "reversed" | "captured" | "expired"; amount: string; fee: string;
   currency: string; merchantAmount: string | null; merchantCurrency: string | null; merchantName: string | null;
   merchantCountry: string | null; channel: string; declineReason: string | null; createdAt: string;
+  funding?: { routing: string; legs: { wallet: "IB" | "LB"; currency: string; amount: string; billing: string; fx: boolean }[] } | null;
 };
 
 export const fetchIssuedCards = () => call<IssuedCard[]>("GET", "/api/issued-cards");

@@ -357,6 +357,12 @@ async def update_controls(db: AsyncSession, card: IssuedCard, changes: dict) -> 
             controls[key] = bool(value)
         elif key in ("per_transaction_limit", "daily_limit"):
             controls[key] = None if value in (None, "") else str(posting.parse_amount(value, field=key))
+        elif key == "auto_fx":
+            controls[key] = bool(value)
+        elif key == "priority":
+            if value not in ("local_first", "usd_first"):
+                raise ApiError("Spending priority is local_first or usd_first")
+            controls[key] = value
         elif key == "blocked_mccs":
             mccs = [str(m).strip() for m in value or []]
             if any(not (len(m) == 4 and m.isdigit()) for m in mccs):

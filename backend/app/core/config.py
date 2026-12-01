@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -91,7 +92,7 @@ class Settings(BaseSettings):
     yellowcard_webhook_signature: Literal["hmac", "sha256"] = Field(default="hmac",
                                                                   alias="YELLOWCARD_WEBHOOK_SIGNATURE")
     # Local deposits (ZAR/BWP) land in the USD (IB) wallet at our rate + spread, or stay local.
-    yellowcard_deposit_auto_convert: bool = Field(default=True, alias="YELLOWCARD_DEPOSIT_AUTO_CONVERT")
+    yellowcard_deposit_auto_convert: bool = Field(default=False, alias="YELLOWCARD_DEPOSIT_AUTO_CONVERT")
     yellowcard_redirect_url: str = Field(default="https://app.bukkapay.com/topup?section=pending",
                                          alias="YELLOWCARD_REDIRECT_URL")
 
@@ -108,6 +109,15 @@ class Settings(BaseSettings):
     rain_api_key: str | None = Field(default=None, alias="RAIN_API_KEY")
     rain_base_url: str | None = Field(default=None, alias="RAIN_BASE_URL")
     rain_webhook_secret: str | None = Field(default=None, alias="RAIN_WEBHOOK_SECRET")
+    # Smart card routing: buffer held on LB when it covers a USD shortfall (released at clearing).
+    card_fx_buffer_pct: Decimal = Field(default=Decimal("1.5"), alias="CARD_FX_BUFFER_PCT")
+    # Rain collateral: Rain holds only a pooled USDC reserve; client money stays in Yellow Card custody.
+    rain_collateral_target_pct: Decimal = Field(default=Decimal("15"), alias="RAIN_COLLATERAL_TARGET_PCT")
+    rain_collateral_min_ratio: Decimal = Field(default=Decimal("0.30"), alias="RAIN_COLLATERAL_MIN_RATIO")
+    rain_collateral_address: str | None = Field(default=None, alias="RAIN_COLLATERAL_ADDRESS")
+    rain_collateral_network: str = Field(default="SOL", alias="RAIN_COLLATERAL_NETWORK")
+    # auto: the worker sends USDC from Yellow Card when the ratio is low | alert: admins are alerted only
+    treasury_rebalance_mode: Literal["auto", "alert"] = Field(default="alert", alias="TREASURY_REBALANCE_MODE")
 
     # Public website (apps/website): after an admin edits content, the API
     # calls this endpoint so the site refreshes immediately.

@@ -33,7 +33,11 @@ export default function Cards() {
   const issued = useQuery({ queryKey: ["issued-cards"], queryFn: fetchIssuedCards });
   const wallets = useQuery({ queryKey: ["cards"], queryFn: fetchCards });
   const list: any[] = wallets.data || [];
+  const lbWallet: any = list.find((w) => w.walletType === "local_sub");
+  const ibWallet: any = list.find((w) => w.walletType === "core_usd");
   const card = (issued.data || []).find((c) => SHOWN.has(c.status));
+  // IB card + LB wallet: payments are routed automatically (Local first / USD first), no manual wallet switch.
+  const smart = !!(card && lbWallet && ibWallet && card.walletCardId === ibWallet.id);
   const active = list.find((w) => w.id === card?.walletCardId);
   const preferred = useMemo(() => {
     const want = DEFAULT_BY_COUNTRY[(user?.countryCode || user?.residenceCountry || "").toUpperCase()];
@@ -88,6 +92,26 @@ export default function Cards() {
           <CardTile card={card} wallet={active} holder={user?.name ?? null} colors={colors}
             onOpen={() => router.push({ pathname: "/(screens)/card", params: { walletId: card.walletCardId } } as any)} />
 
+          {smart ? (
+            <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[st.panelTitle, { color: colors.text }]}>Smart wallet routing</Text>
+              <Text style={[st.muted, { color: colors.textMuted }]}>
+                {(card.controls?.priority ?? "local_first") === "local_first"
+                  ? `${lbWallet.currency} shops are paid from your LB wallet (no FX fee); everything else from USD.`
+                  : "Every payment is paid from your USD (IB) wallet first."}
+                {(card.controls?.autoFx ?? true) ? " If a wallet is short, the rest is auto-converted from the other." : " Auto-convert is off."}
+              </Text>
+              <TouchableOpacity accessibilityRole="button"
+                onPress={() => router.push({ pathname: "/(screens)/card", params: { walletId: card.walletCardId } } as any)}
+                style={{ marginTop: 10, borderRadius: 12, paddingVertical: 12, alignItems: "center", borderWidth: 1, borderColor: colors.primary }}>
+                <Text style={{ color: colors.primary, fontWeight: "700" }}>Card settings</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/(screens)/swap" as any)}
+                style={{ marginTop: 8, borderRadius: 12, paddingVertical: 12, alignItems: "center", backgroundColor: colors.primary }}>
+                <Text style={{ color: "#fff", fontWeight: "700" }}>Add USD from your LB wallet</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
           <View style={[st.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={st.rowBetween}>
               <Text style={[st.panelTitle, { color: colors.text }]}>Spends from</Text>
@@ -124,6 +148,7 @@ export default function Cards() {
               </TouchableOpacity>
             )}
           </View>
+          )}
         </>
       )}
 

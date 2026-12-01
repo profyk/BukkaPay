@@ -93,6 +93,58 @@ async def proof_of_reserve(_=Depends(require("ledger.view")), db: AsyncSession =
     return await reserves.proof_of_reserve(db)
 
 
+# ─── treasury: custody monitor & Rain collateral ───────────────────────────
+
+
+def _rebalance_row(r) -> dict:
+    return {"id": str(r.id), "createdAt": r.created_at.isoformat(), "trigger": r.trigger, "status": r.status,
+            "usdLiabilities": str(r.usd_liabilities), "targetCollateral": str(r.target_collateral),
+            "rainBalance": str(r.rain_balance), "yellowcardUsdBalance": str(r.yellowcard_usd_balance),
+            "collateralRatio": str(r.collateral_ratio), "amount": str(r.amount), "balanceSource": r.balance_source,
+            "providerReference": r.provider_reference, "note": r.note,
+            "completedAt": r.completed_at.isoformat() if r.completed_at else None}
+
+
+@router.get("/treasury/custody")
+async def custody_monitor(_=Depends(require("ledger.view")), db: AsyncSession = Depends(get_db)) -> dict:
+    """Customer liabilities (IB + LB) vs. Yellow Card custody and Rain's collateral pool."""
+    from sqlalchemy import select
+
+    from app.models.cards import TreasuryRebalanceLog
+    from app.services import treasury_sync
+
+    snap = await treasury_sync.snapshot(db)
+    logs = (await db.execute(select(TreasuryRebalanceLog).order_by(TreasuryRebalanceLog.created_at.desc())
+                             .limit(50))).scalars()
+    return {**snap.as_dict(), "logs": [_rebalance_row(r) for r in logs]}
+
+
+@router.post("/treasury/rebalance")
+async def rebalance_now(ctx: AdminContext = Depends(require("reconciliation.run")),
+                        db: AsyncSession = Depends(get_db)) -> dict:
+    """Top Rain's collateral back up to target now (danger code)."""
+    from app.services import treasury_sync
+
+    row = await treasury_sync.run(db, trigger="manual", actor_id=ctx.admin.id if ctx.admin else None)
+    return _rebalance_row(row)
+
+
+class RebalanceDoneIn(CamelModel):
+    reference: str = Field(min_length=3, max_length=120)
+    amount: str | None = None
+
+
+@router.post("/treasury/rebalance/{log_id}/complete")
+async def rebalance_complete(log_id: str, body: RebalanceDoneIn, ctx: AdminContext = Depends(require("reconciliation.run")),
+                             db: AsyncSession = Depends(get_db)) -> dict:
+    """Confirm a USDC transfer to Rain sent from the Yellow Card portal; books it in the ledger."""
+    from app.ledger import posting
+    from app.services import treasury_sync
+
+    amount = posting.parse_amount(body.amount, field="amount") if body.amount else None
+    return _rebalance_row(await treasury_sync.complete(db, log_id, reference=body.reference.strip(), amount=amount))
+
+
 class SnapshotIn(CamelModel):
     custodian_id: str
     currency: str = Field(min_length=3, max_length=3)

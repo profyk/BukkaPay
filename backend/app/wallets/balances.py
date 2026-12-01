@@ -25,6 +25,13 @@ async def held_by_wallet(db: AsyncSession, wallet_ids) -> dict:
         .group_by(CardAuthorization.wallet_card_id)
     )).all():
         out[wid] += Decimal(amt)
+    for wid, amt in (await db.execute(  # the second wallet of a split card payment
+        select(CardAuthorization.secondary_wallet_card_id,
+               func.coalesce(func.sum(CardAuthorization.secondary_held_amount), 0))
+        .where(CardAuthorization.secondary_wallet_card_id.in_(ids), CardAuthorization.status == "approved")
+        .group_by(CardAuthorization.secondary_wallet_card_id)
+    )).all():
+        out[wid] += Decimal(amt)
     for wid, amt in (await db.execute(
         select(WithdrawalRequest.wallet_card_id,
                func.coalesce(func.sum(WithdrawalRequest.amount + WithdrawalRequest.fee), 0))

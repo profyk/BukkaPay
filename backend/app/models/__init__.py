@@ -12,6 +12,7 @@ from app.models.cards import (
     CardDispute,
     CardWalletToken,
     IssuedCard,
+    TreasuryRebalanceLog,
 )
 from app.models.chat import ChatMessage
 from app.models.claim_payment import ClaimPayment
@@ -115,6 +116,7 @@ __all__ = [
     "CardAuthorization",
     "CardClearing",
     "CardDispute",
+    "TreasuryRebalanceLog",
     "CardWalletToken",
     "IssuedCard",
     "Enquiry",

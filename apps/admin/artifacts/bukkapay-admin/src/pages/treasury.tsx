@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DataTable, Page, Section, Stat, money, useApi, when } from "@/components/network/kit"
+import CustodyMonitor from "@/components/treasury/CustodyMonitor"
 
 type Balance = { currency: string; balance: string }
 type Account = { id: string; code: string; name: string; type: string; currency: string; balance: string }
@@ -58,6 +59,7 @@ export default function TreasuryPage() {
 
   return (
     <Page title="Treasury" subtitle="BukkaPay's own balances and the ledger accounts behind them. Every figure comes from double-entry postings; currencies are never added together.">
+      <CustodyMonitor />
       <Section title="Platform wallet">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {wallet.isLoading && <Stat label="Loading" value="…" />}

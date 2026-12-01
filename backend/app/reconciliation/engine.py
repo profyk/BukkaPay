@@ -80,7 +80,9 @@ async def run_ledger_integrity(db: AsyncSession, *, started_by: str) -> Reconcil
     for label, sql in (
         ("card_holds", """SELECT a.code, a.currency, a.balance,
                 COALESCE((SELECT sum(h.held_amount) FROM card_authorizations h
-                          WHERE h.status = 'approved' AND h.currency = a.currency), 0) AS projected
+                          WHERE h.status = 'approved' AND COALESCE(h.wallet_currency, h.currency) = a.currency), 0)
+                + COALESCE((SELECT sum(h.secondary_held_amount) FROM card_authorizations h
+                          WHERE h.status = 'approved' AND h.secondary_wallet_currency = a.currency), 0) AS projected
             FROM ledger_accounts a WHERE a.code LIKE 'card:holds:%'"""),
         ("card_overdraft", """SELECT a.code, a.currency, a.balance,
                 COALESCE((SELECT sum(c.overdraft_outstanding) FROM issued_cards c

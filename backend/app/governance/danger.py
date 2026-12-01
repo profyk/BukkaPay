@@ -54,6 +54,8 @@ DANGEROUS: set[tuple[str, str]] = {
     ("PATCH", "/payment-links/{link_id}/status"),
     # Money movement and money rules
     ("POST", "/settlements/run"),
+    ("POST", "/treasury/rebalance"),
+    ("POST", "/treasury/rebalance/{log_id}/complete"),
     ("POST", "/settlement-lines/{line_id}/sent"),
     ("POST", "/settlement-lines/{line_id}/cancel"),
     ("POST", "/settlements/{batch_id}/cancel"),

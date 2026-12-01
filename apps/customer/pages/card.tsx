@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import WalletCard from "../components/WalletCard";
+import CardSettingsPanel, { fundingText } from "../components/CardSettingsPanel";
 import PinPrompt from "../components/PinPrompt";
 import {
   cardAuthorizations, fetchCards, fetchIssuedCard, freezeCard, removeCardFromWallet,
@@ -45,6 +46,8 @@ export default function CardScreen() {
 
   const { data: wallets } = useQuery({ queryKey: ["cards"], queryFn: fetchCards });
   const wallet = (wallets || []).find((w: any) => w.id === walletId);
+  const localWallet: any = (wallets || []).find((w: any) => w.walletType === "local_sub");
+  const usdWallet: any = (wallets || []).find((w: any) => w.walletType === "core_usd");
   const issuedId: string | undefined = wallet?.issuedCard?.id;
   const { data: card, isLoading } = useQuery({
     queryKey: ["issued-card", issuedId], queryFn: () => fetchIssuedCard(issuedId!), enabled: !!issuedId,
@@ -245,6 +248,11 @@ export default function CardScreen() {
         </View>
       )}
 
+      {(card.status === "active" || frozen) && localWallet && card.walletCardId === usdWallet?.id && (
+        <CardSettingsPanel controls={card.controls} localCurrency={localWallet.currency} colors={colors}
+          onChange={(changes) => setPinAction({ kind: "controls", changes })} />
+      )}
+
       {(card.status === "active" || frozen) && (
         <View style={[styles.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.panelTitle, { color: colors.text }]}>Where this card works</Text>
@@ -297,6 +305,7 @@ export default function CardScreen() {
               {new Date(a.createdAt).toLocaleString()} · {a.status === "declined" ? DECLINE_TEXT[a.declineReason || ""] || "Declined" : a.status === "approved" ? "Pending" : a.status}
               {a.merchantCurrency && a.merchantCurrency !== a.currency ? ` · ${a.merchantCurrency} ${a.merchantAmount}` : ""}
             </Text>
+            {fundingText(a) && <Text style={[styles.muted, { color: colors.primary, fontSize: 12 }]}>{fundingText(a)}</Text>}
           </View>
           <Text style={[styles.value, { color: a.status === "declined" || a.status === "reversed" || a.status === "expired" ? colors.textMuted : colors.text }]}>
             -{getCurrency(a.currency).symbol}{(Number(a.amount) + Number(a.fee)).toFixed(2)}

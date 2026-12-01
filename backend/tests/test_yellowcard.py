@@ -56,7 +56,8 @@ async def test_banking_options_offer_yellowcard_only_when_live(client: AsyncClie
     assert not any(o["provider"] == "stitch" for o in body["topUp"] + body["withdraw"])
 
 
-async def test_topup_auto_converts_to_usd_with_spread_and_is_idempotent(client: AsyncClient, yc_live):
+async def test_topup_auto_converts_to_usd_with_spread_and_is_idempotent(client: AsyncClient, yc_live, monkeypatch):
+    monkeypatch.setattr(get_settings(), "yellowcard_deposit_auto_convert", True)
     u = await signup(client, kyc_level=2)
     fx_before = await _revenue("SYS_REVENUE_FX", "USD")
     r = await client.post("/api/wallet/topup/yellowcard", json={"amount": "1820.00", "channel": "bank"},

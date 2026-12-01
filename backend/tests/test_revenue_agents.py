@@ -114,12 +114,16 @@ async def _account_fee_flow(client: AsyncClient):
             "SELECT id, :p, 'ZAR', 0, 'waived', 'test_isolation' FROM users WHERE id <> ALL(:mine) "
             "ON CONFLICT DO NOTHING"),
             {"p": period, "mine": [uuid.UUID(u["user"]["id"]) for u in (payer, broke, unverified)]})
+        # Their activity counts as recent next month (on the 1st, the 2nd of next month is >30 days away).
+        await db.execute(text("UPDATE transactions SET created_at = :t WHERE user_id = ANY(:mine)"),
+                         {"t": nxt - timedelta(days=1),
+                          "mine": [uuid.UUID(u["user"]["id"]) for u in (payer, broke, unverified)]})
         await db.commit()
     revenue_before = await _balance("revenue:account_fees:ZAR")
     await _run_fees(nxt)
     await _run_fees(nxt + timedelta(hours=1))
     c = await _charge(payer, period)
-    assert c.status == "charged" and c.amount == Decimal("25.00") and c.journal_entry_id
+    assert c.status == "charged" and c.amount == Decimal("25.00") and c.journal_entry_id, c.reason
     assert await card_balance(payer["card_id"]) == Decimal("75.00")
     assert await _balance("revenue:account_fees:ZAR") == revenue_before + Decimal("25.00")
 
