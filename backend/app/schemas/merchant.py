@@ -136,6 +136,8 @@ class MerchantWithdrawResponse(CamelModel):
     currency: str
     disbursement_id: str | None = None
     status: str | None = None
+    reference: str | None = None
+    fee: str | None = None
 
 
 class MerchantStaffResponse(CamelModel):

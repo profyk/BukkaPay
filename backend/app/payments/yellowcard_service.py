@@ -356,6 +356,12 @@ async def apply_webhook(db: AsyncSession, payload: dict) -> str:
             (WithdrawalRequest.provider_reference == provider_id) | (WithdrawalRequest.reference == sequence_id))
             .with_for_update())).scalar_one_or_none()
         if request is None:
+            from app.payments import merchant_payouts
+
+            usd = (await _amounts(payload, "payment", provider_id))[0] if status == "complete" else None
+            handled = await merchant_payouts.apply_event(db, sequence_id, status, usd)
+            if handled is not None:
+                return handled
             return await _apply_payout_event(db, payload, status, provider_id)
         if status == "complete":
             usd, _ = await _amounts(payload, "payment", provider_id)

@@ -142,6 +142,12 @@ async def update_banking_details(
     account_number: str, account_type: str,
 ) -> Merchant:
     bank = next((b for b in STITCH_BANKS if b["id"] == bank_id), None)
+    if bank is None:  # Yellow Card banks for the merchant's country
+        from app.payments import merchant_payouts
+
+        if await merchant_payouts.available(db, merchant):
+            bank = next((b for b in await merchant_payouts.bank_options(merchant.country_code) if b["id"] == bank_id),
+                        None)
     if bank is None:
         raise ApiError("Unsupported bank")
     holder = " ".join((account_holder or "").split())
@@ -471,6 +477,12 @@ async def withdraw(
     if parsed_amount + fee.fee > current_balance:
         raise ApiError(f"Insufficient balance. Available: {current_balance:.2f}")
 
+    # Yellow Card is the payout rail wherever it is live (it replaced Stitch).
+    from app.payments import merchant_payouts
+
+    if await merchant_payouts.available(db, merchant):
+        return await merchant_payouts.withdraw(db, merchant, user_id, amount=parsed_amount, fee=fee.fee)
+
     if not stitch.is_stitch_payments_configured():
         raise ApiError("Payouts are not yet available — contact support", status_code=503)
 
@@ -482,7 +494,8 @@ async def withdraw(
         legs=[
             posting.debit(await ledger_accounts.merchant_account(db, merchant), parsed_amount + fee.fee),
             posting.credit(await ledger_accounts.payouts_pending(db, merchant.settlement_currency), parsed_amount),
-            posting.credit(await chart.sys_account(db, "SYS_REVENUE_CASHOUT", merchant.settlement_currency), fee.fee),
+            posting.credit(await chart.sys_account(db, "SYS_REVENUE_WITHDRAWAL_FEES", merchant.settlement_currency),
+                           fee.fee),
         ],
         details={"merchant_id": str(merchant.id), "reference": reference},
     )
@@ -529,6 +542,7 @@ async def withdraw(
         "disbursementId": disbursement["id"],
         "status": disbursement["status"],
         "fee": f"{fee.fee:.2f}",
+        "reference": reference,
     }
 
 

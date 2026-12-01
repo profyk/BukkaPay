@@ -18,7 +18,7 @@ export default function SettlementsPage() {
   const merchant = useMerchant()
   const payouts = useData<Payout[]>(`/merchants/${id}/settlements`)
   const dash = useData<{ settlement: { balances: { currency: string; available: string }[] } }>(`/merchants/${id}/dashboard`)
-  const banks = useData<Bank[]>(`/merchants/banks`)
+  const banks = useData<Bank[]>(`/merchants/banks?merchantId=${id}`)
   const detail = useData<MerchantDetail>(`/merchants/${id}`)
   const [amount, setAmount] = useState("")
   const [pin, setPin] = useState("")
@@ -33,8 +33,8 @@ export default function SettlementsPage() {
   const withdraw = async () => {
     setMsg(null)
     try {
-      const r = await api<{ message: string; fee?: string }>(`/merchants/${id}/withdraw`, { method: "POST", json: { amount, pin } })
-      setMsg({ tone: "success", text: `${r.message}${r.fee ? ` Payout fee: ${money(r.fee, merchant?.currency)}.` : ""}` })
+      const r = await api<{ message: string; fee?: string; reference?: string }>(`/merchants/${id}/withdraw`, { method: "POST", json: { amount, pin } })
+      setMsg({ tone: "success", text: `${r.message}${r.fee ? ` Payout fee: ${money(r.fee, merchant?.currency)}.` : ""}${r.reference ? ` Reference ${r.reference}.` : ""}` })
       setAmount(""); setPin("")
       payouts.reload(); dash.reload()
     } catch (e: any) { setMsg({ tone: "error", text: e.message }) }
@@ -55,7 +55,7 @@ export default function SettlementsPage() {
 
   return (
     <>
-      <PageHeader title="Settlements" subtitle="Payouts move your available balance to your bank account through BukkaPay's settlement partner. A payout shows as settled only once the bank confirms it." />
+      <PageHeader title="Settlements" subtitle="Payouts move your available balance to your bank account through Yellow Card, BukkaPay's local payout partner. A payout shows as settled only once the bank confirms it; if it fails, the money comes straight back to your balance." />
       {msg && <div className="mb-4"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
       <div className="grid lg:grid-cols-2 gap-4 mb-8">
         <Card>

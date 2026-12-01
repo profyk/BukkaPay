@@ -38,6 +38,9 @@ async def _get_or_create(
     ).scalar_one_or_none()
     if existing is not None:
         return existing, False
+    # A new account may re-read its wallet / merchant row (populate_existing) for an
+    # opening balance: save pending edits first (the session doesn't autoflush).
+    await db.flush()
     inserted = (
         await db.execute(
             insert(LedgerAccount)

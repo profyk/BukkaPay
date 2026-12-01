@@ -70,3 +70,22 @@ async def test_admin_money_map_and_integrity(client: AsyncClient, admin: dict):
     r = await client.post("/api/admin/ledger/integrity", headers=admin["headers"])
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is True, r.json()
+
+
+async def test_posting_keeps_pending_changes_on_the_same_rows(client: AsyncClient):
+    """Regression: posting re-reads wallet / merchant rows; unflushed edits to them must survive."""
+    import uuid
+
+    from app.ledger import accounts, posting
+    from app.models.wallet import WalletCard
+
+    u = await signup(client, kyc_level=2)
+    async with get_session_factory()() as db:
+        card = await db.get(WalletCard, uuid.UUID(u["card_id"]))
+        card.title = "Renamed before posting"
+        await posting.post(db, kind="test_funding", description="x", legs=[
+            posting.debit(await accounts.provider_clearing(db, "test", card.currency), Decimal("1.00")),
+            posting.credit(await accounts.wallet_account(db, card), Decimal("1.00"))])
+        await db.commit()
+    async with get_session_factory()() as db:
+        assert (await db.get(WalletCard, uuid.UUID(u["card_id"]))).title == "Renamed before posting"

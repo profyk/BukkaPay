@@ -90,6 +90,10 @@ async def post(
     legs = [leg for leg in legs if leg.debit or leg.credit]
     if len(legs) < 2:
         raise LedgerError("a journal entry needs at least two non-zero legs")
+    # The session doesn't autoflush and the rows below are re-read with
+    # populate_existing: flush first so pending changes to those same rows
+    # (a merchant's status, a wallet flag…) are saved, not silently discarded.
+    await db.flush()
 
     totals: dict[str, list[Decimal]] = defaultdict(lambda: [Decimal(0), Decimal(0)])
     for leg in legs:

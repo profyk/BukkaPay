@@ -71,7 +71,15 @@ async def list_merchants(
 
 
 @router.get("/merchants/banks")
-async def list_banks() -> list[BankOption]:
+async def list_banks(merchant_id: str | None = Query(default=None, alias="merchantId"),
+                     user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[BankOption]:
+    """Banks a payout can go to: Yellow Card's list for the merchant's country when it is live."""
+    if merchant_id:
+        from app.payments import merchant_payouts
+
+        merchant = await _accessible_merchant(db, merchant_id, user_id)
+        if await merchant_payouts.available(db, merchant):
+            return [BankOption.model_validate(b) for b in await merchant_payouts.bank_options(merchant.country_code)]
     return [BankOption.model_validate(b) for b in STITCH_BANKS]
 
 
