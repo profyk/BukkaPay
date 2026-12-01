@@ -69,16 +69,15 @@ export function PaymentAlert({ merchantId, currency }: { merchantId: string; cur
     return () => { stop = true; clearInterval(h) }
   }, [merchantId, currency, sound])
 
-  const toggle = () => {
-    const next = !sound
-    setSound(next)
-    try { localStorage.setItem("bkp_till_sound", next ? "on" : "off") } catch { /* storage unavailable */ }
-  }
+  // The on/off switch lives in the sidebar (TillSoundToggle): no floating button over the page.
+  useEffect(() => {
+    const on = (e: Event) => setSound((e as CustomEvent<boolean>).detail)
+    window.addEventListener(TILL_EVENT, on)
+    return () => window.removeEventListener(TILL_EVENT, on)
+  }, [])
 
   return (
     <>
-      <button onClick={toggle} className="fixed bottom-4 right-4 z-40 rounded-full bg-white px-4 py-2 text-xs font-semibold shadow-lg ring-1 ring-black/10 dark:bg-[#15151f]"
-        aria-pressed={sound} aria-label="Payment sound">{sound ? "🔊 Till sound on" : "🔇 Till sound off"}</button>
       {latest && (
         <div role="status" aria-live="assertive" className="fixed inset-x-4 top-4 z-50 mx-auto max-w-md rounded-2xl bg-emerald-600 p-5 text-center text-white shadow-2xl">
           <p className="text-xs font-semibold uppercase tracking-widest text-emerald-100">Payment received</p>
@@ -87,5 +86,28 @@ export function PaymentAlert({ merchantId, currency }: { merchantId: string; cur
         </div>
       )}
     </>
+  )
+}
+
+
+const TILL_EVENT = "bkp-till-sound"
+
+/** Till sound on / off (announces each payment out loud). Shown in the sidebar under the theme switch. */
+export function TillSoundToggle() {
+  const [on, setOn] = useState(true)
+  useEffect(() => {
+    try { setOn(localStorage.getItem("bkp_till_sound") !== "off") } catch { /* storage unavailable */ }
+  }, [])
+  const toggle = () => {
+    const next = !on
+    setOn(next)
+    try { localStorage.setItem("bkp_till_sound", next ? "on" : "off") } catch { /* storage unavailable */ }
+    window.dispatchEvent(new CustomEvent(TILL_EVENT, { detail: next }))
+  }
+  return (
+    <button onClick={toggle} aria-pressed={on} aria-label="Payment sound"
+      className="text-xs font-semibold text-ink-muted hover:text-ink dark:hover:text-white">
+      {on ? "🔊 Till sound on" : "🔇 Till sound off"}
+    </button>
   )
 }

@@ -19,6 +19,7 @@ _BY_RELATED_TYPE = {
     "issued_card": "cards",
     "escrow": "trade",
     "trade": "trade",
+    "trade_invoice": "trade",
     "support_chat": "support",
     "merchant": "account",
     "kyc": "account",
@@ -51,6 +52,8 @@ def link_for(related_type: str | None, related_id: str | None, *, wallet_card_id
         return "/request"
     if related_type == "purchase_transaction" and rid:
         return f"/purchase-detail?id={rid}"
+    if related_type == "trade_invoice" and rid:
+        return f"/pay-supplier?ref={rid}"
     if related_type == "escrow" and rid:
         return f"/escrow-detail?ref={rid}"
     if related_type == "support_chat":

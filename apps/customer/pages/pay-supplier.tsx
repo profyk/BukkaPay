@@ -9,7 +9,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchCards } from "../lib/api";
-import { fetchEscrows, fetchInvoice, newIdempotencyKey, payInvoice, shareReceipt, type TradeInvoice } from "../lib/trade";
+import { fetchEscrows, fetchInvoice, fetchMyInvoices, newIdempotencyKey, payInvoice, shareReceipt, type TradeInvoice } from "../lib/trade";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 import { useToast } from "../hooks/use-toast";
@@ -35,6 +35,8 @@ export default function PaySupplier() {
 
   const { data: cards = [] } = useQuery({ queryKey: ["cards"], queryFn: fetchCards });
   const { data: escrows = [], refetch } = useQuery({ queryKey: ["escrows"], queryFn: fetchEscrows });
+  const { data: inbox = [], refetch: refetchInbox } = useQuery({ queryKey: ["supplier-invoices"], queryFn: fetchMyInvoices });
+  const toPay = inbox.filter((i) => i.status === "issued");
 
   const open = async (r = ref) => {
     if (!r.trim()) return;
@@ -64,7 +66,7 @@ export default function PaySupplier() {
     const res = await payInvoice(invoice.reference, { fromCardId: card.id, pin, mode }, key);
     setPinOpen(false);
     qc.invalidateQueries({ queryKey: ["cards"] });
-    refetch();
+    refetch(); refetchInbox();
     setDone(res.mode === "instant" ? { receipt: res.receipt } : { escrowRef: res.escrow?.reference, receipt: res.receipts?.[0]?.number });
   };
 
@@ -77,6 +79,25 @@ export default function PaySupplier() {
         <View style={{ width: 40 }} />
       </View>
       <ScrollView contentContainerStyle={st.body} keyboardShouldPersistTaps="handled">
+        {!invoice && toPay.length > 0 && (
+          <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[st.title, { color: colors.text }]}>Invoices for you</Text>
+            <Text style={{ color: colors.textMuted, marginTop: 4 }}>Sent to your BukkaPay account by suppliers. Tap one to review and pay.</Text>
+            {toPay.map((i) => (
+              <TouchableOpacity key={i.reference} onPress={() => { setRef(i.reference); open(i.reference); }} accessibilityRole="button"
+                style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
+                <Ionicons name="document-text-outline" size={22} color={PRIMARY} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.text, fontWeight: "700" }}>{i.seller?.name ?? "Supplier"}{i.seller?.verified ? " ✓" : ""}</Text>
+                  <Text style={{ color: colors.textMuted, fontSize: 12 }}>{i.reference}{i.dueAt ? ` · due ${new Date(i.dueAt).toLocaleDateString()}` : ""}</Text>
+                </View>
+                <Text style={{ color: colors.text, fontWeight: "700" }}>{getCurrency(i.currency as any).symbol}{Number(i.total).toFixed(2)}</Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
         {!invoice && (
           <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[st.title, { color: colors.text }]}>Open a supplier invoice</Text>

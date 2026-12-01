@@ -35,6 +35,7 @@ def _invoice_out(inv: TradeInvoice, items=None, merchant=None) -> dict:
         "buyerName": inv.buyer_name, "buyerCountry": inv.buyer_country, "sellerCountry": inv.seller_country,
         "incoterm": inv.incoterm, "notes": inv.notes, "dueAt": inv.due_at.isoformat() if inv.due_at else None,
         "expiresAt": inv.expires_at.isoformat() if inv.expires_at else None, "createdAt": inv.created_at.isoformat(),
+        "sentToApp": inv.buyer_user_id is not None,
     }
     if merchant is not None:
         out["seller"] = {"name": merchant.business_name, "country": merchant.country_code,
@@ -125,6 +126,17 @@ async def pay_invoice(reference: str, body: PayInvoiceIn, user_id=Depends(get_cu
                       "receipts": await _receipts_for(db, contract_id=c.id)}
         g.store(result)
     return result
+
+
+@router.get("/api/trade/invoices")
+async def my_supplier_invoices(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    """Invoices suppliers sent to me (newest first): what to pay, what's in escrow, what's done."""
+    from app.models.merchant import Merchant
+
+    rows = (await db.execute(select(TradeInvoice, Merchant).join(Merchant, Merchant.id == TradeInvoice.merchant_id)
+                             .where(TradeInvoice.buyer_user_id == user_id)
+                             .order_by(TradeInvoice.created_at.desc()).limit(100))).all()
+    return [_invoice_out(i, merchant=m) for i, m in rows]
 
 
 @router.get("/api/trade/escrows")
@@ -218,7 +230,8 @@ class ItemIn(CamelModel):
 
 
 class InvoiceIn(CamelModel):
-    buyer_name: str
+    buyer_name: str = ""
+    buyer_handle: str | None = None  # BukkaPay @username, email or phone: sends it to their app
     buyer_email: str | None = None
     buyer_phone: str | None = None
     buyer_country: str | None = None
@@ -247,7 +260,7 @@ async def create_trade_invoice(merchant_id: str, body: InvoiceIn, user_id=Depend
         items=[i.model_dump(by_alias=True) for i in body.items], tax_total=body.tax_total,
         buyer_email=body.buyer_email, buyer_phone=body.buyer_phone, buyer_country=body.buyer_country,
         payment_mode=body.payment_mode, incoterm=body.incoterm, notes=body.notes, due_days=body.due_days,
-        expires_days=body.expires_days)
+        expires_days=body.expires_days, buyer_handle=body.buyer_handle)
     from app.core.config import get_settings
 
     pay_url = f"{get_settings().pay_web_url.rstrip('/')}/t/{inv.reference}"

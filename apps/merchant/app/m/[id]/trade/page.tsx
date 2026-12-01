@@ -9,7 +9,7 @@ import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Select, T
 import { useMerchant } from "@/components/merchant-context"
 
 type Item = { description: string; quantity: string; unit: string; unitPrice: string; hsCode: string; originCountry: string }
-type Invoice = { reference: string; status: string; currency: string; total: string; buyerName?: string; buyerCountry?: string | null; paymentMode: string; createdAt: string; payUrl?: string }
+type Invoice = { reference: string; status: string; currency: string; total: string; buyerName?: string; buyerCountry?: string | null; paymentMode: string; createdAt: string; payUrl?: string; sentToApp?: boolean; dueAt?: string | null }
 type Escrow = { reference: string; status: string; currency: string; amount: string; fee: string; sellerReceives: string; autoReleaseAt?: string | null; disputeReason?: string | null; createdAt: string }
 
 const blank = (): Item => ({ description: "", quantity: "1", unit: "", unitPrice: "", hsCode: "", originCountry: "" })
@@ -22,6 +22,8 @@ export default function TradePage() {
   const invoices = useData<Invoice[]>(`/merchants/${id}/trade-invoices`)
   const escrows = useData<Escrow[]>(`/merchants/${id}/escrows`)
   const [buyerName, setBuyerName] = useState("")
+  const [buyerHandle, setBuyerHandle] = useState("")
+  const [dueDays, setDueDays] = useState("")
   const [buyerCountry, setBuyerCountry] = useState("")
   const [buyerPhone, setBuyerPhone] = useState("")
   const [currency, setCurrency] = useState(merchant?.currency ?? "ZAR")
@@ -43,7 +45,8 @@ export default function TradePage() {
       const inv = await api<Invoice>(`/merchants/${id}/trade-invoices`, {
         method: "POST",
         json: {
-          buyerName, buyerCountry: buyerCountry || undefined, buyerPhone: buyerPhone || undefined, currency, paymentMode: mode,
+          buyerName, buyerHandle: buyerHandle.trim() || undefined, dueDays: dueDays ? Number(dueDays) : undefined,
+          buyerCountry: buyerCountry || undefined, buyerPhone: buyerPhone || undefined, currency, paymentMode: mode,
           incoterm: incoterm || undefined, taxTotal: tax || "0",
           items: items.filter((i) => i.description.trim()).map((i) => ({
             description: i.description, quantity: i.quantity, unitPrice: i.unitPrice, unit: i.unit || undefined,
@@ -51,7 +54,7 @@ export default function TradePage() {
           })),
         },
       })
-      setCreated(inv); setItems([blank()]); setBuyerName(""); setBuyerPhone(""); setTax("0")
+      setCreated(inv); setItems([blank()]); setBuyerName(""); setBuyerHandle(""); setDueDays(""); setBuyerPhone(""); setTax("0")
       invoices.reload()
     } catch (e: any) { setMsg({ tone: "error", text: e.message }) } finally { setBusy(false) }
   }
@@ -78,7 +81,11 @@ export default function TradePage() {
 
       <Card className="mb-6">
         <div className="grid sm:grid-cols-3 gap-3">
-          <Field label="Buyer name"><Input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} /></Field>
+          <Field label="Send to a BukkaPay customer (optional)" hint="Their @username, email or phone: the invoice lands in their app with a notification, and only they can pay it">
+            <Input value={buyerHandle} onChange={(e) => setBuyerHandle(e.target.value)} placeholder="@username, email or +27…" />
+          </Field>
+          <Field label={buyerHandle.trim() ? "Buyer name (optional: we use their BukkaPay name)" : "Buyer name"}><Input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} /></Field>
+          <Field label="Pay within (days, optional)"><Input inputMode="numeric" value={dueDays} onChange={(e) => setDueDays(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="7" /></Field>
           <Field label="Buyer country (2 letters)"><Input maxLength={2} value={buyerCountry} onChange={(e) => setBuyerCountry(e.target.value.toUpperCase())} placeholder="ZA" /></Field>
           <Field label="Buyer WhatsApp (optional)"><Input type="tel" value={buyerPhone} onChange={(e) => setBuyerPhone(e.target.value)} placeholder="+27…" /></Field>
           <Field label="Currency"><Select value={currency} onChange={(e) => setCurrency(e.target.value)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
@@ -115,12 +122,12 @@ export default function TradePage() {
             <div className="text-right"><p className="text-xs text-ink-muted">Total</p><p className="text-2xl font-semibold">{money(total.toFixed(2), currency)}</p></div>
           </div>
         </div>
-        <Button className="mt-4" disabled={busy || !buyerName.trim() || total <= 0} onClick={create}>{busy ? "Creating…" : "Create invoice"}</Button>
+        <Button className="mt-4" disabled={busy || (!buyerName.trim() && !buyerHandle.trim()) || total <= 0} onClick={create}>{busy ? "Creating…" : "Create invoice"}</Button>
       </Card>
 
       {created && (
         <div className="mb-6"><Notice tone="success">
-          Invoice {created.reference} created for {money(created.total, created.currency)}.{" "}
+          Invoice {created.reference} created for {money(created.total, created.currency)}{created.sentToApp ? `, sent to ${created.buyerName}'s BukkaPay app` : ""}.{" "}
           <button className="underline font-medium" onClick={() => share(created)}>Share on WhatsApp</button>{" · "}
           <button className="underline font-medium" onClick={() => navigator.clipboard?.writeText(created.payUrl ?? "")}>Copy pay link</button>
         </Notice></div>
@@ -134,7 +141,7 @@ export default function TradePage() {
             <tr key={i.reference}>
               <td className="px-4 py-3">{when(i.createdAt)}</td>
               <td className="px-4 py-3 font-mono text-xs">{i.reference}</td>
-              <td className="px-4 py-3">{i.buyerName}{i.buyerCountry ? ` (${i.buyerCountry})` : ""}</td>
+              <td className="px-4 py-3">{i.buyerName}{i.buyerCountry ? ` (${i.buyerCountry})` : ""}{i.sentToApp && <span className="ml-1 text-xs text-brand-600">· in their app</span>}</td>
               <td className="px-4 py-3">{money(i.total, i.currency)}</td>
               <td className="px-4 py-3 capitalize">{i.paymentMode}</td>
               <td className="px-4 py-3"><Badge value={i.status} /></td>

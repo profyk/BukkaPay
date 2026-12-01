@@ -56,11 +56,48 @@ def _d(v, field: str, places: Decimal = CENT) -> Decimal:
 # ─── invoices ───────────────────────────────────────────────────────────────
 
 
+async def find_buyer(db: AsyncSession, handle: str | None) -> User | None:
+    """A personal BukkaPay customer by @username, email, phone or wallet ID (None if blank)."""
+    from sqlalchemy import func, or_
+
+    h = (handle or "").strip()
+    if not h:
+        return None
+    h = h[1:] if h.startswith("@") else h
+    digits = "".join(ch for ch in h if ch.isdigit())
+    conds = [func.lower(User.username) == h.lower(), func.lower(User.email) == h.lower(), User.wallet_id == h]
+    if len(digits) >= 9:
+        conds.append(User.phone.like(f"%{digits[-9:]}"))
+    rows = (await db.execute(select(User).where(or_(*conds), User.deleted_at.is_(None)))).scalars().all()
+    personal = [u for u in rows if str(getattr(u.account_type, "value", u.account_type) or "personal") == "personal"]
+    if len(personal) != 1:
+        raise ApiError("No single BukkaPay customer matches that username, email or phone. Check it with your buyer.",
+                       status_code=404)
+    return personal[0]
+
+
+async def _notify(db: AsyncSession, user_id, title: str, message: str, *, related_type: str, related_id: str,
+                  kind: str = "info") -> None:
+    from app.models.enums import NotificationType
+    from app.services import notification_service
+
+    if user_id is None:
+        return
+    await notification_service.create_notification(
+        db, user_id, {"success": NotificationType.SUCCESS, "warning": NotificationType.WARNING}.get(kind, NotificationType.INFO),
+        title, message, related_id=related_id, related_type=related_type)
+
+
+def _money(ccy: str, v) -> str:
+    return f"{ccy} {Decimal(v):,.2f}"
+
+
 async def create_invoice(db: AsyncSession, merchant: Merchant, *, created_by: uuid.UUID, buyer_name: str,
                          currency: str, items: list[dict], tax_total="0", buyer_email: str | None = None,
                          buyer_phone: str | None = None, buyer_country: str | None = None,
                          payment_mode: str = "either", incoterm: str | None = None, notes: str | None = None,
-                         due_days: int | None = None, expires_days: int = 30) -> TradeInvoice:
+                         due_days: int | None = None, expires_days: int = 30, buyer_handle: str | None = None
+                         ) -> TradeInvoice:
     from app.reference import currencies
     from app.services.merchant_service import require_can_transact
 
@@ -69,6 +106,11 @@ async def create_invoice(db: AsyncSession, merchant: Merchant, *, created_by: uu
     await currencies.require_wallet_currency(db, currency)
     if payment_mode not in ("instant", "escrow", "either"):
         raise ApiError("payment_mode must be instant, escrow or either")
+    buyer = await find_buyer(db, buyer_handle)
+    if buyer is not None and buyer.id == merchant.user_id:
+        raise ApiError("You can't invoice your own account")
+    if buyer is not None and not buyer_name.strip():
+        buyer_name = buyer.name or buyer.username or "Customer"
     if not buyer_name.strip():
         raise ApiError("Enter the buyer's name")
     if not 1 <= len(items) <= 100:
@@ -98,13 +140,21 @@ async def create_invoice(db: AsyncSession, merchant: Merchant, *, created_by: uu
         currency=currency, subtotal=subtotal, tax_total=tax, total=grand, payment_mode=payment_mode, status="issued",
         incoterm=(incoterm or None), notes=notes, due_at=now + timedelta(days=due_days) if due_days else None,
         expires_at=now + timedelta(days=expires_days), created_by_user_id=created_by,
+        buyer_user_id=buyer.id if buyer else None,
     )
+    if buyer is not None and not inv.buyer_email:
+        inv.buyer_email = buyer.email
     db.add(inv)
     await db.flush()
     for line in lines:
         line.invoice_id = inv.id
         db.add(line)
     await db.flush()
+    if buyer is not None:  # straight into the buyer's app: "Invoices to pay" + a push
+        due = f", due {inv.due_at:%d %b}" if inv.due_at else ""
+        await _notify(db, buyer.id, f"Invoice from {merchant.business_name}",
+                      f"{_money(currency, grand)}{due}. Tap to review and pay (instantly or with escrow protection).",
+                      related_type="trade_invoice", related_id=inv.reference)
     return inv
 
 
@@ -181,6 +231,8 @@ async def _parties(db: AsyncSession, buyer_id: uuid.UUID, invoice: TradeInvoice)
     require_can_transact(merchant)
     if merchant.user_id == buyer_id:
         raise ApiError("You can't pay your own business's invoice")
+    if invoice.buyer_user_id is not None and invoice.buyer_user_id != buyer_id:
+        raise ApiError("This invoice was sent to another BukkaPay customer", status_code=403)
     return buyer, merchant
 
 
@@ -205,6 +257,13 @@ async def pay_instant(db: AsyncSession, buyer_id: uuid.UUID, reference: str, *, 
                                    kind="instant_payment", amount=invoice.total, currency=invoice.currency,
                                    fee=fee.fee, buyer_amount=paid if rate else None,
                                    buyer_currency=source.currency if rate else None, fx_rate=rate)
+    await _notify(db, merchant.user_id, f"Invoice {invoice.reference} paid",
+                  f"{buyer.name or 'Your buyer'} paid {_money(invoice.currency, invoice.total)}. "
+                  f"{_money(invoice.currency, invoice.total - fee.fee)} is in your balance.",
+                  related_type="merchant", related_id=str(merchant.id), kind="success")
+    await _notify(db, buyer_id, "Supplier paid", f"{_money(invoice.currency, invoice.total)} to {merchant.business_name}. "
+                  f"Receipt {receipt.receipt_number}.", related_type="trade_invoice", related_id=invoice.reference,
+                  kind="success")
     return invoice, receipt
 
 
@@ -253,6 +312,14 @@ async def fund_escrow(db: AsyncSession, buyer_id: uuid.UUID, reference: str, *, 
                          kind="escrow_funded", amount=invoice.total, currency=invoice.currency,
                          buyer_amount=paid if fx else None, buyer_currency=source.currency if fx else None, fx_rate=fx)
     await db.flush()
+    await _notify(db, merchant.user_id, f"Escrow funded for {invoice.reference}",
+                  f"{buyer.name or 'Your buyer'} put {_money(invoice.currency, invoice.total)} in escrow. Ship the goods: "
+                  "the money is released to you when they confirm delivery.",
+                  related_type="merchant", related_id=str(merchant.id), kind="success")
+    await _notify(db, buyer_id, "Money held safely in escrow",
+                  f"{_money(invoice.currency, invoice.total)} for {merchant.business_name} is held by BukkaPay. "
+                  "Confirm delivery when your goods arrive to release it.", related_type="escrow",
+                  related_id=contract.reference)
     return contract
 
 
@@ -294,6 +361,12 @@ async def release(db: AsyncSession, contract: EscrowContract, *, actor_type: str
                                    kind="escrow_released", amount=contract.amount, currency=contract.currency,
                                    fee=contract.fee_amount)
     await db.flush()
+    await _notify(db, merchant.user_id, f"Escrow {contract.reference} released",
+                  f"{_money(contract.currency, net)} is now in your balance.", related_type="merchant",
+                  related_id=str(merchant.id), kind="success")
+    await _notify(db, buyer.id if buyer else None, "Escrow released to your supplier",
+                  f"{_money(contract.currency, contract.amount)} paid to {merchant.business_name}. Receipt "
+                  f"{receipt.receipt_number}.", related_type="escrow", related_id=contract.reference)
     return contract, receipt
 
 
@@ -324,6 +397,11 @@ async def refund(db: AsyncSession, contract: EscrowContract, *, actor_type: str,
     receipt = await receipts.issue(db, invoice=invoice, contract=contract, entry=entry, buyer=buyer, merchant=merchant,
                                    kind="escrow_refunded", amount=contract.amount, currency=contract.currency)
     await db.flush()
+    await _notify(db, buyer.id, "Escrow refunded", f"{_money(contract.currency, contract.amount)} is back in your "
+                  f"{contract.currency} wallet.", related_type="escrow", related_id=contract.reference, kind="success")
+    await _notify(db, merchant.user_id, f"Escrow {contract.reference} refunded to the buyer",
+                  f"{_money(contract.currency, contract.amount)} went back to the buyer.", related_type="merchant",
+                  related_id=str(merchant.id), kind="warning")
     return contract, receipt
 
 
@@ -340,6 +418,16 @@ async def open_dispute(db: AsyncSession, contract: EscrowContract, *, actor_type
     db.add(EscrowEvent(contract_id=contract.id, event="disputed", actor_type=actor_type, actor_id=actor_id,
                        note=reason.strip()[:2000]))
     await db.flush()
+    merchant = await db.get(Merchant, contract.merchant_id)
+    msg = "BukkaPay's trade desk will review it; the money stays held until it's resolved."
+    if actor_type == "buyer":
+        await _notify(db, merchant.user_id, f"Dispute on escrow {contract.reference}",
+                      f"The buyer opened a dispute. {msg}", related_type="merchant", related_id=str(merchant.id),
+                      kind="warning")
+    else:
+        await _notify(db, contract.buyer_user_id, f"Dispute on escrow {contract.reference}",
+                      f"{merchant.business_name} opened a dispute. {msg}", related_type="escrow",
+                      related_id=contract.reference, kind="warning")
     return contract
 
 

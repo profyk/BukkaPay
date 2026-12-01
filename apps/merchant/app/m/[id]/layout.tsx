@@ -7,7 +7,7 @@ import { getToken, signOut } from "@/lib/api"
 import { can, useData, type Membership } from "@/lib/hooks"
 import { Badge, Notice } from "@/components/ui"
 import { MerchantContext, MerchantReloadContext } from "@/components/merchant-context"
-import { PaymentAlert } from "@/components/payment-alert"
+import { PaymentAlert, TillSoundToggle } from "@/components/payment-alert"
 import { ThemeToggle } from "@/components/theme-toggle"
 
 
@@ -70,10 +70,12 @@ export default function MerchantLayout({ children }: { children: ReactNode }) {
           {/* Phones: theme and sign-out stay reachable (the sidebar is a scroll strip there). */}
           <div className="lg:hidden flex items-center justify-between gap-3 px-4 pb-3">
             <ThemeToggle />
+            <TillSoundToggle />
             <button className="text-xs font-semibold text-ink-muted hover:text-red-600" onClick={() => void signOut()}>Sign out</button>
           </div>
           <div className="hidden lg:block p-4 mt-auto space-y-3">
             <ThemeToggle />
+            <TillSoundToggle />
             <button className="text-xs text-ink-muted hover:text-red-600" onClick={() => void signOut()}>Sign out</button>
           </div>
         </aside>

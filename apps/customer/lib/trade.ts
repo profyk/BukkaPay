@@ -48,6 +48,9 @@ export type SwapQuote = { from: string; to: string; amount: string; rate: string
 
 export const fetchInvoice = (ref: string) => call<TradeInvoice>("GET", `/api/public/trade-invoices/${encodeURIComponent(ref.trim().toUpperCase())}`);
 
+/** Invoices suppliers sent to me (newest first). */
+export const fetchMyInvoices = () => call<(TradeInvoice & { dueAt?: string | null; createdAt: string })[]>("GET", "/api/trade/invoices");
+
 export const payInvoice = (ref: string, p: { fromCardId: string; pin: string; mode: "instant" | "escrow"; releaseCondition?: string }, key: string) =>
   call<{ mode: string; receipt?: string; escrow?: Escrow; receipts?: Escrow["receipts"] }>(
     "POST", `/api/trade/invoices/${encodeURIComponent(ref)}/pay`, p, { "Idempotency-Key": key });

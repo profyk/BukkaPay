@@ -64,7 +64,6 @@ export default function Profile() {
   const [showBiometricPasswordModal, setShowBiometricPasswordModal] = useState(false);
   const [biometricPassword, setBiometricPassword] = useState("");
   const [confirmingBiometric, setConfirmingBiometric] = useState(false);
-  const [hideBalance, setHideBalance] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -76,8 +75,6 @@ export default function Profile() {
       }
       const lang = await AsyncStorage.getItem("app_language");
       if (lang) setSelectedLanguage(lang);
-      const hide = await AsyncStorage.getItem("hide_balance");
-      if (hide === "true") setHideBalance(true);
 
       const bioAvailable = await isBiometricAvailable();
       setBiometricSupported(bioAvailable);
@@ -214,10 +211,6 @@ export default function Profile() {
   };
 
 
-  const handleHideBalanceToggle = async (enabled: boolean) => {
-    setHideBalance(enabled);
-    await AsyncStorage.setItem("hide_balance", String(enabled));
-  };
 
 
   const handleDarkModeToggle = async (enabled: boolean) => {
@@ -348,14 +341,11 @@ export default function Profile() {
       <View style={[styles.balanceCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.balanceHead}>
           <Text style={[styles.groupTitle, { color: colors.textMuted, marginBottom: 0 }]}>BALANCES</Text>
-          <TouchableOpacity onPress={() => handleHideBalanceToggle(!hideBalance)} accessibilityLabel={hideBalance ? "Show balances" : "Hide balances"}>
-            <Ionicons name={hideBalance ? "eye-off-outline" : "eye-outline"} size={18} color={colors.textMuted} />
-          </TouchableOpacity>
         </View>
         <View style={styles.balanceRow}>
           {(byCurrency.length ? byCurrency : [["ZAR", 0] as [string, number]]).map(([ccy, amt]) => (
             <View key={ccy} style={styles.balanceItem}>
-              <Text style={[styles.balanceValue, { color: colors.text }]}>{hideBalance ? "••••" : `${amt.toFixed(2)}`}</Text>
+              <Text style={[styles.balanceValue, { color: colors.text }]}>{amt.toFixed(2)}</Text>
               <Text style={[styles.balanceCcy, { color: colors.textMuted }]}>{ccy}</Text>
             </View>
           ))}
@@ -426,10 +416,8 @@ export default function Profile() {
           hint={followsSystem ? "Matching your phone" : "Tap \"Match phone\" to follow your phone again"}
           onPress={followsSystem ? undefined : async () => { await followSystem(); toast({ title: "Matching your phone's setting" }); }}
           right={<Toggle value={darkMode} onChange={handleDarkModeToggle} label="Dark mode" />} />
-        <Row icon={hideBalance ? "eye-off-outline" : "eye-outline"} tint="#0EA5E9" label="Hide balances" hint="Keep amounts private on screen"
-          right={<Toggle value={hideBalance} onChange={handleHideBalanceToggle} label="Hide balances" />} />
         <Row icon="language-outline" tint="#8B5CF6" label="Language" hint={getCurrentLanguageName()} onPress={() => setShowLanguageModal(true)} />
-        <Row icon="phone-portrait-outline" tint="#0033CC" label="Tap to pay" hint="Set up on each card in Cards" onPress={() => router.push("/(tabs)/wallet" as any)} />
+        <Row icon="card-outline" tint="#0033CC" label="Card settings" hint="Which wallet pays, online payments, freeze" onPress={() => router.push("/(tabs)/wallet" as any)} />
       </Group>
 
       <Group title="SUPPORT">
