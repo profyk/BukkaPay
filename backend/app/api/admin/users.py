@@ -31,13 +31,17 @@ def _user_row(user, status: str | None = None) -> AdminUserRow:
 @router.get("/users")
 async def list_users(
     page: int = Query(default=1, ge=1), limit: int = Query(default=50, ge=1, le=100),
-    q: str | None = Query(default=None), frozen: bool | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=120), frozen: bool | None = Query(default=None),
+    account_type: str | None = Query(default=None, alias="accountType"),
+    kyc: str | None = Query(default=None), country: str | None = Query(default=None, max_length=2),
+    sort: str = Query(default="newest"),
     _ctx: AdminContext = Depends(require("users.view")), db: AsyncSession = Depends(get_db),
 ) -> UsersListResponse:
     from app.governance import scope
 
     users, total = await svc.list_users(db, page=page, limit=limit, q=q, frozen=frozen,
-                                        countries=scope.countries(_ctx))
+                                        countries=scope.countries(_ctx), account_type=account_type, kyc=kyc,
+                                        country=country, sort=sort)
     return UsersListResponse.model_validate({
         "users": [_user_row(u) for u in users],
         "pagination": {"page": page, "limit": limit, "total": total, "pages": -(-total // limit)},

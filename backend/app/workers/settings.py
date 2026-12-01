@@ -13,7 +13,6 @@ from arq.cron import cron
 from app.core.config import get_settings
 from app.core.logging import configure_logging, log
 from app.workers.tasks import (
-    charge_account_fees,
     charge_monthly_card_maintenance_fees,
     collect_card_overdrafts,
     daily_reconciliation,
@@ -70,8 +69,6 @@ class WorkerSettings:
         cron(expire_payout_quotes, minute=set(range(0, 60, 5))),
         cron(reconcile_payouts, hour=4, minute=0),
         cron(release_due_escrows, minute=set(range(0, 60, 10))),
-        # hourly in bounded batches; one decision per customer per month
-        cron(charge_account_fees, minute=40),
         # hourly: merchant plan renewals and scheduled downgrades
         cron(renew_merchant_plans, minute=50),
         cron(expire_agent_cash_out_codes, minute=set(range(0, 60, 2))),

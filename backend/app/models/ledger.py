@@ -28,6 +28,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -92,6 +93,10 @@ class LedgerAccount(Base):
 
 class JournalEntry(Base):
     __tablename__ = "journal_entries"
+    __table_args__ = (
+        # Enforced for new rows only in production (NOT VALID, migration 0052): legacy rows have no seal.
+        CheckConstraint("seal IS NOT NULL AND seal_version IS NOT NULL", name="ck_journal_entries_sealed"),
+    )
 
     id: Mapped[UUIDPk]
     reference: Mapped[str] = mapped_column(String(40), unique=True)
@@ -103,6 +108,9 @@ class JournalEntry(Base):
     # Free-form business context (transfer ids, provider refs, fee, rate…).
     details: Mapped[dict] = mapped_column(JSONB, default=dict)
     posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # HMAC tamper seal (app.ledger.seal); NULL only on entries posted before sealing began.
+    seal: Mapped[str | None] = mapped_column(String(64))
+    seal_version: Mapped[int | None] = mapped_column(SmallInteger)
 
     lines: Mapped[list["JournalLine"]] = relationship(
         back_populates="entry", lazy="selectin", order_by="JournalLine.line_no"

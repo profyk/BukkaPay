@@ -17,22 +17,17 @@ adds the policy around them and the monthly account fee:
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
-from app.ledger import accounts as ledger_accounts
-from app.ledger import chart, posting
-from app.models.enums import NotificationType, TransactionType
 from app.models.ledger import JournalEntry, JournalLine, LedgerAccount
-from app.models.revenue import AccountFeeCharge, PricingSetting
+from app.models.revenue import PricingSetting
 from app.models.user import User
-from app.models.wallet import Transaction, WalletCard
 from app.network import fees
-from app.services import notification_service
 
 DEFAULTS: dict[str, dict] = {
     "account_fee": {
@@ -100,152 +95,15 @@ async def set_setting(db: AsyncSession, key: str, changes: dict, *, actor: str) 
     return {**allowed, **row.value}
 
 
-# ─── monthly account fee ────────────────────────────────────────────────────
-
-DEFAULT_CURRENCY = {"ZA": "ZAR", "BW": "BWP", "ZW": "USD"}
-
-
-def period_of(now: datetime) -> str:
-    return now.strftime("%Y-%m")
-
-
-async def main_wallet(db: AsyncSession, user: User) -> WalletCard | None:
-    wallets = list((await db.execute(select(WalletCard).where(WalletCard.user_id == user.id)
-                                     .order_by(WalletCard.created_at))).scalars())
-    want = DEFAULT_CURRENCY.get((user.residence_country or "").upper())
-    return (next((w for w in wallets if want and w.currency == want), None)
-            or next((w for w in wallets if w.is_default), None) or (wallets[0] if wallets else None))
-
-
-async def account_fee_for(db: AsyncSession, user: User, wallet: WalletCard) -> Decimal:
-    customer_type = str(getattr(user.account_type, "value", user.account_type) or "personal")
-    return (await fees.compute(db, "account_monthly", Decimal(0), currency=wallet.currency,
-                               country=user.residence_country, customer_type=customer_type)).fee
-
-
-RETRY_EVERY = timedelta(hours=20)  # `due` fees are retried about once a day
-
-
-async def charge_account_fees(db: AsyncSession, *, now: datetime | None = None, limit: int = 500) -> dict:
-    """Run often (hourly) in bounded batches. Every customer gets exactly one
-    row per month (charged, due or waived), so a batch never re-reads
-    customers already decided; `due` rows come back once a day until the
-    last retry day."""
-    now = now or datetime.now(UTC)
-    policy = await get_setting(db, "account_fee")
-    counts = {"charged": 0, "due": 0, "waived": 0}
-    if not policy["enabled"] or now.day < policy["charge_day"]:
-        return counts
-    period = period_of(now)
-    already = exists().where(AccountFeeCharge.user_id == User.id, AccountFeeCharge.period == period,
-                             (AccountFeeCharge.status != "due")
-                             | (AccountFeeCharge.last_attempt_at > now - RETRY_EVERY))
-    users = (await db.execute(
-        select(User).where(User.deleted_at.is_(None), ~already).order_by(User.created_at).limit(limit)
-    )).scalars().all()
-    for user in users:
-        async with db.begin_nested():
-            outcome = await _decide(db, user, period, policy, now)
-        counts[outcome] += 1
-    await db.flush()
-    return counts
-
-
-async def _decide(db: AsyncSession, user: User, period: str, policy: dict, now: datetime) -> str:
-    row = (await db.execute(select(AccountFeeCharge).where(AccountFeeCharge.user_id == user.id,
-                                                           AccountFeeCharge.period == period).with_for_update())
-           ).scalar_one_or_none()
-    wallet = await main_wallet(db, user)
-    amount = await account_fee_for(db, user, wallet) if wallet else Decimal("0.00")
-
-    def record(status: str, reason: str | None = None) -> AccountFeeCharge:
-        nonlocal row
-        if row is None:
-            currency = wallet.currency if wallet else DEFAULT_CURRENCY.get((user.residence_country or "").upper(), "USD")
-            row = AccountFeeCharge(user_id=user.id, period=period, wallet_card_id=wallet.id if wallet else None,
-                                   currency=currency, amount=amount, status=status, reason=reason, attempts=0)
-            db.add(row)
-        row.status, row.reason = status, reason
-        return row
-
-    # Recorded (not skipped) so the customer isn't re-read every hour all month.
-    if wallet is None:
-        record("waived", "no_wallet")
-        return "waived"
-    if amount <= 0:
-        record("waived", "no_price")  # no fee rule for this currency/country/account type
-        return "waived"
-
-    created = user.created_at or now
-    months_old = (now.year - created.year) * 12 + (now.month - created.month)
-    if months_old < policy["free_months"]:
-        record("waived", "free_months")
-        return "waived"
-    if (user.kyc_level or 0) < policy["min_kyc_level"]:
-        record("waived", "unverified")
-        return "waived"
-    if user.frozen:
-        record("waived", "account_restricted")
-        return "waived"
-    if policy["waive_inactive"]:
-        active = (await db.execute(select(func.count()).select_from(Transaction).where(
-            Transaction.user_id == user.id, Transaction.created_at >= now - timedelta(days=30),
-            Transaction.category.notin_(("fee", "account_fee"))))).scalar_one()
-        if active == 0:
-            record("waived", "inactive")
-            return "waived"
-
-    charge = record("due", "insufficient_balance")
-    charge.attempts += 1
-    charge.last_attempt_at = now
-    try:
-        async with db.begin_nested():
-            entry = await posting.post(
-                db, kind="account_fee", description=f"Monthly account fee {period}",
-                legs=[posting.debit(await ledger_accounts.wallet_account(db, wallet), amount),
-                      posting.credit(await chart.sys_account(db, "SYS_REVENUE_ACCOUNT_FEES", wallet.currency), amount)],
-                details={"user_id": str(user.id), "period": period},
-            )
-    except posting.InsufficientFunds:
-        if now.day > policy["last_retry_day"]:
-            record("waived", "insufficient_balance")
-            return "waived"
-        return "due"  # retried on the next run; never overdraws
-    charge.status, charge.reason, charge.journal_entry_id, charge.charged_at = "charged", None, entry.id, now
-    db.add(Transaction(user_id=user.id, card_id=wallet.id, title=f"BukkaPay monthly fee ({period})",
-                       category="account_fee", amount=amount, type=TransactionType.DEBIT, icon="receipt"))
-    await notification_service.create_notification(
-        db, user.id, NotificationType.INFO, "Monthly account fee",
-        f"{wallet.currency} {amount:.2f} for {period}. It covers your wallets, Visa card and free transfers to BukkaPay users.",
-        related_type="account_fee", push=False,
-    )
-    return "charged"
+# ─── customer plans: retired ───────────────────────────────────────────────
+# Customers have no billing plan or monthly account fee (2026-12-01). Only
+# merchants subscribe to plans (app.plans). Past account-fee rows stay as history.
 
 
 async def my_plan(db: AsyncSession, user: User, *, now: datetime | None = None) -> dict:
-    """What a customer sees in the app: the fee, and whether this month is waived."""
-    now = now or datetime.now(UTC)
-    policy = await get_setting(db, "account_fee")
-    wallet = await main_wallet(db, user)
-    amount = await account_fee_for(db, user, wallet) if wallet else Decimal(0)
-    created = user.created_at or now
-    free_until = None
-    if policy["free_months"]:  # same rule as _decide: whole calendar months from the sign-up month
-        m = created.month - 1 + policy["free_months"]
-        free_until = created.replace(year=created.year + m // 12, month=m % 12 + 1, day=1,
-                                     hour=0, minute=0, second=0, microsecond=0)
-    this_month = (await db.execute(select(AccountFeeCharge).where(AccountFeeCharge.user_id == user.id,
-                                                                  AccountFeeCharge.period == period_of(now)))
-                  ).scalar_one_or_none()
-    nxt = (now.replace(day=1) + timedelta(days=32)).replace(day=policy["charge_day"])
-    return {
-        "enabled": bool(policy["enabled"]) and amount > 0,
-        "monthlyFee": f"{amount:.2f}", "currency": wallet.currency if wallet else None,
-        "freeUntil": free_until.isoformat() if free_until and free_until > now else None,
-        "thisMonth": {"status": this_month.status, "reason": this_month.reason} if this_month else None,
-        "nextChargeDate": nxt.date().isoformat(),
-        "waivedWhen": [w for w, on in (("inactive_month", policy["waive_inactive"]),) if on],
-    }
+    """Kept for older app versions: customers never have a monthly fee."""
+    return {"enabled": False, "monthlyFee": "0.00", "currency": None, "freeUntil": None, "thisMonth": None,
+            "nextChargeDate": None, "waivedWhen": []}
 
 
 # ─── reporting & tools ──────────────────────────────────────────────────────

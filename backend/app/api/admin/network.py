@@ -794,11 +794,38 @@ async def ledger_accounts(prefix: str | None = Query(default=None), _=Depends(re
                           db: AsyncSession = Depends(get_db)):
     stmt = select(LedgerAccount).order_by(LedgerAccount.code).limit(500)
     if prefix:
-        stmt = stmt.where(LedgerAccount.code.like(f"{prefix}%"))
+        stmt = stmt.where(LedgerAccount.code.startswith(prefix, autoescape=True))
     else:
         stmt = stmt.where(~LedgerAccount.code.like("wallet:%"), ~LedgerAccount.code.like("merchant:%"),
                           ~LedgerAccount.code.like("campaign:%"))
     return [row(a) for a in (await db.execute(stmt)).scalars()]
+
+
+@router.get("/ledger/money-map")
+async def ledger_money_map(days: int = Query(default=30, ge=1, le=366), _=Depends(require("ledger.view")),
+                           db: AsyncSession = Depends(get_db)):
+    """Where the money is (customer money, custody, Rain float, profits…) and how it moved."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.ledger import money_map
+
+    until = datetime.now(UTC)
+    since = until - timedelta(days=days)
+    return {"asOf": until.isoformat(), "days": days, "balances": await money_map.balances(db),
+            "flows": await money_map.flows(db, since=since, until=until)}
+
+
+@router.post("/ledger/integrity")
+async def ledger_integrity(_=Depends(require("reconciliation.run")), db: AsyncSession = Depends(get_db)):
+    """Verify every entry's tamper seal, that entries balance, and that balances match their lines."""
+    from app.core.logging import log
+    from app.ledger import integrity
+
+    rep = await integrity.verify(db)
+    if not rep.ok:
+        log.error("ledger_integrity_failed", tampered=len(rep.tampered), unbalanced=len(rep.unbalanced),
+                  mismatches=len(rep.projection_mismatches))
+    return rep.as_dict()
 
 
 @router.get("/ledger/summary")

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     port: int = Field(default=5000, alias="PORT")
     web_concurrency: int = Field(default=4, alias="WEB_CONCURRENCY")
     secret_key: str | None = Field(default=None, alias="SECRET_KEY")
+    # Ledger tamper-seal key (falls back to a key derived from SECRET_KEY). Never rotate without re-sealing.
+    ledger_seal_key: str | None = Field(default=None, alias="LEDGER_SEAL_KEY")
     trusted_proxies: str = Field(default="127.0.0.1,::1", alias="TRUSTED_PROXIES")
     trusted_hosts: str = Field(default="localhost,127.0.0.1", alias="TRUSTED_HOSTS")
 

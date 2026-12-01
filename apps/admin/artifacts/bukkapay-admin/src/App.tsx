@@ -41,6 +41,7 @@ import KycPage from "@/pages/kyc"
 import AuditLogsPage from "@/pages/audit-logs"
 import SecurityPage from "@/pages/security"
 import { DangerCodeDialog } from "@/components/DangerCodeDialog"
+import { OverlayGuard } from "@/components/OverlayGuard"
 import WalletsPage from "@/pages/wallets"
 import CardsPage from "@/pages/cards"
 import WebsitePage from "@/pages/website"
@@ -164,6 +165,7 @@ function App() {
           <RoutedErrorBoundary />
         </WouterRouter>
         <DangerCodeDialog />
+        <OverlayGuard />
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>

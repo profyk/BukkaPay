@@ -35,7 +35,6 @@ export const requestCashOut = (walletId: string, amount: string, pin: string) =>
   call<AgentTx>("POST", "/api/agents/cash-out", { walletId, amount, pin });
 export const cancelCashOut = (id: string) => call<AgentTx>("POST", `/api/agents/cash-out/${id}/cancel`);
 export const fetchAgentTransactions = () => call<AgentTx[]>("GET", "/api/agents/transactions");
-export const fetchMyPlan = () => call<Plan>("GET", "/api/pricing/my-plan");
 
 export const WAIVER_REASONS: Record<string, string> = {
   free_months: "Free for your first month", inactive: "No activity that month", unverified: "Account not verified yet",

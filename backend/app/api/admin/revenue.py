@@ -37,6 +37,23 @@ async def revenue(days: int = Query(default=30, ge=1, le=366), _=Depends(require
     return {"since": since.isoformat(), "streams": await pricing.revenue_report(db, since=since)}
 
 
+@router.get("/revenue/overview")
+async def revenue_overview(days: int = Query(default=30, ge=1, le=366), _=Depends(require("fees.view")),
+                           db: AsyncSession = Depends(get_db)):
+    """Revenue models and what each earned (this period vs. the one before), per currency."""
+    from app.pricing import revenue_models
+
+    return await revenue_models.overview(db, days=days, now=datetime.now(UTC))
+
+
+@router.get("/pricing/catalogue")
+async def pricing_catalogue(_=Depends(require("fees.view")), db: AsyncSession = Depends(get_db)):
+    """Every fee product with the rules live now, tagged with its revenue model."""
+    from app.pricing import revenue_models
+
+    return await revenue_models.catalogue(db, now=datetime.now(UTC))
+
+
 @router.get("/analytics")
 async def platform_analytics(days: int = Query(default=30, ge=7, le=365), _=Depends(require("dashboard.view")),
                              db: AsyncSession = Depends(get_db)):

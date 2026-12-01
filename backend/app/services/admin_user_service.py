@@ -16,7 +16,8 @@ from app.services import notification_service
 
 async def list_users(
     db: AsyncSession, *, page: int, limit: int, q: str | None, frozen: bool | None,
-    countries: list[str] | None = None,
+    countries: list[str] | None = None, account_type: str | None = None, kyc: str | None = None,
+    country: str | None = None, sort: str = "newest",
 ) -> tuple[list[User], int]:
     stmt = select(User).where(User.deleted_at.is_(None))
     count_stmt = select(func.count()).select_from(User).where(User.deleted_at.is_(None))
@@ -24,7 +25,22 @@ async def list_users(
         stmt = stmt.where(User.residence_country.in_(countries))
         count_stmt = count_stmt.where(User.residence_country.in_(countries))
 
+    extra = []
+    if account_type in ("personal", "business"):
+        extra.append(User.account_type == account_type)
+    if kyc == "unverified":
+        extra.append(func.coalesce(User.kyc_level, 0) == 0)
+    elif kyc == "verified":
+        extra.append(func.coalesce(User.kyc_level, 0) >= 2)
+    elif kyc == "basic":
+        extra.append(User.kyc_level == 1)
+    if country:
+        extra.append(User.residence_country == country.upper()[:2])
+    if extra:
+        stmt = stmt.where(*extra)
+        count_stmt = count_stmt.where(*extra)
     if q:
+        q = q.strip().replace("%", "").replace("_", "")
         pattern = f"%{q}%"
         clause = or_(User.name.ilike(pattern), User.email.ilike(pattern), User.username.ilike(pattern), User.wallet_id.ilike(pattern))
         stmt = stmt.where(clause)
@@ -34,7 +50,8 @@ async def list_users(
         count_stmt = count_stmt.where(User.frozen == frozen)
 
     total = (await db.execute(count_stmt)).scalar_one()
-    stmt = stmt.order_by(User.created_at.desc()).limit(limit).offset((page - 1) * limit)
+    order = {"oldest": User.created_at.asc(), "name": User.name.asc()}.get(sort, User.created_at.desc())
+    stmt = stmt.order_by(order, User.id).limit(limit).offset((page - 1) * limit)
     rows = (await db.execute(stmt)).scalars().all()
     return list(rows), total
 
@@ -71,7 +88,23 @@ async def get_user_detail(db: AsyncSession, user: User) -> dict:
     loyalty_result = await db.execute(select(LoyaltyReward).where(LoyaltyReward.user_id == user.id))
     loyalty = loyalty_result.scalar_one_or_none()
 
-    total_balance = sum((c.balance for c in cards), Decimal(0))
+    total_balance = sum((c.balance for c in cards), Decimal(0))  # legacy field; never mix currencies in the UI
+    # Per wallet (IB / LB / other): balance, money held for card payments / withdrawals.
+    from app.cards import service as card_service
+    from app.models.cards import IssuedCard
+    from app.wallets import balances as wallet_balances
+
+    held = await wallet_balances.held_by_wallet(db, [c.id for c in cards])
+    wallets = [{"id": str(c.id), "walletType": c.wallet_type, "currency": c.currency, "title": c.title,
+                "balance": f"{c.balance:.2f}", "held": f"{held.get(c.id) or 0:.2f}",
+                "status": "blocked" if c.blocked else "frozen" if c.frozen else "active", "flagged": c.flagged}
+               for c in cards]
+    issued = (await db.execute(select(IssuedCard).where(IssuedCard.user_id == user.id)
+                               .order_by(IssuedCard.created_at.desc()))).scalars().all()
+    issued_cards = [{"id": str(i.id), "status": i.status, "last4": i.last4, "network": i.network, "form": i.form,
+                     "issuer": i.issuer, "billingCurrency": i.billing_currency, "frozenReason": i.frozen_reason,
+                     "controls": i.controls or {}, "createdAt": i.created_at.isoformat()}
+                    for i in issued if i.status in card_service.LIVE_STATUSES or i.status == "cancelled"]
 
     cards = [_row(c) for c in cards]
     recent_transactions = [_row(t) for t in recent_transactions]
@@ -82,6 +115,7 @@ async def get_user_detail(db: AsyncSession, user: User) -> dict:
         "user": user, "cards": cards, "recent_transactions": recent_transactions,
         "recent_payment_links": recent_payment_links, "loyalty": loyalty,
         "total_balance": f"{total_balance:.2f}",
+        "wallets": wallets, "issued_cards": issued_cards,
     }
 
 

@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.payment_link import PaymentLink
@@ -51,20 +51,70 @@ async def delete_transaction(db: AsyncSession, transaction_id: str) -> None:
         await db.flush()
 
 
+WALLET_SORTS = {"newest": WalletCard.created_at.desc(), "oldest": WalletCard.created_at.asc(),
+                "balance_desc": WalletCard.balance.desc(), "balance_asc": WalletCard.balance.asc()}
+
+
 async def list_wallets(
-    db: AsyncSession, *, page: int, limit: int, user_id: str | None,
+    db: AsyncSession, *, page: int, limit: int, user_id: str | None, search: str | None = None,
+    wallet_type: str | None = None, currency: str | None = None, status: str | None = None,
+    sort: str = "newest",
 ) -> tuple[list[tuple[WalletCard, User]], int]:
-    stmt = select(WalletCard, User).join(User, WalletCard.user_id == User.id)
+    """Wallets with their owners; every filter also applies to the total (pagination stays right)."""
+    conds = []
     if user_id:
         try:
-            stmt = stmt.where(WalletCard.user_id == uuid.UUID(user_id))
+            conds.append(WalletCard.user_id == uuid.UUID(user_id))
+        except ValueError:
+            conds.append(WalletCard.id.is_(None))
+    if search:
+        term = search.strip()
+        like = f"%{term.replace('%', '').replace('_', '')}%"
+        ors = [User.email.ilike(like), User.name.ilike(like)]
+        try:
+            ors.append(WalletCard.id == uuid.UUID(term))
         except ValueError:
             pass
-    stmt = stmt.order_by(WalletCard.created_at.desc()).limit(limit).offset((page - 1) * limit)
+        conds.append(or_(*ors))
+    if wallet_type in ("core_usd", "local_sub", "extra"):
+        conds.append(WalletCard.wallet_type == wallet_type)
+    if currency:
+        conds.append(WalletCard.currency == currency.upper()[:3])
+    if status == "active":
+        conds += [WalletCard.frozen.is_(False), WalletCard.blocked.is_(False)]
+    elif status == "frozen":
+        conds += [WalletCard.frozen.is_(True), WalletCard.blocked.is_(False)]
+    elif status == "blocked":
+        conds.append(WalletCard.blocked.is_(True))
+    elif status == "flagged":
+        conds.append(WalletCard.flagged.is_(True))
+    elif status == "funded":
+        conds.append(WalletCard.balance > 0)
+    base = select(WalletCard, User).join(User, WalletCard.user_id == User.id).where(*conds)
+    stmt = base.order_by(WALLET_SORTS.get(sort, WALLET_SORTS["newest"]), WalletCard.id) \
+        .limit(limit).offset((page - 1) * limit)
     rows = (await db.execute(stmt)).all()
-
-    total = (await db.execute(select(func.count()).select_from(WalletCard))).scalar_one()
+    total = (await db.execute(select(func.count()).select_from(WalletCard).join(User, WalletCard.user_id == User.id)
+                              .where(*conds))).scalar_one()
     return rows, total
+
+
+async def wallet_overview(db: AsyncSession) -> list[dict]:
+    """Totals per wallet type and currency, with how many are frozen / blocked / flagged / funded."""
+    from sqlalchemy import case
+
+    rows = (await db.execute(
+        select(WalletCard.wallet_type, WalletCard.currency, func.count(), func.coalesce(func.sum(WalletCard.balance), 0),
+               func.sum(case((WalletCard.balance > 0, 1), else_=0)),
+               func.sum(case((WalletCard.frozen.is_(True), 1), else_=0)),
+               func.sum(case((WalletCard.blocked.is_(True), 1), else_=0)),
+               func.sum(case((WalletCard.flagged.is_(True), 1), else_=0)))
+        .group_by(WalletCard.wallet_type, WalletCard.currency)
+        .order_by(WalletCard.wallet_type, WalletCard.currency)
+    )).all()
+    return [{"walletType": t, "currency": c, "count": n, "balance": f"{b:.2f}", "funded": int(f or 0),
+             "frozen": int(fz or 0), "blocked": int(bl or 0), "flagged": int(fl or 0)}
+            for t, c, n, b, f, fz, bl, fl in rows]
 
 
 async def get_wallet_card(db: AsyncSession, card_id: str) -> WalletCard | None:

@@ -8,16 +8,14 @@ from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, text, update
+from sqlalchemy import text, update
 
 from app.agents import service as agents
 from app.db.base import get_session_factory
 from app.ledger import accounts, posting
-from app.models.enums import TransactionType
 from app.models.merchant import Merchant
 from app.models.platform import FeeSchedule
-from app.models.revenue import AccountFeeCharge, AgentTransaction
-from app.models.wallet import Transaction
+from app.models.revenue import AgentTransaction
 from app.pricing import service as pricing
 from tests.conftest import TEST_PIN, fund_card, signup_business
 from tests.test_ledger import assert_ledger_consistent, card_balance
@@ -46,104 +44,23 @@ async def _balance(code: str) -> Decimal:
         return row[0] if row else Decimal("0.00")
 
 
-async def _activity(user: dict, at: datetime | None = None) -> None:
-    """A recent non-fee transaction, so the month isn't waived as inactive."""
-    async with get_session_factory()() as db:
-        db.add(Transaction(user_id=uuid.UUID(user["user"]["id"]), card_id=uuid.UUID(user["card_id"]), title="Coffee",
-                           category="payment", amount=Decimal("1.00"), type=TransactionType.DEBIT, icon="coffee",
-                           **({"created_at": at} if at else {})))
-        await db.commit()
+async def test_customers_have_no_billing_plan(client: AsyncClient):
+    """Only merchants have plans: no monthly account fee for customers, even with an old fee rule."""
+    from app.workers import settings as worker_settings
 
-
-async def _run_fees(now: datetime) -> dict:
-    """Run the job until a pass decides nobody new (it works in batches)."""
-    total = {"charged": 0, "due": 0, "waived": 0}
-    for _ in range(50):
-        async with get_session_factory()() as db:
-            counts = await pricing.charge_account_fees(db, now=now)
-            await db.commit()
-        for k, v in counts.items():
-            total[k] += v
-        if not any(counts.values()):
-            return total
-    raise AssertionError("account fee job never finished")
-
-
-async def _charge(user: dict, period: str) -> AccountFeeCharge | None:
-    async with get_session_factory()() as db:
-        return (await db.execute(select(AccountFeeCharge).where(
-            AccountFeeCharge.user_id == uuid.UUID(user["user"]["id"]), AccountFeeCharge.period == period))
-        ).scalar_one_or_none()
-
-
-# ─── monthly account fee ────────────────────────────────────────────────────
-
-
-async def test_monthly_account_fee(client: AsyncClient):
     rule = await _rule("account_monthly", country_code="ZA", currency="ZAR", customer_type="personal",
                        fixed=Decimal("25.00"))
     try:
-        await _account_fee_flow(client)
-    finally:  # don't leak the price into other tests
+        payer = await signup(client, "ZA", kyc_level=2)
+        await fund_card(payer["card_id"], "100.00")
+        plan = (await client.get("/api/pricing/my-plan", headers=payer["headers"])).json()
+        assert plan["enabled"] is False and plan["monthlyFee"] == "0.00"
+        jobs = {getattr(j.coroutine, "__name__", "") for j in worker_settings.WorkerSettings.cron_jobs}
+        assert "charge_account_fees" not in jobs
+        assert not hasattr(pricing, "charge_account_fees")
+        assert await card_balance(payer["card_id"]) == Decimal("100.00")
+    finally:
         await _retire(rule)
-
-
-async def _account_fee_flow(client: AsyncClient):
-    payer = await signup(client, "ZA", kyc_level=1)
-    broke = await signup(client, "ZA", kyc_level=1)
-    unverified = await signup(client, "ZA", kyc_level=0)
-    assert payer["currency"] == "ZAR"
-    await fund_card(payer["card_id"], "100.00")
-    for u in (payer, broke, unverified):
-        await _activity(u)
-
-    # Sign-up month is free.
-    now = datetime.now(UTC)
-    await _run_fees(now)
-    assert (await _charge(payer, pricing.period_of(now))).reason == "free_months"
-    plan = (await client.get("/api/pricing/my-plan", headers=payer["headers"])).json()
-    assert plan["monthlyFee"] == "25.00" and plan["currency"] == "ZAR" and plan["freeUntil"]
-
-    # Next month: charged once, never twice.
-    nxt = (now.replace(day=1) + timedelta(days=32)).replace(day=2, hour=9)
-    period = pricing.period_of(nxt)
-    # Only this test's customers: other tests' users are already decided for that month.
-    async with get_session_factory()() as db:
-        await db.execute(text(
-            "INSERT INTO account_fee_charges (user_id, period, currency, amount, status, reason) "
-            "SELECT id, :p, 'ZAR', 0, 'waived', 'test_isolation' FROM users WHERE id <> ALL(:mine) "
-            "ON CONFLICT DO NOTHING"),
-            {"p": period, "mine": [uuid.UUID(u["user"]["id"]) for u in (payer, broke, unverified)]})
-        # Their activity counts as recent next month (on the 1st, the 2nd of next month is >30 days away).
-        await db.execute(text("UPDATE transactions SET created_at = :t WHERE user_id = ANY(:mine)"),
-                         {"t": nxt - timedelta(days=1),
-                          "mine": [uuid.UUID(u["user"]["id"]) for u in (payer, broke, unverified)]})
-        await db.commit()
-    revenue_before = await _balance("revenue:account_fees:ZAR")
-    await _run_fees(nxt)
-    await _run_fees(nxt + timedelta(hours=1))
-    c = await _charge(payer, period)
-    assert c.status == "charged" and c.amount == Decimal("25.00") and c.journal_entry_id, c.reason
-    assert await card_balance(payer["card_id"]) == Decimal("75.00")
-    assert await _balance("revenue:account_fees:ZAR") == revenue_before + Decimal("25.00")
-
-    # Unverified: waived. Can't pay: due (no overdraft), retried daily, waived after the last retry day.
-    assert (await _charge(unverified, period)).reason == "unverified"
-    c = await _charge(broke, period)
-    assert c.status == "due" and c.attempts == 1
-    await _run_fees(nxt + timedelta(hours=3))  # same day: not retried
-    assert (await _charge(broke, period)).attempts == 1
-    await _run_fees(nxt + timedelta(days=1))
-    assert (await _charge(broke, period)).attempts == 2
-    await _activity(broke, at=nxt.replace(day=20))  # still active, just broke
-    await _run_fees(nxt.replace(day=26))
-    c = await _charge(broke, period)
-    assert c.status == "waived" and c.reason == "insufficient_balance"
-    assert await card_balance(broke["card_id"]) == Decimal("0.00")
-    await assert_ledger_consistent()
-
-
-# ─── admin: settings, simulator, report ─────────────────────────────────────
 
 
 async def test_admin_pricing_settings_and_simulator(client: AsyncClient, admin: dict):

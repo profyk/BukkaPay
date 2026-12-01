@@ -101,7 +101,7 @@ async def test_database_rejects_unbalanced_lines_even_without_the_engine(client:
         wallet = await accounts.wallet_account(db, card)
         await db.commit()
     async with get_session_factory()() as db:
-        entry = JournalEntry(reference="JRN-TEST-" + uuid.uuid4().hex[:8], kind="manual", description="x", details={})
+        entry = JournalEntry(reference="JRN-TEST-" + uuid.uuid4().hex[:8], kind="manual", description="x", details={}, seal="0" * 64, seal_version=1)
         db.add(entry)
         await db.flush()
         db.add(JournalLine(entry_id=entry.id, line_no=1, account_id=wallet.id, currency="ZAR",

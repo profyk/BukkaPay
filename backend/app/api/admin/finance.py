@@ -56,19 +56,80 @@ async def delete_transaction(
     return {"success": True}
 
 
+@router.get("/wallets/overview")
+async def wallets_overview(_ctx: AdminContext = Depends(require("wallets.view")),
+                           db: AsyncSession = Depends(get_db)) -> list[dict]:
+    return await svc.wallet_overview(db)
+
+
+@router.get("/wallets/{card_id}/activity")
+async def wallet_activity(card_id: str, _ctx: AdminContext = Depends(require("wallets.view")),
+                          db: AsyncSession = Depends(get_db)) -> dict:
+    """One wallet: its ledger postings, open card holds and recent transactions (read-only)."""
+    from sqlalchemy import or_, select
+
+    from app.models.cards import CardAuthorization
+    from app.models.ledger import JournalEntry, JournalLine, LedgerAccount
+    from app.models.wallet import Transaction
+
+    card = await svc.get_wallet_card(db, card_id)
+    if card is None:
+        raise ApiError("Wallet not found", status_code=404)
+    acct = (await db.execute(select(LedgerAccount).where(LedgerAccount.wallet_card_id == card.id))).scalar_one_or_none()
+    lines = []
+    if acct is not None:
+        for ln, e in (await db.execute(
+            select(JournalLine, JournalEntry).join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+            .where(JournalLine.account_id == acct.id).order_by(JournalEntry.posted_at.desc()).limit(50)
+        )).all():
+            lines.append({"reference": e.reference, "kind": e.kind, "description": e.description,
+                          "debit": f"{ln.debit:.2f}", "credit": f"{ln.credit:.2f}", "postedAt": e.posted_at.isoformat(),
+                          "sealed": bool(e.seal)})
+    holds = (await db.execute(
+        select(CardAuthorization).where(CardAuthorization.status == "approved",
+                                        or_(CardAuthorization.wallet_card_id == card.id,
+                                            CardAuthorization.secondary_wallet_card_id == card.id))
+        .order_by(CardAuthorization.created_at.desc()).limit(20))).scalars()
+    txns = (await db.execute(select(Transaction).where(Transaction.card_id == card.id)
+                             .order_by(Transaction.created_at.desc()).limit(30))).scalars()
+    return {
+        "ledgerAccount": {"code": acct.code, "balance": f"{acct.balance:.2f}"} if acct else None,
+        "postings": lines,
+        "openHolds": [{"merchant": a.merchant_name, "amount": f"{a.amount:.2f}", "currency": a.currency,
+                       "held": f"{(a.held_amount if a.wallet_card_id == card.id else a.secondary_held_amount):.2f}",
+                       "createdAt": a.created_at.isoformat()} for a in holds],
+        "transactions": [{"title": t.title, "category": t.category, "amount": f"{t.amount:.2f}",
+                          "type": str(getattr(t.type, "value", t.type)), "createdAt": t.created_at.isoformat()}
+                         for t in txns],
+    }
+
+
 @router.get("/wallets")
 async def list_wallets(
     page: int = Query(default=1, ge=1), limit: int = Query(default=50, ge=1, le=200),
-    user_id: str | None = Query(default=None),
+    user_id: str | None = Query(default=None), search: str | None = Query(default=None, max_length=120),
+    wallet_type: str | None = Query(default=None, alias="walletType"),
+    currency: str | None = Query(default=None, max_length=3),
+    status: str | None = Query(default=None), sort: str = Query(default="newest"),
     _ctx: AdminContext = Depends(require("wallets.view")), db: AsyncSession = Depends(get_db),
 ) -> AdminWalletsListResponse:
-    rows, total = await svc.list_wallets(db, page=page, limit=limit, user_id=user_id)
+    from app.cards import service as card_service
+    from app.wallets import balances
+
+    rows, total = await svc.list_wallets(db, page=page, limit=limit, user_id=user_id, search=search,
+                                         wallet_type=wallet_type, currency=currency, status=status, sort=sort)
+    ids = [card.id for card, _ in rows]
+    held = await balances.held_by_wallet(db, ids)
+    cards = await card_service.live_cards_by_wallet(db, ids)
     wallets = []
     for card, user in rows:
-        status = "blocked" if card.blocked else "frozen" if card.frozen else "active"
+        status_ = "blocked" if card.blocked else "frozen" if card.frozen else "active"
+        h = held.get(card.id) or 0
+        issued = cards.get(card.id)
         wallets.append({
             **{c.name: getattr(card, c.name) for c in card.__table__.columns},
-            "balance": float(card.balance), "status": status,
+            "balance": card.balance, "status": status_, "held": h, "available": card.balance,
+            "cardStatus": issued.status if issued else None,
             "userEmail": user.email, "userName": user.name, "userId": user.id,
         })
     return AdminWalletsListResponse.model_validate({

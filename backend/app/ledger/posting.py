@@ -181,12 +181,22 @@ async def post(
         if bal < 0 and not acct.allow_negative:
             raise InsufficientFunds(insufficient_message)
 
+    from app.ledger import seal as ledger_seal
+
+    entry_id, reference = uuid.uuid4(), _new_reference()
+    reverses_id = reverses.id if reverses else None
     entry = JournalEntry(
-        reference=_new_reference(),
+        id=entry_id,
+        reference=reference,
         kind=kind,
         description=description,
         details=details or {},
-        reverses_entry_id=reverses.id if reverses else None,
+        reverses_entry_id=reverses_id,
+        # Tamper seal over the entry and every line (app.ledger.seal).
+        seal=ledger_seal.sign(entry_id, reference, kind, reverses_id,
+                              [(i, leg.account.id, leg.account.currency, leg.debit, leg.credit)
+                               for i, leg in enumerate(legs, start=1)]),
+        seal_version=ledger_seal.VERSION,
     )
     db.add(entry)
     await db.flush()

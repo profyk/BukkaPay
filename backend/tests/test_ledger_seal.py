@@ -1,0 +1,72 @@
+"""Ledger tamper seal, integrity verifier and the admin money map."""
+
+from decimal import Decimal
+
+from httpx import AsyncClient
+from sqlalchemy import select, text
+
+from app.db.base import get_session_factory
+from app.ledger import integrity
+from app.models.ledger import JournalEntry
+from tests.conftest import fund_card
+from tests.test_network import signup
+
+
+async def test_every_posting_is_sealed_and_verifies(client: AsyncClient):
+    u = await signup(client, kyc_level=2)
+    await fund_card(u["card_id"], "50.00")
+    async with get_session_factory()() as db:
+        e = (await db.execute(select(JournalEntry).order_by(JournalEntry.posted_at.desc()).limit(1))).scalar_one()
+        assert e.seal and len(e.seal) == 64 and e.seal_version == 1
+        rep = await integrity.verify(db)
+    assert rep.ok, rep.as_dict()
+    assert rep.sealed_ok >= 1
+
+
+async def test_tampering_with_a_line_is_detected(client: AsyncClient):
+    u = await signup(client, kyc_level=2)
+    await fund_card(u["card_id"], "40.00")
+    async with get_session_factory()() as db:
+        e = (await db.execute(select(JournalEntry).order_by(JournalEntry.posted_at.desc()).limit(1))).scalar_one()
+        ref = e.reference
+        # An attacker with raw DB access: switch off the append-only triggers and edit history.
+        await db.execute(text("ALTER TABLE journal_entries DISABLE TRIGGER USER"))
+        await db.execute(text("UPDATE journal_entries SET kind = 'wallet_topup_forged' WHERE id = :i"), {"i": e.id})
+        await db.execute(text("ALTER TABLE journal_entries ENABLE TRIGGER USER"))
+        await db.commit()
+    try:
+        async with get_session_factory()() as db:
+            rep = await integrity.verify(db)
+        assert not rep.ok and any(t["reference"] == ref for t in rep.tampered)
+    finally:  # put it back so other tests' integrity checks stay green
+        async with get_session_factory()() as db:
+            await db.execute(text("ALTER TABLE journal_entries DISABLE TRIGGER USER"))
+            await db.execute(text("UPDATE journal_entries SET kind = :k WHERE reference = :r"),
+                             {"k": e.kind, "r": ref})
+            await db.execute(text("ALTER TABLE journal_entries ENABLE TRIGGER USER"))
+            await db.commit()
+
+
+async def test_unsealed_entries_are_refused(client: AsyncClient):
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    async with get_session_factory()() as db:
+        with pytest.raises(IntegrityError):
+            await db.execute(text("INSERT INTO journal_entries (id, reference, kind, description, details) "
+                                  "VALUES (gen_random_uuid(), 'FORGED-1', 'wallet_topup', 'x', '{}')"))
+        await db.rollback()
+
+
+async def test_admin_money_map_and_integrity(client: AsyncClient, admin: dict):
+    u = await signup(client, kyc_level=2)
+    await fund_card(u["card_id"], "25.00")
+    r = await client.get("/api/admin/ledger/money-map", params={"days": 7}, headers=admin["headers"])
+    assert r.status_code == 200, r.text
+    m = r.json()
+    assert {"customer", "in_flight", "custody", "payables", "profits", "fx"} <= set(m["balances"])
+    assert any(Decimal(c["balance"]) > 0 for c in m["balances"]["customer"])
+    assert {"deposits", "withdrawals", "sent_local", "sent_abroad", "card_spend"} <= set(m["flows"])
+    r = await client.post("/api/admin/ledger/integrity", headers=admin["headers"])
+    assert r.status_code == 200, r.text
+    assert r.json()["ok"] is True, r.json()

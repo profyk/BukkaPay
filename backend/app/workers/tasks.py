@@ -229,6 +229,16 @@ async def daily_reconciliation(ctx: dict) -> None:
     async with get_session_factory()() as db:
         await engine.run_ledger_integrity(db, started_by="system:daily")
         await db.commit()
+    # Tamper seals: any forged or edited ledger row is reported loudly.
+    from app.ledger import integrity
+
+    async with get_session_factory()() as db:
+        rep = await integrity.verify(db)
+    if rep.ok:
+        log.info("ledger_seal_check_ok", checked=rep.entries_checked, legacy=rep.legacy_unsealed)
+    else:
+        log.error("ledger_integrity_failed", tampered=rep.tampered[:20], unbalanced=rep.unbalanced[:20],
+                  mismatches=rep.projection_mismatches[:20])
 
 
 async def expire_payout_quotes(ctx: dict) -> int:
@@ -312,19 +322,6 @@ async def release_due_escrows(ctx: dict) -> int:
     if n:
         log.info("release_due_escrows", released=n)
     return n
-
-
-async def charge_account_fees(ctx: dict) -> dict:
-    """Monthly account fee: one decision per customer per month (charged,
-    retried daily while due, or waived). Never overdraws."""
-    from app.pricing import service as pricing
-
-    async with get_session_factory()() as db:
-        counts = await pricing.charge_account_fees(db)
-        await db.commit()
-    if any(counts.values()):
-        log.info("charge_account_fees", **counts)
-    return counts
 
 
 async def renew_merchant_plans(ctx: dict) -> dict:

@@ -136,6 +136,14 @@ class AdminUserRow(CamelModel):
     loyalty_points: int
     created_at: JsDateTime
     status: str = ""
+    kyc_level: int | None = None
+    account_type: str | None = None
+    residence_country: str | None = None
+
+    @field_validator("account_type", mode="before")
+    @classmethod
+    def _enum_value(cls, v):
+        return getattr(v, "value", v)
 
 
 class UsersListResponse(CamelModel):
@@ -185,6 +193,8 @@ class AdminUserDetailResponse(CamelModel):
     recent_payment_links: list[dict]
     loyalty: dict | None
     total_balance: str
+    wallets: list[dict] = []
+    issued_cards: list[dict] = []
 
 
 # ─── Transactions ───────────────────────────────────────────────────────────
@@ -232,7 +242,11 @@ class AdminWalletRow(CamelModel):
     id: UUID
     user_id: UUID
     title: str
-    balance: float
+    balance: MoneyStr
+    wallet_type: str | None = None   # core_usd (IB) | local_sub (LB) | extra
+    held: MoneyStr = "0.00"          # card holds + withdrawals in progress
+    available: MoneyStr = "0.00"
+    card_status: str | None = None   # the Visa card on this wallet, if any
     currency: str
     icon: str
     color: str
