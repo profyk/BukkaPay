@@ -29,7 +29,7 @@ async def create_payment_link(
     description: str | None, allow_partial_payment: bool | None, minimum_payment: str | None,
     type: str | None, region: str | None, sub_region: str | None, destination: str | None,
     bank_details: dict | None, business_name: str | None, business_logo: str | None,
-    invoice: dict | None,
+    invoice: dict | None, payer_country: str | None = None, receive_in: str | None = None,
 ) -> tuple[PaymentLink, Invoice | None]:
     parsed_amount = posting.parse_amount(amount or "")
     from app.core import brand_guard
@@ -38,7 +38,19 @@ async def create_payment_link(
     brand_guard.check(business_name, description, (bank_details or {}).get("accountHolder"), what="payment link")
     from app.reference import currencies
 
-    currency = (await currencies.require_wallet_currency(db, currency or "ZAR")).code
+    receive_ccy = None
+    if payer_country:
+        # Priced in the payer's currency (UK -> GBP, US -> USD …); paid out to the creator's IB or LB wallet.
+        from app.payments import link_fx
+
+        if destination == "bank":
+            raise ApiError("International links pay into your BukkaPay wallet (USD or local), not a bank account")
+        currency = await link_fx.payer_currency(db, payer_country)
+        owner = await db.get(User, user_id)
+        receive_ccy = await link_fx.receive_currency(db, owner, receive_in)
+        await link_fx.convert(db, currency, receive_ccy, parsed_amount)  # refuses a pair we can't price
+    else:
+        currency = (await currencies.require_wallet_currency(db, currency or "ZAR")).code
 
     if destination == "bank":
         bd = bank_details or {}
@@ -69,6 +81,8 @@ async def create_payment_link(
         business_name=business_name,
         business_logo=business_logo,
         remaining_balance=parsed_amount,
+        payer_country=payer_country.upper()[:2] if payer_country else None,
+        receive_currency=receive_ccy,
     )
     db.add(link)
     await db.flush()
@@ -273,21 +287,29 @@ async def settle_link_payment(
             "currency": link.currency, "method": method,
         })
     else:
+        from app.payments import link_fx
         from app.services.wallet_service import get_or_create_currency_card
 
-        owner_card = await get_or_create_currency_card(db, link.sender_id, link.currency)
         owner = await db.get(User, link.sender_id)
-        fee = await fees.compute(db, "payment_link", pay_amount, currency=link.currency,
+        recv = link.receive_currency or link.currency
+        # Paid in the payer's currency, credited in the creator's chosen one (IB USD / LB local).
+        conv = await link_fx.convert(db, link.currency, recv, pay_amount,
+                                     country=owner.residence_country if owner else None)
+        owner_card = await get_or_create_currency_card(db, link.sender_id, recv)
+        fee = await fees.compute(db, "payment_link", conv.receive, currency=recv,
                                  country=owner.residence_country if owner else None, method=method)
-        net = pay_amount - fee.fee
+        net = conv.receive - fee.fee
         destination_leg = [
+            *(await link_fx.fx_legs(db, conv)),
             posting.credit(await ledger_accounts.wallet_account(db, owner_card), net),
-            posting.credit(await ledger_accounts.fee_revenue(db, link.currency), fee.fee),
+            posting.credit(await ledger_accounts.fee_revenue(db, recv), fee.fee),
         ]
-        details = {"owner_card_id": str(owner_card.id), "fee_breakdown": fee.breakdown}
+        details = {"owner_card_id": str(owner_card.id), "fee_breakdown": fee.breakdown,
+                   **({"fx": conv.as_dict()} if recv != link.currency else {})}
         db.add(Transaction(
             user_id=link.sender_id, card_id=owner_card.id,
-            title=f"Payment link paid by {payer_name or 'a payer'}",
+            title=f"Payment link paid by {payer_name or 'a payer'}"
+                  + (f" ({link.currency} {pay_amount:.2f})" if recv != link.currency else ""),
             category="payment", amount=net, type=TransactionType.CREDIT, icon="link", fee_amount=fee.fee,
         ))
 

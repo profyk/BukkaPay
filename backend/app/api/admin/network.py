@@ -801,6 +801,12 @@ async def ledger_accounts(prefix: str | None = Query(default=None), _=Depends(re
     return [row(a) for a in (await db.execute(stmt)).scalars()]
 
 
+def _integrity_rate_limit():
+    from app.core.rate_limit import rate_limit
+
+    return rate_limit("admin-ledger-integrity", 12, 3600)  # a full scan is heavy: 12 per hour
+
+
 @router.get("/ledger/money-map")
 async def ledger_money_map(days: int = Query(default=30, ge=1, le=366), _=Depends(require("ledger.view")),
                            db: AsyncSession = Depends(get_db)):
@@ -815,7 +821,7 @@ async def ledger_money_map(days: int = Query(default=30, ge=1, le=366), _=Depend
             "flows": await money_map.flows(db, since=since, until=until)}
 
 
-@router.post("/ledger/integrity")
+@router.post("/ledger/integrity", dependencies=[Depends(_integrity_rate_limit())])
 async def ledger_integrity(_=Depends(require("reconciliation.run")), db: AsyncSession = Depends(get_db)):
     """Verify every entry's tamper seal, that entries balance, and that balances match their lines."""
     from app.core.logging import log

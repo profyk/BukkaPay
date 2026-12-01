@@ -1,13 +1,15 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id, get_optional_user_id
+from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.integrations.pdf import generate_invoice_pdf
 from app.models.user import User
+from app.schemas.base import CamelModel
 from app.schemas.payment_link import (
     CreatePaymentLinkRequest,
     InvoicePaymentResponse,
@@ -28,6 +30,10 @@ def _to_response(link, *, invoice=None, payments=None, sender_name=None, directi
     payload.sender_name = sender_name
     payload.direction = direction
     payload.payment_url = payment_link_service.payment_url(link.id)
+    from app.payments import acquiring
+
+    payload.card_checkout = acquiring.available() and link.destination != "bank" and link.merchant_id is None
+    payload.card_checkout_mode = acquiring.mode() if payload.card_checkout else None
     return payload
 
 
@@ -41,8 +47,103 @@ async def create_payment_link(
         type=body.type, region=body.region, sub_region=body.sub_region, destination=body.destination,
         bank_details=body.bank_details, business_name=body.business_name, business_logo=body.business_logo,
         invoice=body.invoice.model_dump(by_alias=True) if body.invoice else None,
+        payer_country=body.payer_country, receive_in=body.receive_in,
     )
     return _to_response(link, invoice=invoice)
+
+
+class FxQuoteIn(CamelModel):
+    payer_country: str
+    receive_in: str | None = None
+    amount: str
+
+
+@router.post("/payment-links/fx-quote")
+async def payment_link_fx_quote(body: FxQuoteIn, user_id=Depends(get_current_user_id),
+                                db: AsyncSession = Depends(get_db)) -> dict:
+    """Before creating a link: what the payer pays in, and roughly what lands in the chosen wallet."""
+    from app.ledger import posting
+    from app.network import fees
+    from app.payments import link_fx
+
+    owner = await db.get(User, user_id)
+    pay_ccy = await link_fx.payer_currency(db, body.payer_country)
+    recv = await link_fx.receive_currency(db, owner, body.receive_in)
+    amount = posting.parse_amount(body.amount)
+    conv = await link_fx.convert(db, pay_ccy, recv, amount, country=owner.residence_country if owner else None)
+    fee = await fees.compute(db, "payment_link", conv.receive, currency=recv, country=owner.residence_country)
+    return {"payerCurrency": pay_ccy, "receiveCurrency": recv, "amount": str(amount), "rate": str(conv.rate),
+            "conversionFee": str(conv.spread), "linkFee": str(fee.fee),
+            "estimatedReceive": str(conv.receive - fee.fee), "cardCheckout": _card_available()}
+
+
+def _card_available() -> bool:
+    from app.payments import acquiring
+
+    return acquiring.available()
+
+
+class CheckoutIn(CamelModel):
+    amount: str | None = None
+    payer_name: str | None = None
+    payer_email: str | None = None
+
+
+@router.post("/payment-links/{link_id}/checkout", status_code=201,
+             dependencies=[Depends(rate_limit("link-checkout", 20, 600))])
+async def start_card_checkout(link_id: str, body: CheckoutIn, db: AsyncSession = Depends(get_db)) -> dict:
+    """Anyone with the link: start a hosted card checkout (card details are entered on the acquirer's page)."""
+    from app.payments import acquiring
+
+    link = await payment_link_service.get_payment_link(db, link_id)
+    if link is None:
+        raise ApiError("Payment link not found", status_code=404)
+    if link.destination == "bank" or link.merchant_id is not None:
+        raise ApiError("This link can't be paid by card", status_code=409)
+    link = await payment_link_service.lock_link(db, link.id)
+    amount = payment_link_service.validate_link_amount(link, body.amount)
+    co = await acquiring.start(db, link, amount, payer_name=body.payer_name, payer_email=body.payer_email)
+    return {"reference": co.reference, "amount": str(co.amount), "currency": co.currency, "mode": co.provider,
+            "redirectUrl": None, "status": co.status}
+
+
+@router.get("/payment-links/{link_id}/checkout/{reference}")
+async def card_checkout_status(link_id: str, reference: str, db: AsyncSession = Depends(get_db)) -> dict:
+    from app.models.payment_link import LinkCheckout
+
+    co = (await db.execute(select(LinkCheckout).where(LinkCheckout.reference == reference))).scalar_one_or_none()
+    if co is None or str(co.payment_link_id) != link_id:
+        raise ApiError("Checkout not found", status_code=404)
+    return {"reference": co.reference, "status": co.status, "amount": str(co.amount), "currency": co.currency}
+
+
+@router.post("/dev/payment-links/checkout/{reference}/simulate")
+async def simulate_card_checkout(reference: str, paid: bool = True, db: AsyncSession = Depends(get_db)) -> dict:
+    """Sandbox only (never in production): the acquirer confirms (or declines) the card payment."""
+    from app.payments import acquiring
+
+    if get_settings().is_production or acquiring.mode() != "sandbox":
+        raise ApiError("Not found", status_code=404)
+    return {"status": await acquiring.complete(db, reference, paid=paid, provider_reference="sandbox")}
+
+
+@router.post("/webhooks/acquirer")
+async def acquirer_webhook(request: Request, db: AsyncSession = Depends(get_db)) -> dict:
+    """Signed confirmation from the card acquirer: {reference, status: paid|failed, providerReference}."""
+    import json as _json
+
+    from app.payments import acquiring
+
+    raw = await request.body()
+    if not acquiring.verify(raw, request.headers.get("X-Acquirer-Signature")):
+        raise ApiError("Invalid signature", status_code=401)
+    try:
+        data = _json.loads(raw)
+        ref, status = str(data["reference"]), str(data["status"])
+    except (ValueError, KeyError) as e:
+        raise ApiError("Malformed event", status_code=400) from e
+    return {"status": await acquiring.complete(db, ref, paid=status == "paid",
+                                               provider_reference=data.get("providerReference"))}
 
 
 @router.get("/payment-links")

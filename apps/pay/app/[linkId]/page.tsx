@@ -6,7 +6,8 @@ import { API, APP, ApiError, api, isId, money, safeRedirect, type PaymentLink } 
 import { Bank, Bolt, Check, Doc, Lock, Shield, Wallet } from "@/lib/icons";
 
 type Load = { state: "loading" } | { state: "error"; message: string; gone?: boolean } | { state: "ready"; link: PaymentLink };
-type Method = "wallet" | "bank";
+type Method = "wallet" | "bank" | "card";
+const WALLET_CURRENCIES = ["ZAR", "BWP", "USD"];
 
 const RETURN: Record<string, { cls: string; text: string }> = {
   pending: { cls: "warn", text: "Your bank is still confirming the payment. This page updates by itself." },
@@ -31,6 +32,8 @@ export default function PayLink() {
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [checkout, setCheckout] = useState<{ reference: string; mode: string } | null>(null);
+  const [cardPaid, setCardPaid] = useState(false);
   const returned = search.get("status");
   const returnRef = search.get("ref");
 
@@ -58,7 +61,8 @@ export default function PayLink() {
     const expired = !!l.expiresAt && new Date(l.expiresAt).getTime() < Date.now();
     const closed = l.status === "paid" || l.status === "cancelled" || expired || remaining <= 0;
     const min = l.allowPartialPayment ? Math.min(remaining, Number(l.minimumPayment || 0) || 1) : remaining;
-    return { l, total, paid, remaining, expired, closed, min, bankOk: l.currency === "ZAR" };
+    return { l, total, paid, remaining, expired, closed, min, bankOk: l.currency === "ZAR",
+             walletOk: WALLET_CURRENCIES.includes(l.currency), cardOk: !!l.cardCheckout };
   }, [load]);
 
   useEffect(() => { if (view && !amount) setAmount(view.remaining.toFixed(2)); }, [view]);
@@ -73,7 +77,9 @@ export default function PayLink() {
       </div>
     );
   }
-  const { l, total, paid, remaining, expired, closed, min, bankOk } = view!;
+  const { l, total, paid, remaining, expired, closed, min, bankOk, walletOk, cardOk } = view!;
+  // Payers abroad (GBP, EUR…) can't hold a BukkaPay wallet in that currency: card is their way to pay.
+  const shown: Method = !walletOk && cardOk && method === "wallet" ? "card" : method;
   const pay = Number(amount || 0);
   const amountOk = l.allowPartialPayment ? pay >= min - 0.001 && pay <= remaining + 0.001 : Math.abs(pay - remaining) < 0.005;
   const payee = l.businessName || l.senderName || "BukkaPay user";
@@ -98,8 +104,35 @@ export default function PayLink() {
     }
   };
 
+  const payByCard = async () => {
+    setError("");
+    if (name.trim().length < 2) { setError("Please enter your name."); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError("That email address doesn't look right."); return; }
+    if (!amountOk) { setError(l.allowPartialPayment ? `Enter between ${money(l.currency, min)} and ${money(l.currency, remaining)}.` : "Enter the full amount."); return; }
+    setBusy(true);
+    try {
+      const r = await api<{ reference: string; mode: string; redirectUrl: string | null }>("POST", `/api/payment-links/${l.id}/checkout`, {
+        payerName: name.trim().slice(0, 120), payerEmail: email.trim() || undefined, amount: pay.toFixed(2),
+      });
+      if (r.redirectUrl) { safeRedirect(r.redirectUrl); return; }
+      setCheckout({ reference: r.reference, mode: r.mode });
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  const simulateCard = async (paidOk: boolean) => {
+    if (!checkout) return;
+    setBusy(true); setError("");
+    try {
+      const r = await api<{ status: string }>("POST", `/api/dev/payment-links/checkout/${checkout.reference}/simulate?paid=${paidOk}`);
+      if (r.status === "completed") { setCardPaid(true); fetchLink(); }
+      else setError("The card payment was declined. No money was taken. You can try again.");
+      setCheckout(null);
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+
   // ── Paid: a receipt, not a form ──────────────────────────
-  if (justPaid || (fullyPaid && returned)) {
+  if (justPaid || cardPaid || (fullyPaid && returned)) {
     return (
       <section className="card receipt" aria-live="polite">
         <div className="tick"><Check size={34} /></div>
@@ -189,20 +222,51 @@ export default function PayLink() {
 
           <h2 style={{ marginTop: l.allowPartialPayment ? 18 : 0 }}>Pay with</h2>
           <div className="methods" role="radiogroup" aria-label="Payment method">
-            <button type="button" className="method" role="radio" aria-checked={method === "wallet"} onClick={() => setMethod("wallet")}>
-              <span className="ic"><Wallet size={20} /></span>
-              <span><b>BukkaPay wallet</b><span>Instant · confirm in the app with your PIN</span></span>
-              <span className="tag">FREE</span>
-            </button>
+            {walletOk && (
+              <button type="button" className="method" role="radio" aria-checked={shown === "wallet"} onClick={() => setMethod("wallet")}>
+                <span className="ic"><Wallet size={20} /></span>
+                <span><b>BukkaPay wallet</b><span>Instant · confirm in the app with your PIN</span></span>
+                <span className="tag">FREE</span>
+              </button>
+            )}
+            {cardOk && (
+              <button type="button" className="method" role="radio" aria-checked={shown === "card"} onClick={() => setMethod("card")}>
+                <span className="ic"><Lock size={20} /></span>
+                <span><b>Debit or credit card</b><span>Visa or Mastercard · pay in {l.currency}</span></span>
+              </button>
+            )}
             {bankOk && (
-              <button type="button" className="method" role="radio" aria-checked={method === "bank"} onClick={() => setMethod("bank")}>
+              <button type="button" className="method" role="radio" aria-checked={shown === "bank"} onClick={() => setMethod("bank")}>
                 <span className="ic"><Bank size={20} /></span>
                 <span><b>Bank account</b><span>Instant EFT · approve in your banking app</span></span>
               </button>
             )}
           </div>
 
-          {method === "wallet" ? (
+          {!walletOk && !cardOk && !bankOk && (
+            <div className="notice warn" role="status">Paying in {l.currency} by card is switching on soon. Ask {payee} for another way to pay for now.</div>
+          )}
+          {shown === "card" ? (
+            checkout ? (
+              <div className="notice warn" role="status" style={{ marginTop: 6 }}>
+                <p style={{ margin: "0 0 10px" }}><b>Test mode.</b> No real card is charged on this environment. Choose the result to simulate:</p>
+                <button className="btn primary" onClick={() => simulateCard(true)} disabled={busy}>Simulate successful payment</button>
+                <button className="btn" style={{ marginTop: 8 }} onClick={() => simulateCard(false)} disabled={busy}>Simulate declined card</button>
+              </div>
+            ) : (
+            <>
+              <label htmlFor="cname">Your name</label>
+              <input id="cname" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={120} />
+              <label htmlFor="cemail">Email for your receipt <span style={{ fontWeight: 500 }}>(optional)</span></label>
+              <input id="cemail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={200} />
+              {error && <div className="notice bad" role="alert" style={{ marginTop: 14 }}>{error}</div>}
+              <button className="btn primary" onClick={payByCard} disabled={busy}>
+                <Lock size={18} /> {busy ? "Opening secure checkout…" : `Pay ${money(l.currency, l.allowPartialPayment ? pay : remaining)} by card`}
+              </button>
+              <p className="hint center">You enter your card on our card partner's secure page. BukkaPay never sees your card number.</p>
+            </>
+            )
+          ) : shown === "wallet" ? (
             <>
               <a className="btn primary" rel="noopener"
                 href={`${APP}/pay-link?linkId=${encodeURIComponent(l.id)}${l.allowPartialPayment && amountOk ? `&amount=${pay.toFixed(2)}` : ""}`}>

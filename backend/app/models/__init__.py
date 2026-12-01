@@ -41,7 +41,13 @@ from app.models.merchant import (
 from app.models.misc import Contact, PaymentRequest, PurchaseTransaction
 from app.models.notification import Notification
 from app.models.org import Department
-from app.models.payment_link import Invoice, InvoicePayment, PaymentLink, SavedPaymentLink
+from app.models.payment_link import (
+    Invoice,
+    InvoicePayment,
+    LinkCheckout,
+    PaymentLink,
+    SavedPaymentLink,
+)
 from app.models.payouts import Payout, PayoutRecipient
 from app.models.plans import MerchantPlan, MerchantPlanCharge, MerchantPlanSubscription  # noqa: F401
 from app.models.platform import (
@@ -193,6 +199,7 @@ __all__ = [
     "RentPayment",
     "RentPaymentLink",
     "SavedPaymentLink",
+    "LinkCheckout",
     "SecuritySetting",
     "Tenant",
     "Transaction",

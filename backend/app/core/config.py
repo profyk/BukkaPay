@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     secret_key: str | None = Field(default=None, alias="SECRET_KEY")
     # Ledger tamper-seal key (falls back to a key derived from SECRET_KEY). Never rotate without re-sealing.
     ledger_seal_key: str | None = Field(default=None, alias="LEDGER_SEAL_KEY")
+    # Card checkout for payment links paid from abroad: sandbox (dev/tests) | off (production until an
+    # acquirer is contracted). app.payments.acquiring
+    acquirer_env: str | None = Field(default=None, alias="ACQUIRER_ENV")
+    acquirer_webhook_secret: str | None = Field(default=None, alias="ACQUIRER_WEBHOOK_SECRET")
     trusted_proxies: str = Field(default="127.0.0.1,::1", alias="TRUSTED_PROXIES")
     trusted_hosts: str = Field(default="localhost,127.0.0.1", alias="TRUSTED_HOSTS")
 

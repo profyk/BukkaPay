@@ -95,6 +95,10 @@ class PaymentLinkResponse(CamelModel):
     sender_name: str | None = None
     payment_url: str = ""
     direction: str | None = None
+    payer_country: str | None = None
+    receive_currency: str | None = None
+    card_checkout: bool = False   # a card checkout is available for this link (app.payments.acquiring)
+    card_checkout_mode: str | None = None
 
     @field_validator("bank_details", mode="before")
     @classmethod
@@ -116,6 +120,8 @@ class CreatePaymentLinkRequest(CamelModel):
     invoice: CreateInvoiceRequest | None = None
     business_name: str | None = None
     business_logo: str | None = None
+    payer_country: str | None = None   # ISO code of who pays: sets the link currency (GB -> GBP, US -> USD)
+    receive_in: str | None = None      # "usd" (IB wallet) | "local" (LB wallet)
 
 
 class PayWalletRequest(CamelModel):

@@ -17,6 +17,8 @@ import { linkUrl } from "../lib/paymentLinks";
 import { getAuthHeader } from "../lib/auth";
 import { getCurrentUser } from "../lib/auth";
 import { useTheme } from "../lib/ThemeContext";
+import PayerCurrencyPicker, { symbolOf, type LinkFxQuote } from "../components/PayerCurrencyPicker";
+import { COUNTRIES, getCountry, type Country } from "../lib/countries";
 
 const PRIMARY = "#7C3AED";
 const GREEN = "#10B981";
@@ -73,6 +75,8 @@ export default function CreatePaymentLink() {
     (async () => {
       const user = await getCurrentUser();
       if (user?.name) setSenderName(user.name);
+      const home = getCountry((user as any)?.residenceCountry || "ZA");
+      if (home) setPayer(home);
     })();
     (async () => {
       try {
@@ -85,8 +89,17 @@ export default function CreatePaymentLink() {
   // The link is in the customer's own wallet currency (ZAR, BWP, USD…), not always rand.
   const { data: wallets = [] } = useQuery({ queryKey: ["cards"], queryFn: fetchCards });
   const defaultWallet = (wallets as any[]).find((w) => w.isDefault) ?? (wallets as any[])[0];
-  const CURRENCY: string = defaultWallet?.currency ?? "ZAR";
-  const sym = getCurrency(CURRENCY as any).symbol;
+  // Who pays decides the link currency (UK -> GBP, USA -> USD…); the creator picks IB (USD) or LB (local) to get paid in.
+  const localWallet = (wallets as any[]).find((w) => w.walletType === "local_sub");
+  const [payer, setPayer] = useState<Country>(getCountry("ZA") ?? COUNTRIES[0]);
+  const [receiveIn, setReceiveIn] = useState<"usd" | "local">("local");
+  const [fxQuote, setFxQuote] = useState<LinkFxQuote | null>(null);
+  useEffect(() => { if (!localWallet) setReceiveIn("usd"); }, [localWallet?.id]);
+  const international = destination !== "bank";
+  const CURRENCY: string = international
+    ? (fxQuote?.payerCurrency ?? payer.currency ?? defaultWallet?.currency ?? "ZAR")
+    : (defaultWallet?.currency ?? "ZAR");
+  const sym = symbolOf(CURRENCY) || getCurrency(CURRENCY as any).symbol;
 
   const handleNumpad = (key: string) => {
     if (key === "⌫") { setAmount(p => p.length <= 1 ? "0" : p.slice(0, -1)); return; }
@@ -151,6 +164,7 @@ export default function CreatePaymentLink() {
       const headers = await getAuthHeader();
       const body: any = {
         amount, currency: CURRENCY, description,
+        ...(international ? { payerCountry: payer.code, receiveIn } : {}),
         allowPartialPayment: allowPartial,
         minimumPayment: allowPartial ? minimumPayment : undefined,
         type,
@@ -257,6 +271,10 @@ export default function CreatePaymentLink() {
           <View style={[c.dot, { backgroundColor: colors.border }]} />
           <View style={[c.dot, { backgroundColor: colors.border }]} />
         </View>
+
+        <PayerCurrencyPicker colors={colors} primary={PRIMARY} payer={payer} onPayer={setPayer}
+          receiveIn={receiveIn} onReceiveIn={setReceiveIn} localCurrency={localWallet?.currency ?? null}
+          amount={amount} onQuote={setFxQuote} />
 
         {/* Amount display */}
         <View style={c.amountDisplay}>

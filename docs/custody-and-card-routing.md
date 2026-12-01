@@ -51,3 +51,21 @@ The worker runs every 10 minutes: USD liabilities vs. Rain collateral vs. Yellow
   ledger book figure.
 
 Admin: Treasury → **Custody & Rain collateral** (Rebalance now and Mark sent need the danger code).
+
+## Merchant payouts
+
+Merchants withdraw through Yellow Card too (`app/payments/merchant_payouts.py`): the bank list comes from
+Yellow Card for the merchant's country, the payout is held (`payout:holds`) until the `SEND.*` webhook settles
+it (fee → `revenue:withdrawal_fees`) or returns it to the merchant. Stitch is only a fallback where Yellow
+Card isn't live.
+
+## Ledger security
+
+* Journal tables are append-only (DB triggers); balances only change through postings.
+* Every entry is sealed with an HMAC (`app/ledger/seal.py`, `LEDGER_SEAL_KEY`): rows edited or inserted
+  outside the API — even with triggers disabled — fail verification.
+* `POST /api/admin/ledger/integrity` (Admin → Ledger → Verify) and the daily job check seals, that every
+  entry balances, and that every cached balance equals its postings.
+* Admin → Ledger shows the money map: customer money (IB / LB), Yellow Card custody, Rain float, profits,
+  in-flight holds, partner payables, and flows (deposits, withdrawals, local / abroad, card in-store /
+  online / ATM, merchant payments, LB ⇄ IB moves).

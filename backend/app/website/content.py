@@ -79,11 +79,12 @@ class Home(CamelModel):
     features: list[Feature] = Field(default_factory=lambda: [
         Feature(tag="Everyday", title="Zero-fee transfers", body="Pay friends and family by @username, phone number or QR. Money moves between BukkaPay wallets instantly — and free."),
         Feature(tag="Everyday", title="Scan to pay", body="One scan at the counter, the taxi rank or the market stall. The merchant is paid instantly into their BukkaPay balance."),
-        Feature(tag="Wallet", title="ZAR, BWP and USD wallets", body="Keep a separate balance in each currency and switch in a tap. You see the exchange rate before you swap or pay."),
+        Feature(tag="Wallet", title="Two wallets: local and international", body="Your LB wallet holds rand or pula for everyday local payments; your IB wallet holds US dollars for your Visa card and global spending. Move between them in seconds at the live rate, with the fee shown first."),
         Feature(tag="AfCFTA trade", title="Pay suppliers across borders", body="Pay a wholesaler in Gaborone from Johannesburg instantly, or use Protected Escrow: the money is held until you confirm your goods arrived."),
+        Feature(tag="Everyday", title="Cash in, cash out at local shops", body="Turn cash into wallet money, or wallet money into cash, at verified BukkaPay agents near you. Cash-out uses a one-time code, so only you can collect."),
         Feature(tag="AfCFTA trade", title="PDF trade receipts for the border", body="Download a tamper-evident PDF receipt for every supplier payment, naming buyer, seller, goods, HS codes and the rate, for smooth border clearance."),
         Feature(tag="Travel", title="Book flights in seconds", body="Search domestic and pan-African flights across airlines and pay from your ZAR, BWP or USD wallet balance with your PIN. Your booking reference arrives instantly."),
-        Feature(tag="Cards · soon", title="Instant virtual Visa cards", body="Create a virtual Visa card in seconds to shop online worldwide and tap to pay where Visa is accepted, once card issuing launches in your country. Freeze it any time."),
+        Feature(tag="Cards · soon", title="One Visa card, smart about which wallet pays", body="Shop online worldwide once cards launch in your country. Local shops are paid from your local wallet with no FX fee, everything else from USD. Show or hide card details, block online payments or freeze it in a tap."),
         Feature(tag="Business", title="Payment links & invoices", body="Share a link or an itemised invoice on WhatsApp and watch it marked paid the moment the money arrives."),
         Feature(tag="Community", title="Stokvels & contributions", body="Pool money for a family event or a stokvel — with a clear, shared record of who paid."),
     ], max_length=12)
@@ -109,9 +110,9 @@ class Plan(CamelModel):
 class Pricing(CamelModel):
     # Off until the business confirms prices; the site then shows a notice.
     enabled: bool = False
-    intro: str = Field(default="Start free. You only pay a fee when you get paid.", max_length=200)
+    intro: str = Field(default="Free to join, no monthly fee, no subscription. You only pay small, clearly shown fees on some transactions; sending to another BukkaPay wallet in the same currency is free.", max_length=200)
     plans: list[Plan] = Field(default_factory=list, max_length=4)
-    footnote: str = Field(default="Transaction fees are shown before every payment.", max_length=200)
+    footnote: str = Field(default="Every fee and exchange rate is shown before you confirm. Businesses can choose an optional merchant plan; personal accounts never pay a subscription.", max_length=200)
 
 
 class FaqItem(CamelModel):
@@ -122,14 +123,14 @@ class FaqItem(CamelModel):
 class Faq(CamelModel):
     items: list[FaqItem] = Field(default_factory=lambda: [FaqItem(question=q, answer=a) for q, a in [
         ("What is BukkaPay?", "BukkaPay is a cash-free wallet for Africa. Send money free between wallets, pay shops and taxis with a QR scan, hold ZAR, BWP and USD, book flights, and — soon — pay suppliers across borders with escrow protection and border-ready receipts."),
-        ("Which currencies can I hold?", "South African rand (ZAR), Botswana pula (BWP) and US dollars (USD) to start, each in its own balance. Balances are never mixed, and every exchange rate is shown before you swap or pay."),
+        ("Which currencies can I hold?", "Two wallets: a local one (LB) in South African rand or Botswana pula, and an international one (IB) in US dollars. Balances are never mixed, and every exchange rate and fee is shown before you move money or pay."),
         ("What is Protected Escrow Pay?", "When you pay a supplier with escrow, your money is held safely by BukkaPay — not by the seller — until you confirm you've received the goods (or delivery is verified). If something goes wrong, our team reviews the dispute and the money goes back to you or on to the seller. Escrow is coming soon."),
         ("Can I book flights with BukkaPay?", "Yes. Search fares, add passengers exactly as on their ID or passport, and pay from a wallet in the fare's currency with your PIN. You get a booking reference straight away."),
         ("Is it available in my country?", "See the Countries page — it shows exactly where BukkaPay is live, piloting or planned, straight from our live configuration."),
-        ("Who holds my money?", "Customer funds are held by licensed financial institutions in each country where BukkaPay operates. BukkaPay runs the technology on top."),
-        ("How do I get a Visa card?", "Every wallet gets its own virtual Visa card once you've verified your ID and cards are available in your country. You can add it to Apple Pay or Google Pay to tap to pay."),
+        ("Who holds my money?", "Customer money is safeguarded with licensed partners: local currency and USD balances are held in custody by our regulated payments partner, separate from BukkaPay's own money. Our card issuer holds only a pooled settlement reserve for card payments. BukkaPay runs the technology on top."),
+        ("How do I get a Visa card?", "Verify your ID with your South African ID or passport and your BukkaPay Visa card is issued on your USD (IB) wallet once cards launch in your country. It works for online payments everywhere Visa is accepted; you can block online payments or freeze the card at any time in the app."),
         ("Can I accept payments without a registered business?", "Yes. Street vendors, tuck shops and informal traders can start with just their verified ID, up to individual seller limits. Registered businesses verify once and have higher limits."),
-        ("What does it cost?", "Every fee and exchange rate is shown before you confirm a payment. There are no hidden charges."),
+        ("What does it cost?", "No monthly fee and no subscription for personal accounts. Sending to another BukkaPay wallet in the same currency is free. Moving between your wallets, withdrawing to a bank and sending abroad have small fees, always shown before you confirm."),
         ("Is BukkaPay a bank?", "No. BukkaPay is a payment technology company. Customer funds are held and settled by licensed local financial institutions in each country where we operate."),
         ("What happens if a cross-border transfer fails?", "If it can't be delivered, the full amount, including the fee, is returned to your wallet."),
         ("Why do I need to verify my identity?", "Regulations require it, and it protects you. Your limits increase as you complete verification."),

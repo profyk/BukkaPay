@@ -1,4 +1,7 @@
-from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, Text
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -65,6 +68,10 @@ class PaymentLink(Base, TimestampMixin):
     link_type: Mapped[LinkType] = mapped_column(
         Enum(LinkType, name="link_type", native_enum=True, values_callable=lambda x: [e.value for e in x]), default=LinkType.PAYMENT
     )
+    # Multi-currency links (app.payments.link_fx): the payer's country sets `currency`
+    # (what they pay in); `receive_currency` is where the creator is paid (IB USD / LB local).
+    payer_country: Mapped[str | None] = mapped_column(String(2))
+    receive_currency: Mapped[str | None] = mapped_column(String(3))
     status: Mapped[PaymentLinkStatus] = mapped_column(
         Enum(PaymentLinkStatus, name="payment_link_status", native_enum=True, values_callable=lambda x: [e.value for e in x]),
         default=PaymentLinkStatus.PENDING,
@@ -131,3 +138,27 @@ class SavedPaymentLink(Base):
         UUID(as_uuid=True), ForeignKey("payment_links.id", ondelete="CASCADE"), index=True
     )
     saved_at: Mapped[CreatedAt]
+
+
+class LinkCheckout(Base, CreatedOnlyMixin):
+    """A hosted card checkout for a payment link (app.payments.acquiring)."""
+
+    __tablename__ = "link_checkouts"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_link_checkouts_amount_positive"),
+        CheckConstraint("status IN ('pending','completed','failed','expired')", name="ck_link_checkouts_status"),
+    )
+
+    id: Mapped[UUIDPk]
+    payment_link_id: Mapped[UUIDFk] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("payment_links.id", ondelete="CASCADE"), index=True
+    )
+    reference: Mapped[str] = mapped_column(String(40), unique=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+    currency: Mapped[str] = mapped_column(String(3))
+    provider: Mapped[str] = mapped_column(String(20))
+    provider_reference: Mapped[str | None] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    payer_name: Mapped[str | None] = mapped_column(Text)
+    payer_email: Mapped[str | None] = mapped_column(Text)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

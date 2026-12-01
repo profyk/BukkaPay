@@ -121,9 +121,10 @@ def _ratio(a, b, places: str = "0.1") -> str | None:
 # ─── classification of ledger activity ─────────────────────────────────────
 
 KIND_GROUPS: dict[str, tuple[str, ...]] = {
-    "deposits": ("wallet_topup", "cash_in", "agent_cash_in", "claim_paid_wallet"),
-    "withdrawals": ("withdrawal", "withdrawal_settled", "cash_out", "agent_cash_out", "payout_debit",
-                    "payout_internal", "merchant_withdrawal", "contribution_payout"),
+    "deposits": ("wallet_topup", "yellowcard_topup", "cash_in", "agent_cash_in", "claim_paid_wallet"),
+    "withdrawals": ("withdrawal", "withdrawal_settled", "yellowcard_withdrawal_hold", "cash_out", "agent_cash_out",
+                    "agent_cash_out_hold", "payout_debit", "payout_internal", "merchant_withdrawal",
+                    "contribution_payout"),
     "p2p_transfers": ("p2p_transfer",),
     "merchant_payments": ("merchant_payment", "trade_instant_payment"),
     "payment_links": ("payment_link_payment",),
@@ -132,11 +133,13 @@ KIND_GROUPS: dict[str, tuple[str, ...]] = {
     "card_payments": ("card_authorization", "card_capture", "card_clearing"),
     "refunds": ("refund", "merchant_refund", "card_refund", "travel_refund", "flight_refund",
                 "card_authorization_reversal", "card_chargeback"),
-    "reversals": ("reversal",),
-    "own_wallet_moves": ("own_wallet_move",),
+    "reversals": ("reversal", "yellowcard_withdrawal_reversed"),
+    "own_wallet_moves": ("own_wallet_move", "wallet_move"),
 }
 # Never part of business activity.
-EXCLUDED_KINDS = ("opening_balance", "sandbox", "test_funding", "manual_adjustment", "treasury_rebalance")
+EXCLUDED_KINDS = ("opening_balance", "sandbox", "test_funding", "manual_adjustment", "treasury_rebalance",
+                  # settlement between our own accounts (payout holds -> Yellow Card float), not customer activity
+                  "yellowcard_withdrawal_paid", "merchant_withdrawal_paid")
 GROUP_LABELS = {
     "deposits": "Deposits (top-ups, cash in)", "withdrawals": "Withdrawals and cash-outs",
     "p2p_transfers": "P2P transfers", "merchant_payments": "Merchant payments (QR, in-app, trade)",
