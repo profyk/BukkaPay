@@ -114,3 +114,57 @@ async def wallet_for(db: AsyncSession, user_id, currency: str):
 
 __all__ = ["Conversion", "convert", "fx_legs", "payer_currency", "receive_currency", "wallet_for",
            "ledger_accounts"]
+
+
+@dataclass
+class PayIn:
+    """Pay `target` of dst currency from a wallet in src currency (live rate + spread)."""
+    src: str
+    dst: str
+    target: Decimal      # what the merchant / airline gets, dst
+    amount: Decimal      # taken from the wallet, src
+    rate: Decimal        # 1 src = rate dst (mid)
+    gross: Decimal       # amount * rate, dst (>= target)
+    spread: Decimal      # gross - target: FX revenue, dst
+
+    def as_dict(self) -> dict:
+        return {"currency": self.src, "amount": str(self.amount), "rate": str(self.rate), "spread": str(self.spread)}
+
+
+async def pay_in(db: AsyncSession, src: str, dst: str, target: Decimal, *, product: str = "fx_travel_conversion",
+                 country: str | None = None) -> PayIn:
+    from decimal import ROUND_UP
+
+    from app.wallets import move
+
+    rate, _ = await move._rate(db, src, dst)
+    if rate <= 0:
+        raise ApiError(f"We can't price {src} to {dst} right now. Try again shortly.", status_code=409)
+    pct = await _spread_for(db, product, dst, country)
+    amount = (target / (rate * (1 - pct / 100))).quantize(CENT, rounding=ROUND_UP)
+    gross = (amount * rate).quantize(CENT, rounding=ROUND_DOWN)
+    while gross < target:  # rounding never leaves the payee short
+        amount += CENT
+        gross = (amount * rate).quantize(CENT, rounding=ROUND_DOWN)
+    return PayIn(src, dst, target, amount, rate, gross, gross - target)
+
+
+async def _spread_for(db: AsyncSession, product: str, currency: str, country: str | None) -> Decimal:
+    from app.models.platform import FeeSchedule
+    from app.network import fees
+
+    has_rule = (await db.execute(select(FeeSchedule.id).where(FeeSchedule.product == product,
+                                                               FeeSchedule.active.is_(True)).limit(1))).first()
+    if not has_rule:
+        return DEFAULT_SPREAD_PCT
+    return (await fees.compute(db, product, Decimal("100"), currency=currency, country=country)).fee
+
+
+async def pay_in_legs(db: AsyncSession, q: PayIn, wallet) -> list[posting.Leg]:
+    """Wallet (src) -> FX pools -> `target` of dst left for the caller to credit; spread = FX revenue."""
+    legs = [posting.debit(await ledger_accounts.wallet_account(db, wallet), q.amount),
+            posting.credit(await chart.sys_account(db, "SYS_FX_POOL", q.src), q.amount),
+            posting.debit(await chart.sys_account(db, "SYS_FX_POOL", q.dst), q.gross)]
+    if q.spread > 0:
+        legs.append(posting.credit(await chart.sys_account(db, "SYS_REVENUE_FX", q.dst), q.spread))
+    return legs

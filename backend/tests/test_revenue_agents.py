@@ -232,3 +232,17 @@ async def test_cash_out_cancel_expire_and_lockout(client: AsyncClient, admin: di
             "WHERE kind='cash_out' AND status='pending' AND currency='ZAR'"))).scalar_one()
     assert await _balance("agent:cashout_hold:ZAR") == pending
     await assert_ledger_consistent()
+
+
+async def test_cash_out_only_in_a_currency_agents_pay(client: AsyncClient, admin: dict):
+    """A USD code in South Africa could never be collected: refuse it and point to moving money first."""
+    await _agent(client, admin)
+    u = await signup(client, "ZA", kyc_level=2)
+    usd = next(c for c in (await client.get("/api/cards", headers=u["headers"])).json() if c["currency"] == "USD")
+    await fund_card(usd["id"], "50.00")
+    r = await client.get("/api/agents/cash-out/quote", params={"walletId": usd["id"], "amount": "10"},
+                         headers=u["headers"])
+    assert r.status_code == 409 and "ZAR" in r.json()["error"]
+    r = await client.post("/api/agents/cash-out", json={"walletId": usd["id"], "amount": "10", "pin": TEST_PIN},
+                          headers=u["headers"])
+    assert r.status_code == 409

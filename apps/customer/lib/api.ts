@@ -363,7 +363,15 @@ export type FlightOffer = {
   durationMinutes: number; stops: number; cabin: Cabin; totalAmount: string; currency: string;
   passengers: number; seatsLeft?: number | null; refundable?: boolean | null;
   segments: { flightNumber: string; carrierName: string; origin: string; destination: string; departingAt: string; arrivingAt: string }[];
+  returnSegments?: { flightNumber: string; carrierName: string; origin: string; destination: string; departingAt: string; arrivingAt: string }[];
 };
+
+/** What a fare in another currency costs from one of my wallets (live rate + conversion). */
+export async function flightPayQuote(amount: string, currency: string, walletId: string) {
+  const q = new URLSearchParams({ amount, currency, walletId });
+  const res = await fetch(API_BASE + "/api/travel/flights/pay-quote?" + q.toString(), { headers: await getAuthHeader() });
+  return jsonOrThrow(res, "No rate right now") as Promise<{ currency: string; amount: string; rate: string; conversion: string }>;
+}
 export type Traveller = {
   title: string; givenName: string; familyName: string; bornOn: string; gender: "m" | "f" | "";
   email: string; phone: string;

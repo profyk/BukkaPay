@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
@@ -111,10 +112,21 @@ async def cancel_booking(
 @router.get("/airports")
 async def search_airports(q: str | None = Query(default=None), user_id=Depends(get_current_user_id)
                           ) -> list[AirportResponse]:
+    from app.integrations import flights as fl
     from app.reference import airports
 
-    return [AirportResponse(iata=a.iata, name=a.name, city=a.city, country_code=a.country_code)
-            for a in airports.search(q)]
+    out = [AirportResponse(iata=a.iata, name=a.name, city=a.city, country_code=a.country_code)
+           for a in airports.search(q)]
+    # Anywhere in the world: the airline network's airport search, when connected.
+    if q and len(q.strip()) >= 3 and len(out) < 8:
+        seen = {a.iata for a in out}
+        for p in fl.configured_providers():
+            if hasattr(p, "places"):
+                for a in await p.places(q.strip()):
+                    if a["iata"] not in seen:
+                        seen.add(a["iata"])
+                        out.append(AirportResponse(**a))
+    return out[:20]
 
 
 @router.get("/flights/search", dependencies=[Depends(rate_limit("flight-search", 30, 60))])
@@ -122,12 +134,40 @@ async def search_flights(
     origin: str = Query(...), destination: str = Query(...), date: str = Query(...),
     adults: int = Query(default=1, ge=1, le=9), children: int = Query(default=0, ge=0, le=8),
     infants: int = Query(default=0, ge=0, le=4), cabin: str = Query(default="economy"),
+    return_date: str | None = Query(default=None, alias="returnDate"),
     user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db),
 ) -> list[FlightOfferResponse]:
     offers = await flight_service.search(db, origin=origin, destination=destination, day=date, adults=adults,
-                                         children=children, infants=infants, cabin=cabin)
-    return [FlightOfferResponse.model_validate({**o.__dict__, "segments": [s.__dict__ for s in o.segments]})
+                                         children=children, infants=infants, cabin=cabin, return_day=return_date)
+    return [FlightOfferResponse.model_validate({**o.__dict__, "segments": [s.__dict__ for s in o.segments],
+                                                "return_segments": [s.__dict__ for s in o.return_segments]})
             for o in offers]
+
+
+@router.get("/flights/pay-quote")
+async def flight_pay_quote(amount: str = Query(...), currency: str = Query(..., min_length=3, max_length=3),
+                           walletId: str = Query(...), user_id=Depends(get_current_user_id),
+                           db: AsyncSession = Depends(get_db)) -> dict:
+    """What a fare in another currency costs from one of my wallets (live rate + conversion)."""
+    import uuid as _uuid
+
+    from app.ledger import posting
+    from app.models.wallet import WalletCard
+    from app.payments import link_fx
+
+    try:
+        wid = _uuid.UUID(walletId)
+    except ValueError as e:
+        raise ApiError("Wallet not found", status_code=404) from e
+    card = (await db.execute(select(WalletCard).where(WalletCard.id == wid, WalletCard.user_id == user_id))
+            ).scalar_one_or_none()
+    if card is None:
+        raise ApiError("Wallet not found", status_code=404)
+    target = posting.parse_amount(amount)
+    if card.currency == currency.upper():
+        return {"currency": card.currency, "amount": f"{target:.2f}", "rate": "1", "conversion": "0.00"}
+    q = await link_fx.pay_in(db, card.currency, currency.upper(), target)
+    return {"currency": card.currency, "amount": str(q.amount), "rate": str(q.rate), "conversion": str(q.spread)}
 
 
 @router.post("/flights/book", status_code=201, dependencies=[Depends(rate_limit("payment", 30, 60))])

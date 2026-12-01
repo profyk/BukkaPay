@@ -55,7 +55,12 @@ function TravelTicket({ transaction, onToggleUsed, onCancel, cancelling }: {
   transaction: any; onToggleUsed: () => void; onCancel: () => void; cancelling: boolean;
 }) {
   const { colors, darkMode } = useTheme();
-  const meta = transaction.metadata || {};
+  const raw = transaction.metadata || {};
+  // Flight times in the traveller's local time (the same as search results), not the server's UTC strings.
+  const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : undefined);
+  const ymd = (iso?: string) => (iso ? format(new Date(iso), "yyyy-MM-dd") : undefined);
+  const meta = { ...raw, departure: hhmm(raw.departureAt) ?? raw.departure, arrival: hhmm(raw.arrivalAt) ?? raw.arrival,
+                 travelDate: ymd(raw.departureAt) ?? raw.travelDate };
   const isBus = meta.ticketType === "bus";
   const isUsed = meta.ticketStatus === "used";
   const isRefunded = transaction.status === "refunded";

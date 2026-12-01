@@ -150,9 +150,15 @@ async def test_wrong_pin_or_currency_is_refused(client: AsyncClient, admin: dict
     # Every customer already has a USD (IB) wallet from sign-up.
     usd = next(c["id"] for c in (await client.get("/api/cards", headers=funded_user["headers"])).json()
                if c["currency"] == "USD")
+    # A ZAR fare can be paid from the USD wallet (converted at the live rate), but only with enough in it.
+    from tests.test_trade import _rate
+    from tests.test_yellowcard import _no_market_mids
+
+    await _no_market_mids()
+    await _rate("USD", "ZAR", "18.000000", "0")
     r = await client.post("/api/travel/flights/book", json={**body, "pin": TEST_PIN, "fromCardId": usd},
                           headers=funded_user["headers"])
-    assert r.status_code == 400 and "zar" in r.json()["error"].lower()
+    assert r.status_code == 402 and r.json()["code"] == "no_funds" and r.json()["currency"] == "USD", r.text
 
 
 async def test_admin_travel_crud_requires_admin_auth(client: AsyncClient):

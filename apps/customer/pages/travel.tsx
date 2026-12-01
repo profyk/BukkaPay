@@ -19,6 +19,7 @@ import {
 } from "../lib/api";
 import PinPrompt from "../components/PinPrompt";
 import { getCurrency } from "../lib/currency";
+import { flightPayQuote } from "../lib/api";
 import { useTheme } from "../lib/ThemeContext";
 
 const PRIMARY = "#7C3AED";
@@ -50,6 +51,9 @@ export default function Flights() {
   const [to, setTo] = useState<Airport>(DEFAULT_TO);
   const [picking, setPicking] = useState<null | "from" | "to">(null);
   const [day, setDay] = useState(format(addDays(new Date(), 7), "yyyy-MM-dd"));
+  const [roundTrip, setRoundTrip] = useState(false);
+  const [returnDay, setReturnDay] = useState(format(addDays(new Date(), 14), "yyyy-MM-dd"));
+  const [payQuote, setPayQuote] = useState<{ currency: string; amount: string } | null>(null);
   const [cabin, setCabin] = useState<Cabin>("economy");
   const [adults, setAdults] = useState(1);
   const [children, setChildren] = useState(0);
@@ -68,10 +72,22 @@ export default function Flights() {
   ], [adults, children, infants]);
 
   const { data: cards = [] } = useQuery({ queryKey: ["cards"], queryFn: fetchCards });
-  const payable = (cards as any[]).filter((c) => !offer || c.currency === offer.currency);
+  // Any of my wallets can pay: a fare in another currency (EUR, GBP…) is converted at the live rate.
+  const payable = (cards as any[]).filter((c) => c.walletType !== "extra" || !offer || c.currency === offer.currency);
   useEffect(() => {
-    if (payable.length && !payable.find((c) => c.id === cardId)) setCardId(payable[0].id);
+    if (!offer || !payable.length) return;
+    if (!payable.find((c) => c.id === cardId)) {
+      const same = payable.find((c) => c.currency === offer.currency);
+      const usd = payable.find((c) => c.currency === "USD");
+      setCardId((same ?? usd ?? payable[0]).id);
+    }
   }, [offer, cards]);
+  useEffect(() => {
+    setPayQuote(null);
+    const card = payable.find((c) => c.id === cardId);
+    if (!offer || !card || card.currency === offer.currency) return;
+    flightPayQuote(offer.totalAmount, offer.currency, card.id).then(setPayQuote).catch(() => setPayQuote(null));
+  }, [offer?.id, cardId]);
 
   const header = (title: string, onBack: () => void) => (
     <View style={[st.header, { backgroundColor: PRIMARY }]}>
@@ -84,9 +100,12 @@ export default function Flights() {
   const search = async () => {
     if (from.iata === to.iata) return toast({ title: "Choose two different airports", variant: "destructive" });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return toast({ title: "Enter the date as YYYY-MM-DD", variant: "destructive" });
+    if (roundTrip && (!/^\d{4}-\d{2}-\d{2}$/.test(returnDay) || returnDay < day))
+      return toast({ title: "Choose a return date on or after the departure", variant: "destructive" });
     setSearching(true);
     try {
-      setOffers(await searchFlights({ origin: from.iata, destination: to.iata, date: day, adults, children, infants, cabin }));
+      setOffers(await searchFlights({ origin: from.iata, destination: to.iata, date: day, adults, children, infants, cabin,
+                                      ...(roundTrip ? { returnDate: returnDay } : {}) } as any));
       setStage("results");
     } catch (e: any) {
       toast({ title: "Search failed", description: e.message, variant: "destructive" });
@@ -172,6 +191,34 @@ export default function Flights() {
             </ScrollView>
             <TextInput value={day} onChangeText={setDay} placeholder="YYYY-MM-DD" placeholderTextColor={colors.textMuted}
               style={[st.input, { color: colors.text, borderColor: colors.border }]} accessibilityLabel="Departure date" />
+            <View style={[st.chips, { marginTop: 10 }]}>
+              {([[false, "One way"], [true, "Return"]] as [boolean, string][]).map(([v, l]) => (
+                <TouchableOpacity key={l} onPress={() => setRoundTrip(v)} accessibilityRole="radio" accessibilityState={{ selected: roundTrip === v }}
+                  style={[st.chip, { borderColor: roundTrip === v ? PRIMARY : colors.border, backgroundColor: roundTrip === v ? PRIMARY : "transparent" }]}>
+                  <Text style={{ color: roundTrip === v ? "#fff" : colors.text, fontWeight: "600" }}>{l}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {roundTrip && (
+              <>
+                <Text style={[st.label, { color: colors.textMuted, marginTop: 10 }]}>Return date</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 8 }}>
+                  {Array.from({ length: 30 }, (_, i) => addDays(new Date(day || new Date()), i + 1)).map((d) => {
+                    const v = format(d, "yyyy-MM-dd");
+                    const on = v === returnDay;
+                    return (
+                      <TouchableOpacity key={v} onPress={() => setReturnDay(v)} style={[st.dayChip, { borderColor: on ? PRIMARY : colors.border, backgroundColor: on ? PRIMARY : "transparent" }]}>
+                        <Text style={{ color: on ? "#fff" : colors.textMuted, fontSize: 11 }}>{format(d, "EEE")}</Text>
+                        <Text style={{ color: on ? "#fff" : colors.text, fontWeight: "700" }}>{format(d, "d MMM")}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                <TextInput value={returnDay} onChangeText={setReturnDay} placeholder="YYYY-MM-DD" placeholderTextColor={colors.textMuted}
+                  style={[st.input, { color: colors.text, borderColor: colors.border }]} accessibilityLabel="Return date" />
+                <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6 }}>Return fares come from our airline partners and cover both flights.</Text>
+              </>
+            )}
           </View>
 
           <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -212,7 +259,14 @@ export default function Flights() {
             <View style={st.empty}>
               <Ionicons name="airplane-outline" size={40} color={colors.textMuted} />
               <Text style={{ color: colors.text, fontWeight: "600", marginTop: 8 }}>No flights for that search</Text>
-              <Text style={{ color: colors.textMuted, textAlign: "center", marginTop: 4 }}>Try another date, cabin or nearby airport.</Text>
+              <Text style={{ color: colors.textMuted, textAlign: "center", marginTop: 4 }}>
+                {roundTrip ? "No return fares for those dates. Try other dates, or search one way for each direction." : "Try another date, cabin or nearby airport."}
+              </Text>
+              {roundTrip && (
+                <TouchableOpacity onPress={() => { setRoundTrip(false); setStage("search"); }} style={{ marginTop: 10 }}>
+                  <Text style={{ color: PRIMARY, fontWeight: "700" }}>Search one way instead</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
           {offers.map((o) => (
@@ -230,8 +284,14 @@ export default function Flights() {
                 </View>
                 <View style={{ alignItems: "flex-end" }}><Text style={[st.time, { color: colors.text }]}>{time(o.arrivingAt)}</Text><Text style={{ color: colors.textMuted }}>{o.destination}</Text></View>
               </View>
+              {!!o.returnSegments?.length && (
+                <Text style={{ color: colors.text, fontSize: 13, marginTop: 4 }}>
+                  ⇄ Return {format(new Date(o.returnSegments[0].departingAt), "EEE d MMM")} · {o.returnSegments[0].origin} {time(o.returnSegments[0].departingAt)} → {o.returnSegments[o.returnSegments.length - 1].destination} {time(o.returnSegments[o.returnSegments.length - 1].arrivingAt)}
+                  {o.returnSegments.length > 1 ? ` · ${o.returnSegments.length - 1} stop(s)` : " · Direct"}
+                </Text>
+              )}
               <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                {o.segments.map((s) => s.flightNumber).filter(Boolean).join(" · ")}
+                {[...o.segments, ...(o.returnSegments ?? [])].map((s) => s.flightNumber).filter(Boolean).join(" · ")}
                 {o.refundable === false ? " · Non-refundable" : o.refundable ? " · Refundable" : ""}
                 {o.seatsLeft != null && o.seatsLeft <= 5 ? ` · ${o.seatsLeft} seats left` : ""}
               </Text>
@@ -303,16 +363,21 @@ export default function Flights() {
             <Text style={[st.cardTitle, { color: colors.text }]}>{offer.airlineName}</Text>
             <Text style={{ color: colors.text }}>{offer.origin} {time(offer.departingAt)} → {offer.destination} {time(offer.arrivingAt)}</Text>
             <Text style={{ color: colors.textMuted }}>{format(new Date(offer.departingAt), "EEE d MMM yyyy")} · {dur(offer.durationMinutes)} · {offer.stops ? `${offer.stops} stop(s)` : "Direct"}</Text>
+            {!!offer.returnSegments?.length && (
+              <Text style={{ color: colors.text, marginTop: 4 }}>
+                ⇄ {offer.returnSegments[0].origin} {time(offer.returnSegments[0].departingAt)} → {offer.returnSegments[offer.returnSegments.length - 1].destination} {time(offer.returnSegments[offer.returnSegments.length - 1].arrivingAt)} · {format(new Date(offer.returnSegments[0].departingAt), "EEE d MMM yyyy")}
+              </Text>
+            )}
             <Text style={{ color: colors.textMuted, marginTop: 6 }}>{travellers.map((t) => `${t.givenName} ${t.familyName}`).join(", ")}</Text>
             {offer.refundable === false && <Text style={{ color: "#D97706", marginTop: 6 }}>This fare is non-refundable.</Text>}
           </View>
           <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[st.label, { color: colors.textMuted }]}>Pay from</Text>
-            {payable.length === 0 && <Text style={{ color: "#DC2626", marginTop: 6 }}>You need a {offer.currency} wallet to pay for this fare.</Text>}
+            {payable.length === 0 && <Text style={{ color: "#DC2626", marginTop: 6 }}>Add money to a wallet to pay for this fare.</Text>}
             {payable.map((c: any) => (
               <TouchableOpacity key={c.id} onPress={() => setCardId(c.id)} style={[st.walletRow, { borderColor: cardId === c.id ? PRIMARY : colors.border }]}>
-                <Text style={{ color: colors.text, flex: 1 }}>{c.title}</Text>
-                <Text style={{ color: colors.textMuted }}>{sym}{Number(c.balance).toFixed(2)}</Text>
+                <Text style={{ color: colors.text, flex: 1 }}>{c.walletType === "core_usd" ? "IB · USD" : c.walletType === "local_sub" ? `LB · ${c.currency}` : c.title}</Text>
+                <Text style={{ color: colors.textMuted }}>{getCurrency(c.currency).symbol}{Number(c.balance).toFixed(2)}</Text>
                 {cardId === c.id && <Ionicons name="checkmark-circle" size={20} color={PRIMARY} style={{ marginLeft: 8 }} />}
               </TouchableOpacity>
             ))}
@@ -321,6 +386,11 @@ export default function Flights() {
             <Text style={{ color: colors.text, fontSize: 16 }}>Total</Text>
             <Text style={{ color: colors.text, fontSize: 22, fontWeight: "800" }}>{sym}{Number(offer.totalAmount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</Text>
           </View>
+          {payQuote && (
+            <Text style={{ color: colors.textMuted, textAlign: "right", marginTop: -6, marginBottom: 10 }}>
+              From your {payQuote.currency} wallet: {getCurrency(payQuote.currency).symbol}{Number(payQuote.amount).toFixed(2)} at today's rate (conversion included)
+            </Text>
+          )}
           <TouchableOpacity style={[st.primary, !cardId && { opacity: 0.5 }]} disabled={!cardId} onPress={() => setPinOpen(true)}>
             <Ionicons name="lock-closed" size={18} color="#fff" /><Text style={st.primaryText}>Pay and book</Text>
           </TouchableOpacity>
@@ -341,7 +411,10 @@ export default function Flights() {
         <Text style={{ color: colors.textMuted }}>Booking reference</Text>
         <Text style={{ color: colors.text, fontSize: 30, fontWeight: "800", letterSpacing: 4, marginVertical: 6 }}>{m.bookingReference}</Text>
         <Text style={{ color: colors.text }}>{m.airline} · {m.fromCode} → {m.toCode}</Text>
-        <Text style={{ color: colors.textMuted }}>{m.travelDate} · departs {m.departure}</Text>
+        <Text style={{ color: colors.textMuted }}>
+          {m.departureAt ? `${format(new Date(m.departureAt), "EEE d MMM yyyy")} · departs ${time(m.departureAt)}` : `${m.travelDate} · departs ${m.departure}`}
+          {m.returnAt ? ` · returns ${format(new Date(m.returnAt), "EEE d MMM")} ${time(m.returnAt)}` : ""}
+        </Text>
         <TouchableOpacity style={[st.primary, { alignSelf: "stretch", marginTop: 24 }]} onPress={() => booked && router.push({ pathname: "/(screens)/purchase-detail", params: { id: booked.id } } as any)}>
           <Text style={st.primaryText}>View ticket</Text>
         </TouchableOpacity>

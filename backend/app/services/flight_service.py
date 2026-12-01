@@ -56,7 +56,8 @@ def is_international(origin: str, destination: str) -> bool:
 
 
 async def search(db: AsyncSession, *, origin: str, destination: str, day: str, adults: int = 1,
-                 children: int = 0, infants: int = 0, cabin: str = "economy") -> list[fl.FlightOffer]:
+                 children: int = 0, infants: int = 0, cabin: str = "economy",
+                 return_day: str | None = None) -> list[fl.FlightOffer]:
     origin, destination = _code(origin, "Origin"), _code(destination, "Destination")
     if origin == destination:
         raise ApiError("Origin and destination must be different")
@@ -68,13 +69,22 @@ async def search(db: AsyncSession, *, origin: str, destination: str, day: str, a
         raise ApiError("Invalid date") from e
     if d < datetime.now(UTC).date():
         raise ApiError("Choose a date from today onwards")
+    back = None
+    if return_day:
+        try:
+            back = date.fromisoformat(return_day)
+        except ValueError as e:
+            raise ApiError("Invalid return date") from e
+        if back < d:
+            raise ApiError("The return date must be on or after the departure date")
     pax = _passenger_types(adults, children, infants)
     offers: list[fl.FlightOffer] = []
     errors = 0
     providers = fl.configured_providers()
     for p in providers:
         try:
-            offers += await p.search(db, origin=origin, destination=destination, day=d, passengers=pax, cabin=cabin)
+            offers += await p.search(db, origin=origin, destination=destination, day=d, passengers=pax, cabin=cabin,
+                                     return_day=back)
         except ApiError:
             errors += 1  # one airline source failing shouldn't hide the others
     if errors == len(providers):
@@ -86,7 +96,8 @@ def _age_on(born: date, on: date) -> int:
     return on.year - born.year - ((on.month, on.day) < (born.month, born.day))
 
 
-def validate_travellers(travellers: list[dict], *, types: list[str], travel_day: date, international: bool) -> list[dict]:
+def validate_travellers(travellers: list[dict], *, types: list[str], travel_day: date, international: bool,
+                        valid_until: date | None = None) -> list[dict]:
     if len(travellers) != len(types):
         raise ApiError("Enter details for every passenger")
     out = []
@@ -123,8 +134,8 @@ def validate_travellers(travellers: list[dict], *, types: list[str], travel_day:
                 exp = date.fromisoformat(doc.get("expiresOn") or "")
             except ValueError as e:
                 raise ApiError(f"{who}: enter the passport expiry date") from e
-            if exp <= travel_day:
-                raise ApiError(f"{who}: the passport expires before the flight")
+            if exp <= (valid_until or travel_day):
+                raise ApiError(f"{who}: the passport expires before the {'return ' if valid_until and valid_until != travel_day else ''}flight")
             if not re.fullmatch(r"[A-Za-z]{2}", doc.get("issuingCountry") or ""):
                 raise ApiError(f"{who}: choose the passport's issuing country")
             doc = {"number": doc["number"].strip().upper(), "issuingCountry": doc["issuingCountry"].upper(),
@@ -144,8 +155,9 @@ async def book(db: AsyncSession, user_id: uuid.UUID, *, offer_id: str, from_card
     offer = await provider.reprice(db, offer_id, passengers=types)  # inventory: locks the seats
     if offer.departing_at <= datetime.now(UTC):
         raise ApiError("This flight has already left")
+    last_day = (offer.return_segments[-1].arriving_at if offer.return_segments else offer.departing_at).date()
     clean = validate_travellers(travellers, types=types, travel_day=offer.departing_at.date(),
-                                international=is_international(offer.origin, offer.destination))
+                                international=is_international(offer.origin, offer.destination), valid_until=last_day)
 
     try:
         card_uuid = uuid.UUID(from_card_id)
@@ -159,14 +171,18 @@ async def book(db: AsyncSession, user_id: uuid.UUID, *, offer_id: str, from_card
         raise ApiError("This wallet is restricted", status_code=403)
     if card.frozen:
         raise ApiError("This wallet is frozen", status_code=403)
-    if card.currency != offer.currency:
-        raise ApiError(f"This fare is in {offer.currency} — pay from a {offer.currency} wallet")
     total = offer.total_amount
+    # Fares abroad are in EUR, GBP, USD…: pay them from the customer's own wallet at the live rate + a spread.
+    fx = None
+    if card.currency != offer.currency:
+        from app.payments import link_fx
+
+        fx = await link_fx.pay_in(db, card.currency, offer.currency, total)
     # Locked until this booking commits, so the airline is only ever asked
     # to confirm a seat the wallet can definitely pay for.
     from app.ledger import funds
 
-    await funds.require(db, card, total, what="book this flight")
+    await funds.require(db, card, fx.amount if fx else total, what="book this flight")
 
     booked = await provider.book(db, offer, clean)  # the airline confirms first; nothing is charged if it refuses
 
@@ -199,6 +215,17 @@ async def book(db: AsyncSession, user_id: uuid.UUID, *, offer_id: str, from_card
         # Ticket shows names only; documents stay off the purchase record.
         "passengers": [{"name": f"{p['givenName']} {p['familyName']}", "type": p["type"]} for p in clean],
         "departureId": offer.raw.get("departure_id"),
+        "tripType": "return" if offer.return_segments else "one_way",
+        **({"returnAt": offer.return_segments[0].departing_at.isoformat(),
+            "returnArrivalAt": offer.return_segments[-1].arriving_at.isoformat(),
+            "returnDate": offer.return_segments[0].departing_at.strftime("%Y-%m-%d"),
+            "returnFlightNumbers": [s.flight_number for s in offer.return_segments if s.flight_number],
+            "returnSegments": [{"flightNumber": s.flight_number, "carrier": s.carrier_name, "from": s.origin,
+                                "to": s.destination, "departingAt": s.departing_at.isoformat(),
+                                "arrivingAt": s.arriving_at.isoformat()} for s in offer.return_segments]}
+           if offer.return_segments else {}),
+        # Paid from a wallet in another currency: refunds go back to it, pro rata, at the rate paid.
+        **({"paidFrom": {"cardId": str(card.id), **fx.as_dict()}} if fx else {}),
     }
     tx = await purchase_transaction_service.create_transaction(
         db, user_id, category=PurchaseCategory.TRAVEL.value, merchant_name=offer.airline_name,
@@ -207,15 +234,18 @@ async def book(db: AsyncSession, user_id: uuid.UUID, *, offer_id: str, from_card
     await posting.post(
         db, kind="flight_booking", description=f"Flight {booked.booking_reference} with {offer.airline_name}",
         legs=[
-            posting.debit(await ledger_accounts.wallet_account(db, card), total),
+            *((await link_fx.pay_in_legs(db, fx, card)) if fx else
+              [posting.debit(await ledger_accounts.wallet_account(db, card), total)]),
             posting.credit(await _airline_payable(db, provider.code, offer.currency), total),
         ],
         details={"purchase_transaction_id": str(tx.id), "provider": provider.code,
                  "provider_order_id": booked.provider_order_id},
     )
     db.add(Transaction(user_id=user_id, card_id=card.id,
-                       title=f"{offer.airline_name} · {offer.origin} → {offer.destination}",
-                       category="travel", amount=total, type=TransactionType.DEBIT, icon="airplane"))
+                       title=f"{offer.airline_name} · {offer.origin} {'⇄' if offer.return_segments else '→'} "
+                             f"{offer.destination}" + (f" ({offer.currency} {total:.2f})" if fx else ""),
+                       category="travel", amount=fx.amount if fx else total, type=TransactionType.DEBIT,
+                       icon="airplane"))
     await db.flush()
     await notification_service.create_notification(
         db, user_id, NotificationType.SUCCESS, "Flight booked",
@@ -258,29 +288,45 @@ async def cancel(db: AsyncSession, user_id: uuid.UUID, purchase_transaction_id: 
     full = Decimal(str(tx.amount))
     refund = full if airline_refund is None else min(full, airline_refund)
 
-    card = (await db.execute(select(WalletCard).where(WalletCard.user_id == user_id,
-                                                      WalletCard.currency == tx.currency)
-                             .order_by(WalletCard.is_default.desc()).with_for_update())).scalars().first()
+    paid_from = meta.get("paidFrom")
+    card = None
+    if paid_from:
+        card = (await db.execute(select(WalletCard).where(WalletCard.id == uuid.UUID(paid_from["cardId"]),
+                                                          WalletCard.user_id == user_id).with_for_update())
+                ).scalar_one_or_none()
+    if card is None:
+        card = (await db.execute(select(WalletCard).where(WalletCard.user_id == user_id,
+                                                          WalletCard.currency == tx.currency)
+                                 .order_by(WalletCard.is_default.desc()).with_for_update())).scalars().first()
     if card is None:
         from app.services import wallet_service
 
         card = await wallet_service.get_or_create_currency_card(db, user_id, tx.currency)
+    credited, credit_ccy = refund, tx.currency
     if refund > 0:
+        legs = [posting.debit(await _airline_payable(db, provider_code, tx.currency), refund)]
+        if card.currency != tx.currency and paid_from:
+            # Back to the wallet that paid, exactly the share it paid (no FX loss for the customer).
+            from app.ledger import chart
+
+            credited = (Decimal(paid_from["amount"]) * refund / full).quantize(Decimal("0.01"))
+            credit_ccy = card.currency
+            legs += [posting.credit(await chart.sys_account(db, "SYS_FX_POOL", tx.currency), refund),
+                     posting.debit(await chart.sys_account(db, "SYS_FX_POOL", card.currency), credited)]
+        legs.append(posting.credit(await ledger_accounts.wallet_account(db, card), credited))
         await posting.post(
             db, kind="flight_refund", description=f"Refund of flight {meta.get('bookingReference')}",
-            legs=[posting.debit(await _airline_payable(db, provider_code, tx.currency), refund),
-                  posting.credit(await ledger_accounts.wallet_account(db, card), refund)],
-            details={"purchase_transaction_id": str(tx.id), "provider": provider_code},
+            legs=legs, details={"purchase_transaction_id": str(tx.id), "provider": provider_code},
         )
         db.add(Transaction(user_id=user_id, card_id=card.id, title=f"Refund: {tx.merchant_name}",
-                           category="travel", amount=refund, type=TransactionType.CREDIT, icon="refresh"))
+                           category="travel", amount=credited, type=TransactionType.CREDIT, icon="refresh"))
     meta.update({"ticketStatus": "cancelled", "refundAmount": f"{refund:.2f}"})
     tx.meta = meta
     tx.status = PurchaseStatus.REFUNDED.value
     await db.flush()
     await notification_service.create_notification(
         db, user_id, NotificationType.INFO, "Flight cancelled",
-        f"{tx.merchant_name} booking {meta.get('bookingReference')} cancelled — {tx.currency} {refund:.2f} refunded.",
+        f"{tx.merchant_name} booking {meta.get('bookingReference')} cancelled — {credit_ccy} {credited:.2f} refunded.",
         related_id=str(tx.id), related_type="purchase_transaction",
     )
     return tx

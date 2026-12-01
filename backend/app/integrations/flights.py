@@ -67,6 +67,8 @@ class FlightOffer:
     expires_at: datetime | None = None
     # Provider-specific data needed to book (e.g. airline passenger ids).
     raw: dict = field(default_factory=dict)
+    # Round trips: the flight back (empty = one way). The fare covers both.
+    return_segments: list[Segment] = field(default_factory=list)
 
 
 @dataclass
@@ -80,7 +82,7 @@ class FlightProvider:
     code = "base"
 
     async def search(self, db: AsyncSession, *, origin: str, destination: str, day: date,
-                     passengers: list[str], cabin: str) -> list[FlightOffer]:
+                     passengers: list[str], cabin: str, return_day: date | None = None) -> list[FlightOffer]:
         raise NotImplementedError
 
     async def reprice(self, db: AsyncSession, offer_id: str, *, passengers: list[str]) -> FlightOffer:
@@ -155,7 +157,9 @@ class InventoryProvider(FlightProvider):
             raw={"departure_id": str(dep.id), "unit_price": str(unit)},
         )
 
-    async def search(self, db, *, origin, destination, day, passengers, cabin):
+    async def search(self, db, *, origin, destination, day, passengers, cabin, return_day=None):
+        if return_day is not None:
+            return []  # our own inventory sells one-way seats; return fares come from airline partners
         rows = await self._rows(db, origin=origin, destination=destination, day=day)
         offers = [self._offer(d, r, o, cabin, len(passengers)) for d, r, o in rows]
         return [x for x in offers if x is not None]
@@ -239,6 +243,35 @@ class DuffelProvider(FlightProvider):
                            status_code=502 if r.status_code >= 500 else 409)
         return r.json().get("data") or {}
 
+    def _segments(self, sl: dict) -> list[Segment]:
+        return [Segment(
+            carrier_code=(s.get("marketing_carrier") or {}).get("iata_code") or "",
+            carrier_name=(s.get("marketing_carrier") or {}).get("name") or "",
+            flight_number=f"{(s.get('marketing_carrier') or {}).get('iata_code') or ''}"
+                          f"{s.get('marketing_carrier_flight_number') or ''}",
+            origin=s["origin"]["iata_code"], destination=s["destination"]["iata_code"],
+            departing_at=_dt(s["departing_at"]), arriving_at=_dt(s["arriving_at"]),
+        ) for s in sl["segments"]]
+
+    async def places(self, query: str) -> list[dict]:
+        """Any airport in the world (Duffel's place suggestions)."""
+        try:
+            data = await self._call("GET", "/places/suggestions", params={"query": query})
+        except ApiError:
+            return []
+        rows = data if isinstance(data, list) else []
+        out = []
+        for p in rows:
+            if p.get("type") == "airport" and p.get("iata_code"):
+                out.append({"iata": p["iata_code"], "name": p.get("name") or p["iata_code"],
+                            "city": p.get("city_name") or (p.get("city") or {}).get("name") or "",
+                            "country_code": p.get("iata_country_code") or ""})
+            for a in p.get("airports") or []:
+                if a.get("iata_code"):
+                    out.append({"iata": a["iata_code"], "name": a.get("name") or a["iata_code"],
+                                "city": p.get("name") or "", "country_code": a.get("iata_country_code") or ""})
+        return out
+
     def _offer(self, o: dict, cabin: str) -> FlightOffer:
         sl = o["slices"][0]
         segs = [Segment(
@@ -264,14 +297,17 @@ class DuffelProvider(FlightProvider):
             expires_at=_dt(o["expires_at"]) if o.get("expires_at") else None,
             raw={"offer_id": o["id"], "passenger_ids": [p["id"] for p in o.get("passengers") or []],
                  "amount": o["total_amount"]},
+            return_segments=self._segments(o["slices"][1]) if len(o["slices"]) > 1 else [],
         )
 
-    async def search(self, db, *, origin, destination, day, passengers, cabin):
+    async def search(self, db, *, origin, destination, day, passengers, cabin, return_day=None):
+        slices = [{"origin": origin, "destination": destination, "departure_date": day.isoformat()}]
+        if return_day is not None:  # round trip: one offer covers both ways
+            slices.append({"origin": destination, "destination": origin, "departure_date": return_day.isoformat()})
         data = await self._call("POST", "/air/offer_requests", params={"return_offers": "true",
                                                                         "supplier_timeout": "20000"},
                                 body={"data": {
-                                    "slices": [{"origin": origin, "destination": destination,
-                                                "departure_date": day.isoformat()}],
+                                    "slices": slices,
                                     "passengers": [{"type": t} for t in passengers],
                                     "cabin_class": cabin,
                                 }})

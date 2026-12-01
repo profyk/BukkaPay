@@ -173,11 +173,26 @@ async def cash_in(db: AsyncSession, agent: Agent, *, customer: User, amount: Dec
 # ─── cash-out ───────────────────────────────────────────────────────────────
 
 
+async def _cash_currency_check(db: AsyncSession, user: User, wallet: WalletCard) -> None:
+    """Agents hand out local cash: a code must be in a currency an active agent in the country pays out,
+    otherwise no one could ever redeem it (USD codes in South Africa, for example)."""
+    from sqlalchemy import select
+
+    paid_out = set((await db.execute(select(Agent.currency).where(
+        Agent.status == "active", Agent.country == (user.residence_country or "").upper()))).scalars())
+    if paid_out and wallet.currency not in paid_out:
+        cash = ", ".join(sorted(paid_out))
+        raise ApiError(f"Agents near you pay out {cash} cash. Move money from your {wallet.currency} wallet to your "
+                       f"{cash} wallet first, then withdraw.", status_code=409)
+
+
 async def quote_cash_out(db: AsyncSession, user: User, wallet: WalletCard, amount: Decimal) -> Decimal:
+    await _cash_currency_check(db, user, wallet)
     return (await fees.compute(db, "cash_out", amount, currency=wallet.currency, country=user.residence_country)).fee
 
 
 async def request_cash_out(db: AsyncSession, user: User, wallet: WalletCard, amount: Decimal) -> tuple[AgentTransaction, str]:
+    await _cash_currency_check(db, user, wallet)
     """Returns the transaction and the one-time code (shown once, never stored)."""
     if amount <= 0:
         raise ApiError("Enter an amount")

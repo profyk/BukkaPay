@@ -57,11 +57,17 @@ function Withdraw() {
   const [quoting, setQuoting] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
   const [issued, setIssued] = useState<AgentTx | null>(null);
-  const wallet = useMemo(() => (cards as any[]).find((c) => c.id === walletId) ?? (cards as any[])[0], [cards, walletId]);
+  // Agents hand out local cash (rand, pula…): withdraw from the wallet in that currency.
+  const router = useRouter();
+  const { data: agents = [] } = useQuery({ queryKey: ["agents", ""], queryFn: () => fetchAgents(undefined) });
+  const cashCurrencies = useMemo(() => new Set((agents as any[]).map((a) => a.currency)), [agents]);
+  const local = (cards as any[]).find((c) => cashCurrencies.has(c.currency)) ?? (cards as any[]).find((c) => c.walletType === "local_sub");
+  const wallet = useMemo(() => (cards as any[]).find((c) => c.id === walletId) ?? local ?? (cards as any[])[0], [cards, walletId, local?.id]);
+  const notCash = !!wallet && cashCurrencies.size > 0 && !cashCurrencies.has(wallet.currency);
 
   useEffect(() => {
     setQuote(null);
-    if (!wallet || !(Number(amount) > 0)) return;
+    if (!wallet || notCash || !(Number(amount) > 0)) return;
     const t = setTimeout(async () => {
       setQuoting(true);
       try { setQuote(await quoteCashOut(wallet.id, Number(amount).toFixed(2))); }
@@ -98,6 +104,16 @@ function Withdraw() {
         ))}
       </View>
       {wallet && <Text style={{ color: colors.textMuted }}>Available: {wallet.currency} {Number(wallet.balance).toFixed(2)}</Text>}
+      {notCash && (
+        <View style={{ marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: "#FEF3C7" }}>
+          <Text style={{ color: "#78350F" }}>
+            Agents near you pay out {[...cashCurrencies].join(", ")} cash. Move money from your {wallet.currency} wallet first, then withdraw.
+          </Text>
+          <TouchableOpacity onPress={() => router.push("/(screens)/swap" as any)} accessibilityRole="button">
+            <Text style={{ color: PRIMARY, fontWeight: "700", marginTop: 6 }}>Move money to {[...cashCurrencies][0]}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
       <TextInput value={amount} onChangeText={(t) => setAmount(t.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad" placeholder="0.00"
         placeholderTextColor={colors.textMuted} style={[st.amount, { color: colors.text, borderColor: colors.border }]} accessibilityLabel="Amount to withdraw" />
       {quoting && <ActivityIndicator color={PRIMARY} style={{ marginTop: 8 }} />}
@@ -107,7 +123,7 @@ function Withdraw() {
           <Text style={{ color: colors.text, fontWeight: "800" }}>Taken from your wallet: {quote.currency} {quote.total}</Text>
         </View>
       )}
-      <TouchableOpacity style={[st.primary, { marginTop: 14 }, !quote && { opacity: 0.5 }]} disabled={!quote} onPress={() => setPinOpen(true)}>
+      <TouchableOpacity style={[st.primary, { marginTop: 14 }, (!quote || notCash) && { opacity: 0.5 }]} disabled={!quote || notCash} onPress={() => setPinOpen(true)}>
         <Text style={st.primaryText}>Get withdrawal code</Text>
       </TouchableOpacity>
       <PinPrompt visible={pinOpen} title="Confirm withdrawal" subtitle={quote ? `${quote.currency} ${quote.total} will be held for your code` : undefined}
@@ -124,6 +140,27 @@ function CodeCard({ tx, onDone }: { tx: AgentTx; onDone: () => void }) {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = Math.max(0, Math.floor(((tx.expiresAt ? Date.parse(tx.expiresAt) : now) - now) / 1000));
   const code = tx.code ?? "";
+  // Watch for the agent to pay out (or the code to expire / be cancelled).
+  const { data: live } = useQuery({ queryKey: ["agent-tx"], queryFn: fetchAgentTransactions, refetchInterval: 4000 });
+  const status = (live ?? []).find((t) => t.id === tx.id)?.status ?? tx.status;
+  useEffect(() => {
+    if (status === "completed") {
+      qc.invalidateQueries({ queryKey: ["cards"] });
+      toast({ title: "Cash collected", description: `${tx.currency} ${tx.amount} paid out by the agent.` });
+    }
+  }, [status]);
+  if (status === "completed") {
+    return (
+      <View style={[st.card, { backgroundColor: colors.card, borderColor: "#16A34A", alignItems: "center" }]}>
+        <Ionicons name="checkmark-circle" size={56} color="#16A34A" />
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: "800", marginTop: 6 }}>Cash collected</Text>
+        <Text style={{ color: colors.textMuted, marginTop: 4 }}>{tx.currency} {tx.amount} · ref {tx.reference}</Text>
+        <TouchableOpacity style={[st.primary, { marginTop: 14, alignSelf: "stretch" }]} onPress={onDone}>
+          <Text style={st.primaryText}>Done</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
   const cancel = async () => {
     try {
       await cancelCashOut(tx.id);

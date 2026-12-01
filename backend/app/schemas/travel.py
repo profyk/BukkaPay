@@ -173,6 +173,7 @@ class FlightOfferResponse(CamelModel):
     seats_left: int | None = None
     refundable: bool | None = None
     segments: list[FlightSegmentResponse] = []
+    return_segments: list[FlightSegmentResponse] = []  # round trips: the flight back
 
 
 class PassportInput(CamelModel):

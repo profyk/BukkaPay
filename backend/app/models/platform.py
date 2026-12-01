@@ -288,6 +288,7 @@ FEE_PRODUCTS = (
     "cash_out", "payout", "card_foreign_transaction", "card_atm_withdrawal", "fx_swap",
     # dual wallets & local rails (LB <-> IB moves, Yellow Card deposit / withdrawal conversion)
     "move_lb_to_ib", "move_ib_to_lb", "fx_deposit_conversion", "fx_withdrawal_conversion", "deposit",
+    "fx_payment_link_conversion", "fx_travel_conversion",
     # "account_monthly" is retired: customers have no billing plan (merchants subscribe to plans).
 )
 
