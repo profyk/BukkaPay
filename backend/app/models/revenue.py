@@ -86,6 +86,8 @@ class Agent(Base, TimestampMixin):
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     daily_limit: Mapped[Decimal] = mapped_column(Amount, default=Decimal("20000.00"), server_default="20000.00")
+    # Registered businesses only: sme, business, supermarket, money_market (app.agents.service.AGENT_TYPES).
+    agent_type: Mapped[str] = mapped_column(String(20), default="sme", server_default="sme")
     approved_at: Mapped[OptionalTimestamp]
     approved_by: Mapped[str | None] = mapped_column(Text)
 

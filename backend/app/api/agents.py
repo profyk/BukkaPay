@@ -46,6 +46,7 @@ router = APIRouter(prefix="/api", tags=["agents"])
 def _agent(a: Agent, *, public: bool = True) -> dict:
     out = {"id": str(a.id), "name": a.display_name, "address": a.address, "city": a.city, "country": a.country,
            "currency": a.currency, "phone": a.phone, "openingHours": a.opening_hours,
+           "agentType": a.agent_type, "agentTypeLabel": service.AGENT_TYPES.get(a.agent_type, a.agent_type),
            "latitude": str(a.latitude) if a.latitude is not None else None,
            "longitude": str(a.longitude) if a.longitude is not None else None}
     if not public:
@@ -102,6 +103,26 @@ async def list_agents(country: str | None = Query(default=None, max_length=2), c
     return [_agent(a) for a in await service.nearby(db, country=country, city=city)]
 
 
+@router.get("/public/agent-types")
+async def agent_types() -> list[dict]:
+    """Who can be a BukkaPay cash agent."""
+    return [{"value": k, "label": v} for k, v in service.AGENT_TYPES.items()]
+
+
+@router.get("/agents/cash-in/quote")
+async def customer_cash_in_quote(amount: str = Query(...), user_id=Depends(get_current_user_id),
+                                 db: AsyncSession = Depends(get_db)):
+    """For the customer: the cash to hand over at an agent for a deposit of `amount`."""
+    from app.network import fees
+    from app.wallets import provisioning
+
+    user = await _user(db, user_id)
+    ccy = provisioning.local_currency_for(user.residence_country) or "USD"
+    value = _amount(amount)
+    fee = (await fees.compute(db, "cash_in", value, currency=ccy, country=user.residence_country)).fee
+    return {"currency": ccy, "amount": f"{value:.2f}", "fee": f"{fee:.2f}", "handOver": f"{value + fee:.2f}"}
+
+
 @router.get("/agents/cash-out/quote")
 async def quote_cash_out(wallet_id: str = Query(alias="walletId"), amount: str = Query(),
                          user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):
@@ -154,6 +175,7 @@ class AgentIn(CamelModel):
     opening_hours: str | None = Field(default=None, max_length=80)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    agent_type: str | None = None  # sme, business, supermarket, money_market (registered businesses only)
 
 
 async def _float(db: AsyncSession, merchant: Merchant, currency: str) -> str:
@@ -166,9 +188,49 @@ async def get_agent(merchant_id: str, user_id=Depends(get_current_user_id), db: 
     merchant, _ = await merchant_access(db, merchant_id, user_id, "view")
     agent = (await db.execute(select(Agent).where(Agent.merchant_id == merchant.id))).scalar_one_or_none()
     if agent is None:
-        return {"agent": None, "eligible": merchant.kyb_status == "approved"}
+        return {"agent": None, "kybStatus": merchant.kyb_status, "verificationTier": merchant.verification_tier,
+                "eligible": merchant.kyb_status in ("approved", "pending") and merchant.verification_tier != "individual"}
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    day = await service.earnings(db, agent, since=now - timedelta(days=1))
+    month = await service.earnings(db, agent, since=now - timedelta(days=30))
+
+    def fmt(e):
+        return {k: {"count": v["count"], "earned": f"{v['earned']:.2f}", "volume": f"{v['volume']:.2f}"} for k, v in e.items()}
+
     return {"agent": _agent(agent, public=False), "float": await _float(db, merchant, agent.currency),
-            "todayVolume": f"{await service.volume_today(db, agent):.2f}"}
+            "todayVolume": f"{await service.volume_today(db, agent):.2f}", "kybStatus": merchant.kyb_status,
+            "earnings": {"today": fmt(day), "last30Days": fmt(month),
+                         "todayTotal": f"{sum(v['earned'] for v in day.values()):.2f}",
+                         "monthTotal": f"{sum(v['earned'] for v in month.values()):.2f}"}}
+
+
+class FloatTopUpIn(CamelModel):
+    amount: str
+
+
+@router.post("/merchants/{merchant_id}/float/topup", status_code=201,
+             dependencies=[Depends(rate_limit("float-topup", 10, 600))])
+async def float_topup(merchant_id: str, body: FloatTopUpIn, user_id=Depends(get_current_user_id),
+                      db: AsyncSession = Depends(get_db)):
+    """Add money to the business balance (an agent's float) by bank deposit."""
+    from app.payments import merchant_payouts
+
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "finance")
+    return await merchant_payouts.start_float_topup(db, merchant, amount=_amount(body.amount))
+
+
+@router.get("/merchants/{merchant_id}/agent/cash-in/quote")
+async def agent_cash_in_quote(merchant_id: str, amount: str = Query(...), user_id=Depends(get_current_user_id),
+                              db: AsyncSession = Depends(get_db)):
+    """Before a cash-in: what the customer hands over, what they get, what the agent earns."""
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "collect")
+    agent = await service.agent_for_merchant(db, merchant)
+    q = await service.quote_cash_in(db, agent, None, _amount(amount))
+    return {"currency": agent.currency, "amount": f"{_amount(amount):.2f}", "fee": f"{q['fee']:.2f}",
+            "customerPays": f"{q['customer_pays']:.2f}", "agentEarns": f"{q['agent_earns']:.2f}",
+            "floatNeeded": f"{q['float_needed']:.2f}"}
 
 
 @router.post("/merchants/{merchant_id}/agent", status_code=201)
@@ -177,7 +239,7 @@ async def apply_agent(merchant_id: str, body: AgentIn, user_id=Depends(get_curre
     merchant, _ = await merchant_access(db, merchant_id, user_id, "settings")
     agent = await service.apply(db, merchant, display_name=body.display_name, address=body.address, city=body.city,
                                 phone=body.phone, opening_hours=body.opening_hours, latitude=body.latitude,
-                                longitude=body.longitude)
+                                longitude=body.longitude, agent_type=body.agent_type)
     return _agent(agent, public=False)
 
 

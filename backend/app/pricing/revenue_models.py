@@ -39,8 +39,11 @@ MODELS: list[dict] = [
      "payer": "Merchants", "how": "Merchant QR payments and checkout", "products": ["merchant_payment"]},
     {"family": "subscriptions", "label": "Merchant plans", "model": "Monthly subscription",
      "payer": "Merchants only", "how": "Merchant plan catalogue (Admin → Merchant plans)", "products": []},
-    {"family": "cashout", "label": "Cash-out fees", "model": "Fee per agent cash-out",
-     "payer": "Customers", "how": "Cash agents (part is paid on as agent commission)", "products": ["cash_out"]},
+    {"family": "cashout", "label": "Cash-out fees (before agent fees)", "model": "History",
+     "payer": "Customers", "how": "Older agent cash-outs; new ones book to Cash agent fees", "products": []},
+    {"family": "agent_fees", "label": "Cash agent fees", "model": "Fixed fee per cash-in / cash-out (default R10)",
+     "payer": "Customers (split 50/50 with the agent)", "how": "Deposits and withdrawals at spaza shops, SMEs and other "
+     "agents; the agent keeps its half, BukkaPay books the other half", "products": ["cash_in", "cash_out"]},
     {"family": "escrow_fees", "label": "Trade escrow fees", "model": "% of escrowed trade",
      "payer": "Business buyers / sellers", "how": "AfCFTA trade escrow", "products": ["trade_escrow"]},
     {"family": "account_fees", "label": "Account fees (retired)", "model": "Retired 2026-12-01",

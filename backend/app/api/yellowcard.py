@@ -181,6 +181,18 @@ async def simulate(body: SimulateIn, user_id=Depends(get_current_user_id), db: A
         payload = yc.webhook_payload(provider_id=f.provider_reference, sequence_id=f.reference, kind="RECEIVE",
                                      status=body.status, amount_usd=(f.amount / rate.buy).quantize(Decimal("0.01")),
                                      local_amount=f.amount)
+    elif body.reference.startswith("MTU-"):  # a business balance deposit by this user's business
+        from app.models.merchant import Merchant, MerchantTransaction
+
+        m = (await db.execute(select(MerchantTransaction).join(Merchant, Merchant.id == MerchantTransaction.merchant_id)
+                              .where(MerchantTransaction.reference == body.reference, Merchant.user_id == user_id))
+             ).scalar_one_or_none()
+        if m is None:
+            raise ApiError("Not found", status_code=404)
+        rate = await yc.Client().rate((await db.get(Merchant, m.merchant_id)).settlement_currency)
+        payload = yc.webhook_payload(provider_id="yc-rcv-" + body.reference, sequence_id=body.reference,
+                                     kind="RECEIVE", status=body.status,
+                                     amount_usd=(m.amount / rate.buy).quantize(Decimal("0.01")), local_amount=m.amount)
     else:
         w = (await db.execute(select(WithdrawalRequest).where(WithdrawalRequest.reference == body.reference,
                                                               WithdrawalRequest.user_id == user_id))

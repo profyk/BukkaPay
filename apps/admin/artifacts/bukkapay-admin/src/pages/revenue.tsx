@@ -20,7 +20,9 @@ const PRODUCT_LABEL: Record<string, string> = {
   withdrawal: "Withdrawal to bank / mobile money", deposit: "Deposit (top-up)", funding: "Funding (legacy)",
   cross_border: "Send abroad", payout: "Payout to bank abroad", p2p: "Send to BukkaPay user", payment_link: "Payment link",
   merchant_payment: "Merchant payment (MDR)", card_issuance: "Card issuance", card_maintenance: "Card maintenance (monthly)",
-  card_foreign_transaction: "Card foreign transaction", card_atm_withdrawal: "Card ATM withdrawal", cash_out: "Agent cash-out",
+  card_foreign_transaction: "Card foreign transaction", card_atm_withdrawal: "Card ATM withdrawal", cash_out: "Agent cash-out (customer fee, split with agent)",
+  cash_in: "Cash deposit at an agent (customer fee, split with agent)",
+  fx_payment_link_conversion: "Payment link conversion spread", fx_travel_conversion: "Flight fare conversion spread",
   trade_escrow: "Trade escrow", contribution_payout: "Stokvel payout", account_monthly: "Account fee (retired)",
 }
 
@@ -184,6 +186,10 @@ const LABELS: Record<string, string> = {
   min_spread_bps: "Minimum FX spread (basis points)", max_rate_age_hours: "Pause a pair if its rate is older than (hours)",
   reverse_window_hours: "Round-trip protection window (hours)", max_swaps_per_day: "Max swaps per customer per day",
   feed_enabled: "Live FX feed on", commission_pct: "Agent commission (% of fee)",
+  cash_in_agent_share_pct: "Agent's share of the cash-in fee (%)", cash_out_agent_share_pct: "Agent's share of the cash-out fee (%)",
+  cash_in_commission_bps: "Extra BukkaPay-paid cash-in bonus (basis points)", code_ttl_minutes: "Cash-out code valid for (minutes)",
+  max_code_attempts: "Wrong codes before an agent is locked out", cash_daily_limit_kyc1: "AML: daily cash limit, basic KYC",
+  cash_daily_limit_kyc2: "AML: daily cash limit, verified", cash_daily_limit_kyc3: "AML: daily cash limit, fully verified",
 }
 
 function Policy() {

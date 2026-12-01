@@ -289,6 +289,7 @@ FEE_PRODUCTS = (
     # dual wallets & local rails (LB <-> IB moves, Yellow Card deposit / withdrawal conversion)
     "move_lb_to_ib", "move_ib_to_lb", "fx_deposit_conversion", "fx_withdrawal_conversion", "deposit",
     "fx_payment_link_conversion", "fx_travel_conversion",
+    "cash_in",  # customer fee for depositing cash at an agent (split with the agent)
     # "account_monthly" is retired: customers have no billing plan (merchants subscribe to plans).
 )
 

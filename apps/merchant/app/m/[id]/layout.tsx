@@ -73,7 +73,7 @@ export default function MerchantLayout({ children }: { children: ReactNode }) {
             <TillSoundToggle />
             <button className="text-xs font-semibold text-ink-muted hover:text-red-600" onClick={() => void signOut()}>Sign out</button>
           </div>
-          <div className="hidden lg:block p-4 mt-auto space-y-3">
+          <div className="hidden lg:flex lg:flex-col lg:items-start p-4 mt-auto gap-3">
             <ThemeToggle />
             <TillSoundToggle />
             <button className="text-xs text-ink-muted hover:text-red-600" onClick={() => void signOut()}>Sign out</button>

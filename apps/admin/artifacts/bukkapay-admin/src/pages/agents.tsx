@@ -8,7 +8,7 @@ import {
 type Agent = {
   id: string; merchantId: string; status: string; displayName: string; address: string; city?: string
   country: string; currency: string; phone?: string; openingHours?: string; dailyLimit: string
-  approvedAt?: string; createdAt: string
+  approvedAt?: string; createdAt: string; agentType?: string
 }
 
 type AgentTx = {
@@ -30,7 +30,7 @@ export default function AgentsPage() {
   return (
     <Page
       title="Cash agents"
-      subtitle="Verified businesses where customers deposit cash (cash-in from the agent's float) and collect cash with a one-time code (cash-out). Only KYB-approved businesses can be activated."
+      subtitle="Verified businesses where customers deposit cash (cash-in from the agent's float) and collect cash with a one-time code (cash-out). Only registered businesses (SMEs, businesses, supermarkets, money markets) with approved business verification can be activated. Each cash-in / cash-out fee (price rules cash_in / cash_out under Revenue & pricing) is split with the agent (Policy → agents). AML: cash limits per KYC level, self-dealing blocked, CTR cases at the FIC threshold."
     >
       <div className="grid grid-cols-3 gap-3">
         <Stat label="Waiting for approval" value={count("pending")} tone="warn" />
@@ -46,6 +46,8 @@ export default function AgentsPage() {
         rows={data} loading={isLoading} error={error} rowKey={(a) => a.id} empty="No agents yet. Businesses apply from their merchant dashboard."
         columns={[
           { header: "Agent", cell: (a) => <div><p className="font-semibold">{a.displayName}</p><p className="text-xs text-muted-foreground">{a.address}{a.city ? `, ${a.city}` : ""}</p></div> },
+          { header: "Type", cell: (a) => ({ sme: "Registered SME", business: "Registered business", supermarket: "Supermarket",
+                                              money_market: "Money market" } as Record<string, string>)[a.agentType ?? ""] ?? a.agentType ?? "—" },
           { header: "Country", cell: (a) => `${a.country} · ${a.currency}` },
           { header: "Contact", cell: (a) => <div className="text-xs"><p>{a.phone ?? "—"}</p><p className="text-muted-foreground">{a.openingHours ?? ""}</p></div> },
           { header: "Daily limit", cell: (a) => money(a.dailyLimit, a.currency) },

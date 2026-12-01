@@ -95,6 +95,7 @@ class MerchantTransactionType(StrEnum):
     PAYMENT = "payment"
     REFUND = "refund"
     WITHDRAWAL = "withdrawal"
+    DEPOSIT = "deposit"  # float top-up by bank deposit (cash agents)
 
 
 class MerchantTransactionStatus(StrEnum):

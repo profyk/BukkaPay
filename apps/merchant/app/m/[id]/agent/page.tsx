@@ -1,18 +1,27 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useParams } from "next/navigation"
 import { api } from "@/lib/api"
 import { can, useData } from "@/lib/hooks"
 import { money, when } from "@/lib/format"
-import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Stat, Table, PasswordInput } from "@/components/ui"
+import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Select, Stat, Table, PasswordInput } from "@/components/ui"
 import { useMerchant } from "@/components/merchant-context"
 
 type Agent = {
   id: string; name: string; address: string; city?: string; country: string; currency: string; phone?: string
   openingHours?: string; latitude?: string; longitude?: string; status: string; dailyLimit: string; approvedAt?: string
+  agentType?: string; agentTypeLabel?: string
 }
-type AgentInfo = { agent: Agent | null; eligible?: boolean; float?: string; todayVolume?: string }
+type Earn = { count: number; earned: string; volume: string }
+type AgentInfo = {
+  agent: Agent | null; eligible?: boolean; kybStatus?: string; verificationTier?: string; float?: string; todayVolume?: string
+  earnings?: { today: Record<"cash_in" | "cash_out", Earn>; last30Days: Record<"cash_in" | "cash_out", Earn>; todayTotal: string; monthTotal: string }
+}
+const AGENT_TYPES: [string, string][] = [
+  ["sme", "Registered SME"], ["business", "Registered business / retail chain"], ["supermarket", "Supermarket"],
+  ["money_market", "Money market / money-transfer counter"],
+]
 type Tx = {
   id: string; reference: string; kind: string; status: string; currency: string; amount: string; fee: string
   commission: string; createdAt: string; completedAt?: string; customerName?: string
@@ -31,13 +40,15 @@ export default function AgentPage() {
     <>
       <PageHeader
         title="Cash agent"
-        subtitle="Serve BukkaPay customers with cash. Cash-in: a customer gives you cash and you send it to their wallet from your balance (you earn a commission). Cash-out: a customer shows a one-time code and you hand over cash (you keep part of their fee)."
+        subtitle="Earn on every customer you serve. Each cash-in and cash-out carries a small fee (R10 in South Africa) that you share 50/50 with BukkaPay. Cash-in: take the customer's cash plus the fee and send the money to their wallet from your float. Cash-out: enter their one-time code and hand over the cash. Open to registered businesses: SMEs, supermarkets, retail chains and money markets."
       />
       {info.error && <Notice tone="error">{info.error}</Notice>}
       {info.data && !agent && (
         info.data.eligible
           ? (can(merchant?.role, "settings") ? <ApplyForm id={id} onDone={reloadAll} /> : <Notice tone="info">Ask the business owner or an admin to apply.</Notice>)
-          : <Notice tone="warn">Complete business verification first. Only verified businesses can become cash agents.</Notice>
+          : <Notice tone="warn">{info.data.verificationTier === "individual"
+              ? "Cash agents must be registered businesses (SMEs, businesses, supermarkets, money markets). Upgrade your verification with your company registration to apply."
+              : "Complete business verification (with your company registration) first. You can apply while it's being reviewed."}</Notice>
       )}
       {agent && (
         <div className="space-y-6">
@@ -47,8 +58,20 @@ export default function AgentPage() {
             <Stat label="Status" value={<Badge value={agent.status} />} />
             <Stat label="Float (your balance)" value={money(info.data?.float, agent.currency)} sub="Cash-ins are paid from this" />
             <Stat label="Last 24 hours" value={money(info.data?.todayVolume, agent.currency)} sub={`Limit ${money(agent.dailyLimit, agent.currency)}`} />
-            <Stat label="Location" value={<span className="text-base">{agent.city ?? "—"}</span>} sub={agent.address} />
+            <Stat label="Location" value={<span className="text-base">{agent.city ?? "—"}</span>} sub={`${agent.agentTypeLabel ?? ""} · ${agent.address}`} />
           </div>
+          {info.data?.earnings && (
+            <div className="grid sm:grid-cols-3 gap-4">
+              <Stat label="Earned today" value={money(info.data.earnings.todayTotal, agent.currency)}
+                    sub={`${info.data.earnings.today.cash_in.count} cash-ins · ${info.data.earnings.today.cash_out.count} cash-outs`} />
+              <Stat label="Earned last 30 days" value={money(info.data.earnings.monthTotal, agent.currency)}
+                    sub={`${info.data.earnings.last30Days.cash_in.count + info.data.earnings.last30Days.cash_out.count} customers served`} />
+              <Stat label="Cash handled (30 days)"
+                    value={money(String(Number(info.data.earnings.last30Days.cash_in.volume) + Number(info.data.earnings.last30Days.cash_out.volume)), agent.currency)}
+                    sub="Deposits + withdrawals" />
+            </div>
+          )}
+          {can(merchant?.role, "finance") && <FloatTopUp id={id} currency={agent.currency} onDone={reloadAll} />}
           {agent.status === "active" && can(merchant?.role, "collect") && (
             <div className="grid lg:grid-cols-2 gap-6">
               <CashIn id={id} currency={agent.currency} onDone={reloadAll} />
@@ -87,6 +110,7 @@ function ApplyForm({ id, agent, onDone }: { id: string; agent?: Agent; onDone: (
   const [f, setF] = useState({
     displayName: agent?.name ?? "", address: agent?.address ?? "", city: agent?.city ?? "", phone: agent?.phone ?? "",
     openingHours: agent?.openingHours ?? "", latitude: agent?.latitude ?? "", longitude: agent?.longitude ?? "",
+    agentType: agent?.agentType ?? "sme",
   })
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -96,7 +120,7 @@ function ApplyForm({ id, agent, onDone }: { id: string; agent?: Agent; onDone: (
     try {
       await api(`/merchants/${id}/agent`, { method: "POST", json: {
         displayName: f.displayName, address: f.address, city: f.city || null, phone: f.phone || null,
-        openingHours: f.openingHours || null,
+        openingHours: f.openingHours || null, agentType: f.agentType,
         latitude: f.latitude ? Number(f.latitude) : null, longitude: f.longitude ? Number(f.longitude) : null,
       } })
       onDone()
@@ -110,6 +134,11 @@ function ApplyForm({ id, agent, onDone }: { id: string; agent?: Agent; onDone: (
       <p className="font-semibold mb-3">{agent ? "Agent details" : "Become a BukkaPay cash agent"}</p>
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Name customers will see"><Input value={f.displayName} onChange={(e) => set("displayName", e.target.value)} /></Field>
+        <Field label="Type of business">
+          <Select value={f.agentType} onChange={(e) => set("agentType", e.target.value)}>
+            {AGENT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Select>
+        </Field>
         <Field label="Phone"><Input value={f.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
         <Field label="Street address"><Input value={f.address} onChange={(e) => set("address", e.target.value)} /></Field>
         <Field label="Town / city"><Input value={f.city} onChange={(e) => set("city", e.target.value)} /></Field>
@@ -137,6 +166,15 @@ function CashIn({ id, currency, onDone }: { id: string; currency: string; onDone
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: "error" | "success"; text: string } | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [quote, setQuote] = useState<{ fee: string; customerPays: string; agentEarns: string; floatNeeded: string } | null>(null)
+  useEffect(() => {
+    setQuote(null)
+    if (!(Number(amount) > 0)) return
+    const t = setTimeout(() => {
+      api<any>(`/merchants/${id}/agent/cash-in/quote?amount=${encodeURIComponent(amount)}`).then(setQuote).catch(() => setQuote(null))
+    }, 350)
+    return () => clearTimeout(t)
+  }, [amount, id])
   const submit = async () => {
     setBusy(true); setMsg(null)
     try {
@@ -148,10 +186,17 @@ function CashIn({ id, currency, onDone }: { id: string; currency: string; onDone
   return (
     <Card>
       <p className="font-semibold">Cash in (deposit)</p>
-      <p className="text-sm text-ink-muted mb-3">Take the customer's cash first, then send the same amount to their wallet.</p>
+      <p className="text-sm text-ink-muted mb-3">Take the customer's cash (amount + fee) first, then send the amount to their wallet.</p>
       <div className="space-y-3">
         <Field label="Customer's wallet ID or username"><Input value={customer} onChange={(e) => { setCustomer(e.target.value); setConfirming(false) }} /></Field>
         <Field label={`Amount (${currency})`}><Input inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setConfirming(false) }} /></Field>
+        {quote && Number(amount) > 0 && (
+          <div className="rounded-xl bg-brand-50 dark:bg-white/5 p-3 text-sm space-y-1">
+            <p><b>Take {money(quote.customerPays, currency)} cash</b> from the customer ({money(amount, currency)} + {money(quote.fee, currency)} fee)</p>
+            <p>They get {money(amount, currency)} in their wallet · <b>you earn {money(quote.agentEarns, currency)}</b></p>
+            <p className="text-xs text-ink-muted">Uses {money(quote.floatNeeded, currency)} of your float (the amount + BukkaPay's half of the fee).</p>
+          </div>
+        )}
         {confirming && <Field label="Your PIN"><PasswordInput inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>}
       </div>
       {!confirming
@@ -194,6 +239,38 @@ function CashOut({ id, onDone }: { id: string; onDone: () => void }) {
         </div>
       )}
       {msg && <div className="mt-3"><Notice tone="error">{msg}</Notice></div>}
+    </Card>
+  )
+}
+
+
+function FloatTopUp({ id, currency, onDone }: { id: string; currency: string; onDone: () => void }) {
+  const [amount, setAmount] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<{ reference: string; redirectUrl?: string | null; bankInfo?: Record<string, string> | null } | null>(null)
+  const [msg, setMsg] = useState<{ tone: "error" | "success" | "info"; text: string } | null>(null)
+  const start = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      const r = await api<any>(`/merchants/${id}/float/topup`, { method: "POST", json: { amount } })
+      setPending(r)
+      if (r.redirectUrl) window.open(r.redirectUrl, "_blank", "noopener")
+      setMsg({ tone: "info", text: `Deposit ${r.reference} started. Your float updates as soon as the bank confirms.` })
+      onDone()
+    } catch (e: any) { setMsg({ tone: "error", text: e.message }) } finally { setBusy(false) }
+  }
+  return (
+    <Card>
+      <p className="font-semibold">Top up your float</p>
+      <p className="text-sm text-ink-muted mb-3">Cash-ins are paid from your float. Add money by bank deposit (Instant EFT); cash-outs also add to it.</p>
+      <div className="flex flex-wrap gap-2 items-end">
+        <Field label={`Amount (${currency})`}><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="1000" /></Field>
+        <Button disabled={busy || !(Number(amount) >= 50)} onClick={start}>{busy ? "Starting…" : "Deposit by bank"}</Button>
+      </div>
+      {pending?.bankInfo && !pending.redirectUrl && (
+        <div className="mt-3 text-sm">{Object.entries(pending.bankInfo).map(([k, v]) => <p key={k}><span className="text-ink-muted">{k}:</span> {String(v)}</p>)}</div>
+      )}
+      {msg && <div className="mt-3"><Notice tone={msg.tone as any}>{msg.text}</Notice></div>}
     </Card>
   )
 }

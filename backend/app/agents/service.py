@@ -33,6 +33,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents import aml
 from app.core import crypto
 from app.core.errors import ApiError
 from app.ledger import accounts as ledger_accounts
@@ -68,12 +69,27 @@ async def _commission_expense(db, currency: str):
 # ─── agents ─────────────────────────────────────────────────────────────────
 
 
+# Only registered businesses may be cash agents (they handle other people's cash: AML and FIC duties).
+AGENT_TYPES = {
+    "sme": "Registered SME", "business": "Registered business / retail chain", "supermarket": "Supermarket",
+    "money_market": "Money market / money-transfer counter",
+}
+
+
 async def apply(db: AsyncSession, merchant: Merchant, *, display_name: str, address: str, city: str | None,
-                phone: str | None, opening_hours: str | None, latitude=None, longitude=None) -> Agent:
-    if merchant.kyb_status != "approved":
-        raise ApiError("Complete business verification before becoming a cash agent", status_code=403)
+                phone: str | None, opening_hours: str | None, latitude=None, longitude=None,
+                agent_type: str | None = None) -> Agent:
+    # Registered businesses only (SMEs, businesses, supermarkets, money markets): full business verification
+    # with a registration certificate. They can apply while it's under review; an admin activates them once approved.
+    if merchant.verification_tier == "individual" or merchant.kyb_status not in ("approved", "pending"):
+        raise ApiError("Cash agents must be registered businesses (SMEs, businesses, supermarkets, money markets). "
+                       "Complete business verification with your company registration first.", status_code=403)
     existing = (await db.execute(select(Agent).where(Agent.merchant_id == merchant.id))).scalar_one_or_none()
     agent = existing or Agent(merchant_id=merchant.id, status="pending")
+    agent_type = (agent_type or "sme").strip().lower()
+    if agent_type not in AGENT_TYPES:
+        raise ApiError("Choose what kind of agent you are: " + ", ".join(AGENT_TYPES.values()))
+    agent.agent_type = agent_type
     agent.display_name = display_name.strip()[:80]
     agent.address = address.strip()[:300]
     agent.city = (city or "").strip()[:60] or None
@@ -92,6 +108,11 @@ async def apply(db: AsyncSession, merchant: Merchant, *, display_name: str, addr
 async def set_status(db: AsyncSession, agent: Agent, status: str, *, actor: str) -> Agent:
     if status not in ("active", "suspended", "pending"):
         raise ApiError("status must be active, suspended or pending")
+    if status == "active":
+        merchant = await db.get(Merchant, agent.merchant_id)
+        if merchant is None or merchant.kyb_status != "approved" or merchant.verification_tier == "individual":
+            raise ApiError("Only a registered business with approved business verification can be activated",
+                           status_code=409)
     agent.status = status
     if status == "active":
         agent.approved_at, agent.approved_by = datetime.now(UTC), actor
@@ -127,6 +148,29 @@ async def nearby(db: AsyncSession, *, country: str | None, city: str | None) -> 
 # ─── cash-in ────────────────────────────────────────────────────────────────
 
 
+async def quote_cash_in(db: AsyncSession, agent: Agent, customer: User | None, amount: Decimal, *,
+                        policy: dict | None = None) -> dict:
+    """The customer hands over amount + fee in cash; the agent keeps its share of the fee."""
+    policy = policy or await get_setting(db, "agents")
+    country = customer.residence_country if customer else agent.country
+    fee = (await fees.compute(db, "cash_in", amount, currency=agent.currency, country=country)).fee
+    agent_earns = (fee * Decimal(policy["cash_in_agent_share_pct"]) / 100).quantize(CENT, ROUND_HALF_UP)
+    return {"fee": fee, "agent_earns": agent_earns, "ours": fee - agent_earns, "customer_pays": amount + fee,
+            "float_needed": amount + fee - agent_earns}
+
+
+async def earnings(db: AsyncSession, agent: Agent, *, since: datetime) -> dict:
+    rows = (await db.execute(select(AgentTransaction.kind, func.count(), func.coalesce(func.sum(AgentTransaction.commission), 0),
+                                    func.coalesce(func.sum(AgentTransaction.amount), 0))
+                             .where(AgentTransaction.agent_id == agent.id, AgentTransaction.status == "completed",
+                                    AgentTransaction.completed_at >= since).group_by(AgentTransaction.kind))).all()
+    out = {"cash_in": {"count": 0, "earned": Decimal(0), "volume": Decimal(0)},
+           "cash_out": {"count": 0, "earned": Decimal(0), "volume": Decimal(0)}}
+    for kind, n, earned, vol in rows:
+        out[kind] = {"count": n, "earned": Decimal(earned), "volume": Decimal(vol)}
+    return out
+
+
 async def cash_in(db: AsyncSession, agent: Agent, *, customer: User, amount: Decimal, served_by) -> AgentTransaction:
     if amount <= 0:
         raise ApiError("Enter an amount")
@@ -135,17 +179,25 @@ async def cash_in(db: AsyncSession, agent: Agent, *, customer: User, amount: Dec
     from app.services.wallet_service import get_or_create_currency_card
 
     wallet = await get_or_create_currency_card(db, customer.id, agent.currency)
+    await aml.preflight(db, customer=customer, amount=amount, kind="cash_in", currency=agent.currency, agent=agent,
+                        policy=await get_setting(db, "agents"))
     await limits.check(db, customer, "funding", amount, currency=agent.currency, country=customer.residence_country)
     if await volume_today(db, agent) + amount > agent.daily_limit:
         raise ApiError("This agent has reached today's limit", status_code=409)
     policy = await get_setting(db, "agents")
-    commission = (amount * Decimal(policy["cash_in_commission_bps"]) / Decimal(10_000)).quantize(CENT, ROUND_HALF_UP)
+    q = await quote_cash_in(db, agent, customer, amount, policy=policy)
+    bonus = (amount * Decimal(policy.get("cash_in_commission_bps", 0)) / Decimal(10_000)).quantize(CENT, ROUND_HALF_UP)
+    commission = q["agent_earns"] + bonus
     merchant = await db.get(Merchant, agent.merchant_id)
     agent_acct = await ledger_accounts.merchant_account(db, merchant, agent.currency)
-    legs = [posting.debit(agent_acct, amount), posting.credit(await ledger_accounts.wallet_account(db, wallet), amount)]
-    if commission > 0:
-        legs += [posting.debit(await _commission_expense(db, agent.currency), commission),
-                 posting.credit(agent_acct, commission)]
+    # The agent takes amount + fee in cash; their float pays the customer's wallet the amount, plus our half
+    # of the fee (they keep their half in cash).
+    legs = [posting.debit(agent_acct, amount + q["ours"]),
+            posting.credit(await ledger_accounts.wallet_account(db, wallet), amount)]
+    if q["ours"] > 0:
+        legs.append(posting.credit(await chart.sys_account(db, "SYS_REVENUE_AGENT_FEES", agent.currency), q["ours"]))
+    if bonus > 0:
+        legs += [posting.debit(await _commission_expense(db, agent.currency), bonus), posting.credit(agent_acct, bonus)]
     try:
         entry = await posting.post(db, kind="agent_cash_in", description=f"Cash-in at {agent.display_name}", legs=legs,
                                    details={"agent_id": str(agent.id), "customer_id": str(customer.id)})
@@ -153,7 +205,7 @@ async def cash_in(db: AsyncSession, agent: Agent, *, customer: User, amount: Dec
         raise ApiError("Your agent float is too low for this cash-in. Top up your BukkaPay business balance first.",
                        status_code=402) from e
     tx = AgentTransaction(reference=_ref("CI"), kind="cash_in", status="completed", agent_id=agent.id, user_id=customer.id,
-                          wallet_card_id=wallet.id, currency=agent.currency, amount=amount, fee=Decimal(0),
+                          wallet_card_id=wallet.id, currency=agent.currency, amount=amount, fee=q["fee"],
                           commission=commission, journal_entry_id=entry.id, served_by=served_by,
                           completed_at=datetime.now(UTC), details={})
     db.add(tx)
@@ -161,9 +213,12 @@ async def cash_in(db: AsyncSession, agent: Agent, *, customer: User, amount: Dec
                        category="topup", amount=amount, type=TransactionType.CREDIT, icon="cash"))
     await notification_service.create_notification(
         db, customer.id, NotificationType.SUCCESS, "Cash deposited",
-        f"{agent.currency} {amount:.2f} added to your wallet at {agent.display_name}. Ref {tx.reference}.",
+        f"{agent.currency} {amount:.2f} added to your wallet at {agent.display_name}"
+        + (f" (agent fee {agent.currency} {q['fee']:.2f} paid in cash)" if q["fee"] else "") + f". Ref {tx.reference}.",
         related_type="transfer",
     )
+    await aml.monitor(db, customer=customer, agent=agent, amount=amount, kind="cash_in", currency=agent.currency,
+                      reference=tx.reference)
     await compliance.evaluate(db, user=customer, amount=amount, currency=agent.currency, kind="agent_cash_in",
                               reference=tx.reference)
     await db.flush()
@@ -198,6 +253,8 @@ async def request_cash_out(db: AsyncSession, user: User, wallet: WalletCard, amo
         raise ApiError("Enter an amount")
     if (user.kyc_level or 0) < 1:
         raise ApiError("Verify your identity to withdraw cash", status_code=403)
+    await aml.preflight(db, customer=user, amount=amount, kind="cash_out", currency=wallet.currency,
+                        policy=await get_setting(db, "agents"))
     await limits.check(db, user, "withdrawal", amount, currency=wallet.currency, country=user.residence_country)
     fee = await quote_cash_out(db, user, wallet, amount)
     await funds.require(db, wallet, amount + fee, what="withdraw cash")
@@ -265,13 +322,14 @@ async def complete_cash_out(db: AsyncSession, agent: Agent, *, code: str, served
         raise ApiError(f"This withdrawal is in {tx.currency}; you can only pay out {agent.currency}", status_code=409)
     if await volume_today(db, agent) + tx.amount > agent.daily_limit:
         raise ApiError("You've reached today's cash-out limit", status_code=409)
+    await aml.self_dealing(db, agent, await db.get(User, tx.user_id))  # before any money moves
     agent_share = (tx.fee * Decimal(policy["cash_out_agent_share_pct"]) / 100).quantize(CENT, ROUND_HALF_UP)
     ours = tx.fee - agent_share
     merchant = await db.get(Merchant, agent.merchant_id)
     legs = [posting.debit(await _hold_account(db, tx.currency), tx.amount + tx.fee),
             posting.credit(await ledger_accounts.merchant_account(db, merchant, tx.currency), tx.amount + agent_share)]
     if ours > 0:
-        legs.append(posting.credit(await chart.sys_account(db, "SYS_REVENUE_CASHOUT", tx.currency), ours))
+        legs.append(posting.credit(await chart.sys_account(db, "SYS_REVENUE_AGENT_FEES", tx.currency), ours))
     entry = await posting.post(db, kind="agent_cash_out", description=f"Cash-out at {agent.display_name}", legs=legs,
                                details={"agent_id": str(agent.id), "reference": tx.reference})
     tx.status, tx.agent_id, tx.commission, tx.journal_entry_id = "completed", agent.id, agent_share, entry.id
@@ -283,6 +341,8 @@ async def complete_cash_out(db: AsyncSession, agent: Agent, *, code: str, served
         related_type="transfer",
     )
     customer = await db.get(User, tx.user_id)
+    await aml.monitor(db, customer=customer, agent=agent, amount=tx.amount, kind="cash_out", currency=tx.currency,
+                      reference=tx.reference)
     await compliance.evaluate(db, user=customer, amount=tx.amount, currency=tx.currency, kind="agent_cash_out",
                               reference=tx.reference)
     await db.flush()

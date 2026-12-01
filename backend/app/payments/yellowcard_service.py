@@ -341,7 +341,10 @@ async def apply_webhook(db: AsyncSession, payload: dict) -> str:
             (FundingRequest.provider_reference == provider_id) | (FundingRequest.reference == sequence_id))
             .with_for_update())).scalar_one_or_none()
         if funding is None:
-            return "unknown_collection"
+            from app.payments import merchant_payouts
+
+            handled = await merchant_payouts.apply_topup_event(db, sequence_id, status)
+            return handled if handled is not None else "unknown_collection"
         if status == "complete":
             usd, local = await _amounts(payload, "collection", provider_id)
             await complete_topup(db, funding, usd=usd, local_amount=local if local is not None else funding.amount)

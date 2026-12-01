@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { fetchCards } from "../lib/api";
 import {
-  cancelCashOut, fetchAgentTransactions, fetchAgents, quoteCashOut, requestCashOut, type AgentTx, type CashOutQuote,
+  cancelCashOut, fetchAgentTransactions, fetchAgents, quoteCashIn, quoteCashOut, requestCashOut, type AgentTx, type CashOutQuote,
 } from "../lib/agents";
 import { useTheme } from "../lib/ThemeContext";
 import { useToast } from "../hooks/use-toast";
@@ -203,11 +203,16 @@ function Deposit() {
   const { toast } = useToast();
   const { data: me } = useQuery<any>({ queryKey: ["/api/auth/me"] });
   const id = me?.walletId ?? me?.username ?? "";
+  const [amount, setAmount] = useState("");
+  const { data: q } = useQuery({
+    queryKey: ["cash-in-quote", amount], enabled: Number(amount) > 0,
+    queryFn: () => quoteCashIn(Number(amount).toFixed(2)),
+  });
   return (
     <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <Text style={[st.label, { color: colors.textMuted }]}>Deposit cash</Text>
       <Text style={{ color: colors.text, marginTop: 6, lineHeight: 20 }}>
-        1. Go to any BukkaPay agent.{"\n"}2. Give them your wallet ID below and the cash.{"\n"}3. The money is in your wallet straight away. Deposits are free.
+        1. Go to any BukkaPay agent (registered shops, supermarkets, money markets).{"\n"}2. Give them your wallet ID below and the cash plus the agent fee.{"\n"}3. The money is in your wallet straight away.
       </Text>
       <TouchableOpacity style={[st.walletId, { borderColor: PRIMARY }]} onPress={async () => { await Clipboard.setStringAsync(id); toast({ title: "Wallet ID copied" }); }}
         accessibilityLabel="Copy wallet ID">
@@ -215,6 +220,15 @@ function Deposit() {
         <Text style={{ color: colors.text, fontSize: 22, fontWeight: "800", letterSpacing: 1 }}>{id || "…"}</Text>
         <Text style={{ color: PRIMARY, fontWeight: "600", marginTop: 4 }}>Tap to copy</Text>
       </TouchableOpacity>
+      <Text style={[st.label, { color: colors.textMuted, marginTop: 14 }]}>How much do you want to deposit?</Text>
+      <TextInput value={amount} onChangeText={(t) => setAmount(t.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad" placeholder="0.00"
+        placeholderTextColor={colors.textMuted} style={[st.amount, { color: colors.text, borderColor: colors.border }]} accessibilityLabel="Amount to deposit" />
+      {q && Number(amount) > 0 && (
+        <Text style={{ color: colors.text, marginTop: 8 }}>
+          Hand the agent <Text style={{ fontWeight: "800" }}>{q.currency} {q.handOver}</Text> in cash: {q.currency} {q.amount} goes into your wallet
+          {Number(q.fee) > 0 ? ` and ${q.currency} ${q.fee} is the agent fee.` : "."}
+        </Text>
+      )}
       <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 10 }}>Count your cash with the agent and wait for the "Cash deposited" notification before you leave.</Text>
     </View>
   );
@@ -245,6 +259,7 @@ function FindAgents() {
       {agents.map((a) => (
         <View key={a.id} style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={{ color: colors.text, fontWeight: "800", fontSize: 16 }}>{a.name}</Text>
+          {(a as any).agentTypeLabel && <Text style={{ color: PRIMARY, fontSize: 12, fontWeight: "700" }}>{(a as any).agentTypeLabel}</Text>}
           <Text style={{ color: colors.textMuted }}>{a.address}{a.city ? `, ${a.city}` : ""}</Text>
           {a.openingHours && <Text style={{ color: colors.textMuted, marginTop: 2 }}>{a.openingHours}</Text>}
           <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>

@@ -78,6 +78,8 @@ SYSTEM_ACCOUNTS: tuple[SystemAccount, ...] = (
                   purpose="Monthly card fees and card transaction fees"),
     SystemAccount("SYS_REVENUE_WITHDRAWAL_FEES", "revenue:withdrawal_fees:{ccy}", "Withdrawal fee revenue",
                   "revenue", purpose="Flat fees on withdrawals to bank or mobile money"),
+    SystemAccount("SYS_REVENUE_AGENT_FEES", "revenue:agent_fees:{ccy}", "Cash agent fees (BukkaPay share)",
+                  "revenue", purpose="BukkaPay's half of cash-in / cash-out fees at agents"),
     SystemAccount("SYS_REVENUE_DEPOSIT_FEES", "revenue:deposit_fees:{ccy}", "Deposit fee revenue", "revenue",
                   purpose="Fees on deposits (0 by default: BukkaPay absorbs the rail's cost)"),
     SystemAccount("SYS_EXPENSE_RAIL_FEES", "expense:rail_fees:{ccy}", "Payment rail costs", "expense",

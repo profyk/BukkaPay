@@ -36,6 +36,7 @@ _SHARED_ROUTES = [re.compile(p) for p in (
     r"^/api/account(/|$)",  # account deletion: personal and business accounts alike
     r"^/api/support(/|$)",  # help desk tickets
     r"^/api/support-chat(/|$)",
+    r"^/api/dev(/|$)",  # test-mode simulators (refused in production)
 )]
 
 

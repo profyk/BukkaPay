@@ -42,8 +42,15 @@ DEFAULTS: dict[str, dict] = {
         "feed_stale_minutes": 10,       # with the feed on, swaps pause if rates are older than this
     },
     "agents": {
-        "cash_in_commission_bps": 50,   # BukkaPay pays the agent 0.5% of cash-in (customer pays nothing)
-        "cash_out_agent_share_pct": 60,  # the agent keeps 60% of the customer's cash-out fee
+        # Cash-in and cash-out each carry a customer fee (fee products cash_in / cash_out, R10 in ZA),
+        # split between the agent and BukkaPay. The agent earns on every customer served.
+        "cash_in_agent_share_pct": 50,
+        "cash_out_agent_share_pct": 50,
+        "cash_in_commission_bps": 0,     # optional extra BukkaPay-paid bonus on cash-in (off)
+        # AML: most cash a customer may deposit (and, separately, withdraw) at agents per 24 h, by KYC level
+        "cash_daily_limit_kyc1": 3000,
+        "cash_daily_limit_kyc2": 25000,
+        "cash_daily_limit_kyc3": 50000,
         "code_ttl_minutes": 30,
         "max_code_attempts": 5,
     },

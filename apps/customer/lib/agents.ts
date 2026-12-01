@@ -29,6 +29,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export const fetchAgents = (city?: string) =>
   call<Agent[]>("GET", `/api/agents${city ? `?city=${encodeURIComponent(city)}` : ""}`);
+export const quoteCashIn = (amount: string) =>
+  call<{ currency: string; amount: string; fee: string; handOver: string }>("GET", `/api/agents/cash-in/quote?amount=${encodeURIComponent(amount)}`);
 export const quoteCashOut = (walletId: string, amount: string) =>
   call<CashOutQuote>("GET", `/api/agents/cash-out/quote?walletId=${walletId}&amount=${encodeURIComponent(amount)}`);
 export const requestCashOut = (walletId: string, amount: string, pin: string) =>
