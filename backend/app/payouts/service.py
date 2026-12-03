@@ -67,8 +67,10 @@ async def _float(db, rail: str, currency: str):
 async def _in_network_user(db, recipient: PayoutRecipient, sender_id) -> User | None:
     if recipient.method != "mobile_wallet" or not recipient.msisdn:
         return None
-    user = (await db.execute(select(User).where(User.phone == recipient.msisdn, User.deleted_at.is_(None),
-                                                User.frozen.is_(False)))).scalars().first()
+    # Only a number its owner proved by SMS code: an unproven copy must not catch the money.
+    user = (await db.execute(select(User).where(User.phone == recipient.msisdn, User.phone_verified_at.is_not(None),
+                                                User.deleted_at.is_(None), User.frozen.is_(False))
+                             .order_by((User.account_type == "personal").desc()))).scalars().first()
     return user if user is not None and user.id != sender_id else None
 
 

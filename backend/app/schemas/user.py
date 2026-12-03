@@ -12,6 +12,7 @@ class UserAuthPayload(CamelModel):
     email: str
     username: str
     phone: str | None
+    phone_verified: bool = False
     country_code: str | None
     loyalty_points: int
     biometric_enabled: bool
@@ -42,6 +43,7 @@ class UserMePayload(CamelModel):
     email: str
     username: str
     phone: str | None
+    phone_verified: bool = False
     country_code: str | None
     loyalty_points: int
     biometric_enabled: bool
@@ -51,6 +53,9 @@ class UserMePayload(CamelModel):
     preferred_language: str = "en"
     avatar: str | None
     frozen: bool
+    verified: bool = False  # email confirmed
+    account_type: str = "personal"
+    has_password: bool = True
 
 
 class UserProfilePayload(CamelModel):
@@ -62,6 +67,7 @@ class UserProfilePayload(CamelModel):
     email: str
     username: str
     phone: str | None
+    phone_verified: bool = False
     country_code: str | None
     loyalty_points: int
     biometric_enabled: bool
@@ -149,6 +155,25 @@ class UpdateProfileRequest(CamelModel):
     name: str | None = None
     phone: str | None = None
     avatar: str | None = None
+
+
+class PhoneCodeRequest(CamelModel):
+    phone: str | None = None  # a new number; omit to verify the one on the account
+    pin: str | None = None  # needed to replace a verified number
+
+
+class PhoneVerifyRequest(CamelModel):
+    code: str
+
+
+class EmailChangeRequest(CamelModel):
+    new_email: str
+    password: str | None = None  # accounts with a password
+    pin: str | None = None  # Google/Apple accounts without a password
+
+
+class EmailChangeVerifyRequest(CamelModel):
+    code: str
 
 
 class SetPinRequest(CamelModel):

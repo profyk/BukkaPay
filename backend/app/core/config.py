@@ -159,6 +159,16 @@ class Settings(BaseSettings):
     # FATF "call for action" jurisdictions; transfers touching them are flagged.
     high_risk_countries: str = Field(default="KP,IR,MM", alias="HIGH_RISK_COUNTRIES")
     resend_from_email: str | None = Field(default="noreply@bukkapay.com", alias="RESEND_FROM_EMAIL")
+    # SMS (mobile number verification codes) via BulkSMS: an API token from BulkSMS →
+    # Settings → API Tokens. Sender ID is optional (needs BulkSMS approval); without one
+    # messages go from a BulkSMS reply number. Routing group: ECONOMY / STANDARD / PREMIUM.
+    bulksms_token_id: str | None = Field(default=None, alias="BULKSMS_TOKEN_ID")
+    bulksms_token_secret: str | None = Field(default=None, alias="BULKSMS_TOKEN_SECRET")
+    bulksms_sender: str | None = Field(default=None, alias="BULKSMS_SENDER")
+    bulksms_routing_group: str | None = Field(default=None, alias="BULKSMS_ROUTING_GROUP")
+    # Secret part of the delivery-report URL set in BulkSMS → Settings → Webhooks
+    # (BulkSMS doesn't sign webhooks): {API_BASE_URL}/api/webhooks/bulksms/<secret>.
+    bulksms_webhook_secret: str | None = Field(default=None, alias="BULKSMS_WEBHOOK_SECRET")
     # Help desk: replies come from (and customers write to) this address; inbound mail is
     # POSTed to /api/webhooks/support-email signed with SUPPORT_INBOUND_SECRET.
     support_email: str = Field(default="support@bukkapay.com", alias="SUPPORT_EMAIL")

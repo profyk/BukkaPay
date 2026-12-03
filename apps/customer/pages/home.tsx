@@ -7,23 +7,31 @@ import TransactionList from "../components/TransactionList";
 import ActionButtons from "../components/ActionButtons";
 import AppBar from "../components/AppBar";
 import PushPrompt from "../components/PushPrompt";
+import PhoneCodeModal from "../components/PhoneCodeModal";
 import DualWalletHeader from "../components/DualWalletHeader";
 import { fetchCards, fetchTransactions } from "../lib/api";
 import { mapCardFromAPI, mapTransactionFromAPI } from "../lib/mappers";
-import { authEvents, getCurrentUser } from "../lib/auth";
+import { authEvents, getCurrentUser, refreshCurrentUser } from "../lib/auth";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 
 export default function Home() {
   const { colors } = useTheme();
   const [userName, setUserName] = useState("");
+  // Unconfirmed mobile number: nobody can pay this account by number until it is confirmed.
+  const [phone, setPhone] = useState<{ number: string | null; verified: boolean } | null>(null);
+  const [confirmingPhone, setConfirmingPhone] = useState(false);
 
   useEffect(() => {
     const load = async () => {
       const user = await getCurrentUser();
-      if (user) setUserName(user.name);
+      if (user) {
+        setUserName(user.name);
+        setPhone({ number: user.phone ?? null, verified: !!user.phoneVerified });
+      }
     };
     load();
+    refreshCurrentUser().catch(() => {});  // saved locally; the listener below picks it up
     authEvents.on("authStateChanged", load);
     return () => { authEvents.off("authStateChanged", load); };
   }, []);
@@ -51,6 +59,14 @@ export default function Home() {
   return (
     <View style={[styles.outerContainer, { backgroundColor: colors.background }]}>
       <AppBar />
+      <PhoneCodeModal
+        visible={confirmingPhone}
+        phone={phone?.number}
+        allowChange={!phone?.number}
+        laterLabel="Not now"
+        onLater={() => setConfirmingPhone(false)}
+        onVerified={() => setConfirmingPhone(false)}
+      />
       <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.contentContainer}>
         <View style={styles.section}>
         {cardsLoading && <View style={[styles.skeleton, { backgroundColor: colors.surface }]} />}
@@ -87,6 +103,19 @@ export default function Home() {
             </TouchableOpacity>
           </View>
         )}
+        {phone && !phone.verified && (
+          <TouchableOpacity onPress={() => setConfirmingPhone(true)} accessibilityRole="button"
+            style={[styles.phoneBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Ionicons name="phone-portrait-outline" size={22} color="#7C3AED" />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: "700" }}>{phone.number ? "Confirm your mobile number" : "Add your mobile number"}</Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }}>
+                So friends can pay you by your number. We'll text you a code.
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          </TouchableOpacity>
+        )}
         {mainCard && <PushPrompt />}
       </View>
 
@@ -119,6 +148,7 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
+  phoneBanner: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 16, borderWidth: 1, marginTop: 12 },
   switcher: { flexDirection: "row", borderRadius: 999, padding: 4, marginBottom: 12, gap: 4 },
   switchChip: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 999 },
   outerContainer: {

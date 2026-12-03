@@ -127,6 +127,7 @@ class AdminUserRow(CamelModel):
     email: str
     username: str
     phone: str | None
+    phone_verified: bool = False
     country_code: str | None
     avatar: str | None
     biometric_enabled: bool
@@ -156,6 +157,11 @@ class UpdateUserRequest(CamelModel):
     email: str | None = None
     phone: str | None = None
     verified: bool | None = None
+
+
+class ChangeContactRequest(CamelModel):
+    email: str | None = None
+    phone: str | None = None
 
 
 class FreezeUserRequest(CamelModel):

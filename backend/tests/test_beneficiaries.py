@@ -2,7 +2,7 @@
 import pytest
 from httpx import AsyncClient
 
-from tests.conftest import TEST_PIN, unique_email, unique_phone, unique_username
+from tests.conftest import TEST_PIN, unique_email, unique_phone, unique_username, verify_phone
 
 pytestmark = pytest.mark.asyncio
 
@@ -14,6 +14,10 @@ def _local(e164: str) -> str:
 
 async def test_lookup_by_phone_international_and_local(client: AsyncClient, user: dict, other_user: dict):
     phone = other_user["user"]["phone"]
+    # Not found until its owner proves the number with the texted code.
+    r = await client.get(f"/api/wallet/lookup/{phone}", headers=user["headers"])
+    assert r.status_code == 404
+    await verify_phone(client, other_user)
     for typed in (phone, _local(phone), "00" + phone[1:]):
         r = await client.get(f"/api/wallet/lookup/{typed}", headers=user["headers"])
         assert r.status_code == 200, (typed, r.text)
@@ -43,6 +47,7 @@ async def test_numeric_username_cannot_capture_a_phone_send(client: AsyncClient,
 
 
 async def test_send_money_to_phone_number(client: AsyncClient, funded_user: dict, other_user: dict):
+    await verify_phone(client, other_user)
     r = await client.post("/api/transfer", json={
         "pin": TEST_PIN, "fromCardId": funded_user["card_id"], "toUserId": _local(other_user["user"]["phone"]),
         "amount": "25.00"}, headers=funded_user["headers"])
@@ -52,6 +57,7 @@ async def test_send_money_to_phone_number(client: AsyncClient, funded_user: dict
 
 async def test_beneficiaries_add_list_update_remove(client: AsyncClient, funded_user: dict, other_user: dict):
     h = funded_user["headers"]
+    await verify_phone(client, other_user)
     r = await client.post("/api/beneficiaries", json={"identifier": other_user["user"]["phone"], "nickname": "Sis"},
                           headers=h)
     assert r.status_code == 201, r.text
@@ -109,12 +115,11 @@ async def test_profile_name_edit(client: AsyncClient, user: dict):
     assert r.status_code == 400
 
 
-async def test_profile_phone_is_normalized_and_unique(client: AsyncClient, user: dict, other_user: dict):
-    new = unique_phone("ZA")
-    r = await client.patch("/api/auth/profile", json={"phone": _local(new)}, headers=user["headers"])
+async def test_profile_cannot_change_phone_without_a_code(client: AsyncClient, user: dict):
+    r = await client.patch("/api/auth/profile", json={"phone": unique_phone("ZA")}, headers=user["headers"])
+    assert r.status_code == 409
+    # Saving the same number (typed locally) is not a change.
+    r = await client.patch("/api/auth/profile", json={"name": "Same Number", "phone": _local(user["user"]["phone"])},
+                           headers=user["headers"])
     assert r.status_code == 200, r.text
-    assert r.json()["phone"] == new
-    r = await client.patch("/api/auth/profile", json={"phone": other_user["user"]["phone"]}, headers=user["headers"])
-    assert r.status_code == 400
-    r = await client.patch("/api/auth/profile", json={"phone": "12"}, headers=user["headers"])
-    assert r.status_code == 400
+    assert r.json()["phone"] == user["user"]["phone"]

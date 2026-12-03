@@ -219,15 +219,17 @@ async def test_expired_quote_and_low_kyc_are_refused(client: AsyncClient):
 async def test_in_network_recipient_skips_the_rail_and_is_free(client: AsyncClient):
     u = await _sender(client, "300.00")
     friend = await signup(client, "ZA", kyc_level=2)
-    async with get_session_factory()() as db:
-        await db.execute(update(User).where(User.id == uuid.UUID(friend["user"]["id"])).values(phone="+27821234567"))
+    number = friend["user"]["phone"]
+    async with get_session_factory()() as db:  # only a verified number is in network
+        await db.execute(update(User).where(User.id == uuid.UUID(friend["user"]["id"]))
+                         .values(phone_verified_at=datetime.now(UTC)))
         await db.commit()
     # A saved mobile-wallet recipient whose number belongs to a BukkaPay customer.
     async with get_session_factory()() as db:
         from app.models.payouts import PayoutRecipient
 
         r = PayoutRecipient(user_id=uuid.UUID(u["user"]["id"]), country="ZA", currency="ZAR", method="mobile_wallet",
-                            first_name="Friend", last_name="OnBukka", msisdn="+27821234567", operator="mtn", extra={})
+                            first_name="Friend", last_name="OnBukka", msisdn=number, operator="mtn", extra={})
         db.add(r)
         await db.commit()
         rid = str(r.id)

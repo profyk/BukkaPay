@@ -15,6 +15,7 @@ import os
 import uuid
 
 import fakeredis.aioredis
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
@@ -108,6 +109,49 @@ TEST_PIN = "4826"
 
 async def set_test_pin(client: AsyncClient, headers: dict) -> None:
     r = await client.post("/api/auth/pin", json={"newPin": TEST_PIN}, headers=headers)
+    assert r.status_code == 200, r.text
+
+
+# Text messages never leave the test run: BulkSMS is replaced by this outbox.
+SENT_SMS: list[tuple[str, str]] = []
+
+
+@pytest.fixture(autouse=True)
+def _fake_sms(monkeypatch):
+    from app.integrations import bulksms
+
+    async def _send(to: str, body: str, *, purpose: str = "general", **_kw) -> bulksms.Sent:
+        SENT_SMS.append((to, body))
+        return bulksms.Sent(message_id=f"test-{uuid.uuid4().hex[:12]}", status="accepted", credits=1.0)
+
+    async def _profile() -> dict:
+        return {"username": "bukkapay-test", "credits": {"balance": 500.0}}
+
+    async def _lookup(message_id: str) -> None:
+        return None
+
+    SENT_SMS.clear()
+    monkeypatch.setattr(bulksms, "is_configured", lambda: True)
+    monkeypatch.setattr(bulksms, "send_sms", _send)
+    monkeypatch.setattr(bulksms, "get_profile", _profile)  # no network calls from tests
+    monkeypatch.setattr(bulksms, "get_message", _lookup)
+
+
+def last_sms_code(to: str | None = None) -> str:
+    import re
+
+    for number, body in reversed(SENT_SMS):
+        if to is None or number == to:
+            return re.search(r"\b(\d{6})\b", body).group(1)
+    raise AssertionError(f"no code texted to {to}")
+
+
+async def verify_phone(client: AsyncClient, account: dict) -> None:
+    """Confirm the account's mobile number the way the app does (texted code)."""
+    r = await client.post("/api/auth/phone/send-code", json={}, headers=account["headers"])
+    assert r.status_code == 200, r.text
+    r = await client.post("/api/auth/phone/verify", json={"code": last_sms_code(account["user"]["phone"])},
+                          headers=account["headers"])
     assert r.status_code == 200, r.text
 
 

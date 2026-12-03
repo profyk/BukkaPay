@@ -13,11 +13,15 @@ from app.models.user import User
 from app.schemas.user import (
     AppleSignInRequest,
     AuthTokenResponse,
+    EmailChangeRequest,
+    EmailChangeVerifyRequest,
     ForgotPasswordRequest,
     GoogleSignInRequest,
     LoginRequest,
     OtpRequestRequest,
     OtpVerifyRequest,
+    PhoneCodeRequest,
+    PhoneVerifyRequest,
     PinStatusResponse,
     ResetPasswordRequest,
     SetPinRequest,
@@ -28,7 +32,7 @@ from app.schemas.user import (
     UserProfilePayload,
     VerifyEmailRequest,
 )
-from app.services import auth_service, pin_service, social_auth_service
+from app.services import auth_service, contact_change, phone_verification, pin_service, social_auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -183,6 +187,52 @@ async def update_profile(
         db, user_id, name=body.name, phone=body.phone, avatar=body.avatar
     )
     return UserProfilePayload.model_validate(user)
+
+
+@router.post("/phone/send-code", dependencies=[Depends(rate_limit("phone-code-send", 8, 3600))])
+async def send_phone_code(
+    body: PhoneCodeRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Text a 6-digit code (BulkSMS) to the account's number, or to a new number
+    the customer wants to switch to. The number only counts once confirmed."""
+    user = await db.get(User, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    return await phone_verification.send_code(db, user, phone=body.phone, pin=body.pin)
+
+
+@router.post("/phone/verify", dependencies=[Depends(rate_limit("phone-code-verify", 20, 600))])
+async def verify_phone_code(
+    body: PhoneVerifyRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
+) -> UserMePayload:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    user = await phone_verification.verify_code(db, user, body.code)
+    return UserMePayload.model_validate(user)
+
+
+@router.post("/email/change", dependencies=[Depends(rate_limit("email-change", 6, 3600))])
+async def request_email_change(
+    body: EmailChangeRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Email a code to the new address (Supabase + Resend). The address changes
+    only when that code comes back (POST /email/change/verify)."""
+    user = await db.get(User, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    return await contact_change.request_email_change(db, user, new_email=body.new_email, password=body.password,
+                                                     pin=body.pin)
+
+
+@router.post("/email/change/verify", dependencies=[Depends(rate_limit("email-change-verify", 20, 600))])
+async def confirm_email_change(
+    body: EmailChangeVerifyRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
+) -> UserMePayload:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    return UserMePayload.model_validate(await contact_change.confirm_email_change(db, user, body.code))
 
 
 @router.get("/pin/status")

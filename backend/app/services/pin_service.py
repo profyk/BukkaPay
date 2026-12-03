@@ -14,12 +14,50 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
+from app.core.redis import get_redis
 from app.core.security import hash_secret, verify_secret
 from app.models.user import User
 
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
 PIN_PATTERN = re.compile(r"^\d{4,6}$")
+FAIL_WINDOW_SECONDS = 60 * 60
+
+# Failed tries and the lockout live in Redis, not only on the user row: a wrong
+# PIN ends the request with an error, which rolls back the database session, so
+# a counter kept only in the DB never grew and the lockout never started.
+
+
+async def _lock_seconds_left(user: User) -> int:
+    ttl = await get_redis().ttl(f"pin_lock:{user.id}")
+    left = int(ttl) if ttl and int(ttl) > 0 else 0
+    if user.pin_locked_until and user.pin_locked_until > datetime.now(UTC):
+        left = max(left, int((user.pin_locked_until - datetime.now(UTC)).total_seconds()))
+    return left
+
+
+async def _raise_if_locked(user: User) -> None:
+    left = await _lock_seconds_left(user)
+    if left > 0:
+        minutes_left = max(1, left // 60 + (1 if left % 60 else 0))
+        raise ApiError(f"Too many incorrect PIN attempts. Try again in {minutes_left} minute(s).", status_code=423)
+
+
+async def _record_failure(user: User, message: str) -> None:
+    redis = get_redis()
+    fails = int(await redis.incr(f"pin_fail:{user.id}"))
+    if fails == 1:
+        await redis.expire(f"pin_fail:{user.id}", FAIL_WINDOW_SECONDS)
+    if fails >= MAX_FAILED_ATTEMPTS:
+        await redis.set(f"pin_lock:{user.id}", "1", ex=LOCKOUT_MINUTES * 60)
+        await redis.delete(f"pin_fail:{user.id}")
+        raise ApiError(f"Too many incorrect PIN attempts. Try again in {LOCKOUT_MINUTES} minutes.", status_code=423)
+    remaining = MAX_FAILED_ATTEMPTS - fails
+    raise ApiError(f"{message} {remaining} attempt(s) remaining.", status_code=401)
+
+
+async def _clear_failures(user: User) -> None:
+    await get_redis().delete(f"pin_fail:{user.id}")
 
 
 def _validate_pin_format(pin: str) -> None:
@@ -37,11 +75,11 @@ async def _get_user(db: AsyncSession, user_id: uuid.UUID) -> User:
 
 async def get_status(db: AsyncSession, user_id: uuid.UUID) -> dict:
     user = await _get_user(db, user_id)
-    locked = bool(user.pin_locked_until and user.pin_locked_until > datetime.now(UTC))
+    left = await _lock_seconds_left(user)
     return {
         "has_pin": user.transaction_pin is not None,
-        "locked": locked,
-        "locked_until": user.pin_locked_until if locked else None,
+        "locked": left > 0,
+        "locked_until": datetime.now(UTC) + timedelta(seconds=left) if left > 0 else None,
     }
 
 
@@ -52,9 +90,11 @@ async def set_pin(db: AsyncSession, user_id: uuid.UUID, *, new_pin: str, current
     if user.transaction_pin is not None:
         if not current_pin:
             raise ApiError("Current PIN is required to change your PIN")
+        await _raise_if_locked(user)
         valid, _ = verify_secret(current_pin, user.transaction_pin)
         if not valid:
-            raise ApiError("Current PIN is incorrect", status_code=401)
+            await _record_failure(user, "Current PIN is incorrect.")
+        await _clear_failures(user)
 
     user.transaction_pin = hash_secret(new_pin)
     user.pin_failed_attempts = 0
@@ -71,26 +111,16 @@ async def verify_pin(db: AsyncSession, user_id: uuid.UUID, pin: str | None) -> N
     if user.transaction_pin is None:
         raise ApiError("Set a transaction PIN in your profile before making payments", status_code=403)
 
-    now = datetime.now(UTC)
-    if user.pin_locked_until and user.pin_locked_until > now:
-        minutes_left = max(1, int((user.pin_locked_until - now).total_seconds() // 60) + 1)
-        raise ApiError(f"Too many incorrect PIN attempts. Try again in {minutes_left} minute(s).", status_code=423)
+    await _raise_if_locked(user)
 
     if not pin:
         raise ApiError("Transaction PIN is required", status_code=400)
 
     valid, _ = verify_secret(pin, user.transaction_pin)
     if not valid:
-        user.pin_failed_attempts += 1
-        if user.pin_failed_attempts >= MAX_FAILED_ATTEMPTS:
-            user.pin_locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
-            user.pin_failed_attempts = 0
-            await db.flush()
-            raise ApiError(f"Too many incorrect PIN attempts. Try again in {LOCKOUT_MINUTES} minutes.", status_code=423)
-        await db.flush()
-        remaining = MAX_FAILED_ATTEMPTS - user.pin_failed_attempts
-        raise ApiError(f"Incorrect PIN. {remaining} attempt(s) remaining.", status_code=401)
+        await _record_failure(user, "Incorrect PIN.")
 
+    await _clear_failures(user)
     user.pin_failed_attempts = 0
     user.pin_locked_until = None
     await db.flush()

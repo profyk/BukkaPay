@@ -179,7 +179,7 @@ def looks_like_phone(identifier: str) -> bool:
 async def _resolve_phone(db: AsyncSession, identifier: str, country: str | None) -> User | None:
     """A mobile number in international form (+27 82…, 0027 82…) or, when the
     sender's country is known, in that country's local form (082…). Numbers are
-    stored in E.164 at sign-up, one personal account per number."""
+    stored in E.164; a verified number belongs to one personal account."""
     from app.governance import onboarding
     from app.models.platform import Country
 
@@ -198,8 +198,10 @@ async def _resolve_phone(db: AsyncSession, identifier: str, country: str | None)
             pass
     if not candidates:
         return None
+    # Only numbers the owner proved with a texted code (app.services.phone_verification):
+    # an unproven number could be someone else's, and money would go to the wrong person.
     users = list((await db.execute(select(User).where(
-        User.phone.in_(candidates), User.deleted_at.is_(None)))).scalars().all())
+        User.phone.in_(candidates), User.phone_verified_at.is_not(None), User.deleted_at.is_(None)))).scalars().all())
     pool = [u for u in users if u.account_type == "personal"] or users
     if len(pool) > 1:
         raise ApiError("More than one BukkaPay account uses this number. Ask for their @username or wallet ID.",

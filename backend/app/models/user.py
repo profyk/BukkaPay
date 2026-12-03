@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Enum, ForeignKey, Integer, String, Text, text
+from sqlalchemy import Boolean, Enum, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +16,10 @@ class User(Base, CreatedOnlyMixin):
     email: Mapped[str] = mapped_column(String, unique=True, index=True)
     username: Mapped[str] = mapped_column(String, unique=True, index=True)
     phone: Mapped[str | None] = mapped_column(Text)
+    # Set when the customer typed back the code we texted to `phone`
+    # (app.services.phone_verification). Only verified numbers find someone
+    # when sending money; one verified number per personal account (DB index).
+    phone_verified_at: Mapped[OptionalTimestamp]
     country_code: Mapped[str | None] = mapped_column(Text, default="+1")
     password: Mapped[str | None] = mapped_column(Text)
     avatar: Mapped[str | None] = mapped_column(Text)
@@ -60,6 +64,22 @@ class User(Base, CreatedOnlyMixin):
     # Stable Sign in with Apple subject; customers who hide their email get a
     # relay address, so the subject is what identifies them on return.
     apple_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+
+    __table_args__ = (
+        # A verified mobile number belongs to one open personal account (migration 0056).
+        Index("uq_users_verified_personal_phone", "phone", unique=True,
+              postgresql_where=text("phone_verified_at IS NOT NULL AND account_type = 'personal' "
+                                    "AND deleted_at IS NULL")),
+    )
+
+    @property
+    def phone_verified(self) -> bool:
+        return bool(self.phone and self.phone_verified_at is not None)
+
+    @property
+    def has_password(self) -> bool:
+        """False for Google/Apple-only accounts (they confirm changes with the PIN)."""
+        return bool(self.password)
 
 
 class UserSession(Base, CreatedOnlyMixin):

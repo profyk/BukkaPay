@@ -3,13 +3,14 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, Image, ActivityInd
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useToast } from "../hooks/use-toast";
-import { signup } from "../lib/auth";
+import { getCurrentUser, signup } from "../lib/auth";
 import { COUNTRY_CODES } from "../lib/countryData";
 import { fetchOperatingCountries, type PublicCountry } from "../lib/api";
 import { useTheme } from "../lib/ThemeContext";
 import SocialSignIn from "../components/SocialSignIn";
 import AuthHero from "../components/AuthHero";
 import EmailCodeModal from "../components/EmailCodeModal";
+import PhoneCodeModal from "../components/PhoneCodeModal";
 
 
 export default function Signup() {
@@ -20,6 +21,12 @@ export default function Signup() {
   const [loading, setLoading] = useState(false);
   // After sign-up we confirm the email with the code we just sent.
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
+  const [confirmPhone, setConfirmPhone] = useState<string | null>(null);
+  // Identity verification (KYC) is a required step of registration.
+  const goToKyc = () => router.replace({
+    pathname: "/(auth)/kyc-verification" as any,
+    params: returnTo ? { returnTo } : {},
+  });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showCountryPicker, setShowCountryPicker] = useState(false);
@@ -312,14 +319,19 @@ export default function Signup() {
       <EmailCodeModal
         visible={confirmEmail !== null}
         email={confirmEmail ?? ""}
-        onVerified={() => {
+        onVerified={async () => {
           setConfirmEmail(null);
-          // Identity verification (KYC) is a required step of registration.
-          router.replace({
-            pathname: "/(auth)/kyc-verification" as any,
-            params: returnTo ? { returnTo } : {},
-          });
+          // Next: confirm the mobile number with a texted code, then identity verification.
+          const u: any = await getCurrentUser();
+          if (u?.phone && !u.phoneVerified) setConfirmPhone(u.phone);
+          else goToKyc();
         }}
+      />
+      <PhoneCodeModal
+        visible={confirmPhone !== null}
+        phone={confirmPhone}
+        onVerified={() => { setConfirmPhone(null); goToKyc(); }}
+        onLater={() => { setConfirmPhone(null); goToKyc(); }}
       />
     </ScrollView>
   );

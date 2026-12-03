@@ -9,6 +9,7 @@ from app.schemas.admin import (
     AdminUserRow,
     BroadcastRequest,
     BroadcastResponse,
+    ChangeContactRequest,
     FreezeUserRequest,
     KycListResponse,
     KycRejectRequest,
@@ -70,8 +71,51 @@ async def update_user(
     user = await svc.get_user(db, user_id)
     if user is None:
         raise ApiError("User not found", status_code=404)
-    updated = await svc.update_user(db, user, name=body.name, email=body.email, phone=body.phone, verified=body.verified)
+    from app.governance import scope
+
+    scope.require(_ctx, user.residence_country)
+    # Email and mobile number change only through /contact: danger code, reason, notices, re-confirmation.
+    if (body.email is not None and body.email.strip().lower() != (user.email or "").lower()) or (
+            body.phone is not None and body.phone.strip() and body.phone.strip() != (user.phone or "")):
+        raise ApiError("Change the email or mobile number with “Change email / number” (it needs your danger code).",
+                       status_code=409)
+    updated = await svc.update_user(db, user, name=body.name, email=None, phone=None, verified=body.verified)
     return _user_row(updated)
+
+
+@router.patch("/users/{user_id}/contact")
+async def change_contact(
+    user_id: str, body: ChangeContactRequest, ctx: AdminContext = Depends(require("users.manage")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """New email / mobile number for a customer who lost access. Each starts
+    unconfirmed (code at next sign-in / texted code) and the old one is told.
+    Danger code + reason (app.governance.danger)."""
+    from app.governance import scope
+    from app.services import contact_change
+
+    user = await svc.get_user(db, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    scope.require(ctx, user.residence_country)
+    changed = await contact_change.admin_change_contact(db, user, email=body.email, phone=body.phone)
+    return {"success": True, "changed": list(changed), "user": _user_row(user).model_dump(by_alias=True, mode="json")}
+
+
+@router.post("/users/{user_id}/phone/release")
+async def release_phone(
+    user_id: str, ctx: AdminContext = Depends(require("users.manage")), db: AsyncSession = Depends(get_db),
+) -> dict:
+    """A recycled SIM: the number stops counting as verified on this account."""
+    from app.governance import scope
+    from app.services import contact_change
+
+    user = await svc.get_user(db, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    scope.require(ctx, user.residence_country)
+    await contact_change.admin_release_phone(db, user)
+    return {"success": True, "user": _user_row(user).model_dump(by_alias=True, mode="json")}
 
 
 @router.patch("/users/{user_id}/freeze")

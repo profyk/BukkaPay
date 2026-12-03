@@ -9,6 +9,10 @@ export interface User {
   username: string;
   name: string;
   phone?: string | null;
+  /** The number was confirmed with a texted code; only then can people pay this account by number. */
+  phoneVerified?: boolean;
+  /** The email was confirmed with an emailed code. */
+  verified?: boolean;
   walletId?: string | null;
   loyaltyPoints?: number;
   avatarColor?: string | null;
@@ -262,4 +266,63 @@ export async function verifyOtp(email: string, code: string) {
     await setCurrentUser(data.user);
   }
   return data;
+}
+
+/* ─── Mobile number & email changes (codes) ──────────────────────────────── */
+
+async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(API_BASE + path, {
+    method,
+    headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err: any = new Error(data.error || "Something went wrong. Please try again.");
+    err.status = res.status;
+    throw err;
+  }
+  return data as T;
+}
+
+/** Keep every field stored at sign-in; take the server's newer values on top. */
+async function mergeCurrentUser(updated: any) {
+  const current = (await getCurrentUser()) || ({} as any);
+  await setCurrentUser({ ...current, ...updated });
+}
+
+export type CodeSent = { sentTo: string; expiresIn: number; resendIn?: number };
+
+/** Text a 6-digit code to `phone` (a new number) or, without it, to the number on the account.
+ *  `pin` is needed when replacing a number that is already verified. */
+export const sendPhoneCode = (phone?: string, pin?: string) =>
+  authed<CodeSent>("POST", "/api/auth/phone/send-code", { phone: phone || undefined, pin: pin || undefined });
+
+export async function verifyPhoneCode(code: string) {
+  const user = await authed<any>("POST", "/api/auth/phone/verify", { code });
+  await mergeCurrentUser(user);
+  return user;
+}
+
+/** Email a code to the new address. Proof: password, or the transaction PIN for Google/Apple accounts. */
+export const requestEmailChange = (newEmail: string, proof: { password?: string; pin?: string }) =>
+  authed<CodeSent>("POST", "/api/auth/email/change", { newEmail, ...proof });
+
+export async function confirmEmailChange(code: string) {
+  const user = await authed<any>("POST", "/api/auth/email/change/verify", { code });
+  await mergeCurrentUser(user);
+  // Biometric sign-in replays the saved email and password: keep the email current.
+  const creds = await SecureStore.getItemAsync(BIOMETRIC_CREDENTIALS).catch(() => null);
+  if (creds) {
+    const saved = JSON.parse(creds);
+    await SecureStore.setItemAsync(BIOMETRIC_CREDENTIALS, JSON.stringify({ ...saved, email: user.email }));
+  }
+  return user;
+}
+
+/** The signed-in user as the server sees it now (phone/email verified, …), saved locally. */
+export async function refreshCurrentUser() {
+  const me = await authed<any>("GET", "/api/auth/me");
+  await mergeCurrentUser(me);
+  return me;
 }

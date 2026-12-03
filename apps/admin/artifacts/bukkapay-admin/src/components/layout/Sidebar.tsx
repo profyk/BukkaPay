@@ -6,7 +6,7 @@ import {
   Link2, Store, Megaphone, ChevronRight,
   ShieldCheck, Settings2, Globe2, PlaneTakeoff, Route as RouteIcon,
   Stamp, BookOpen, Scale, BadgeCheck, Map as MapIcon, Coins, Landmark, PlugZap, Waypoints,
-  ShieldAlert, Gavel, TrendingUp, HandCoins, LifeBuoy, Building2, BookMarked, Presentation, KeyRound,
+  ShieldAlert, Gavel, TrendingUp, HandCoins, LifeBuoy, Building2, BookMarked, Presentation, KeyRound, MessageSquareText,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
@@ -39,6 +39,7 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
       { href: "/kyc",            label: "KYC Review",         icon: FileCheck,       perm: "kyc.view" },
       { href: "/help-desk",      label: "Help Desk",          icon: LifeBuoy,        perm: "support.view" },
       { href: "/enquiries",      label: "Website Enquiries",  icon: Inbox,           perm: "support.view" },
+      { href: "/sms",            label: "SMS (BulkSMS)",      icon: MessageSquareText, perm: "sms.view" },
     ],
   },
   {

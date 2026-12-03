@@ -87,8 +87,11 @@ async def _onboarding_phone(db: AsyncSession, country, phone: str | None, *, bus
         return None
     e164 = onboarding.normalize_mobile(country.code, phone, country.dial_code)
     if not business:
+        # Only a number someone has proven (SMS code) blocks a new sign-up; an
+        # unproven copy can't lock the real owner out (app.services.phone_verification).
         taken = (await db.execute(select(User.id).where(
-            User.phone == e164, User.account_type == "personal", User.deleted_at.is_(None)))).first()
+            User.phone == e164, User.account_type == "personal", User.phone_verified_at.is_not(None),
+            User.deleted_at.is_(None)))).first()
         if taken is not None:
             raise ApiError("This mobile number is already linked to a BukkaPay account. Sign in instead.")
     return e164
@@ -264,23 +267,14 @@ async def update_profile(
             raise ApiError("Enter your full name (2–80 characters)")
         user.name = clean
     if phone is not None and phone.strip():
-        # Mobile numbers find people when sending money, so they are stored in
-        # E.164 and stay one personal account per number, as at sign-up.
-        from app.governance import onboarding
-        from app.models.platform import Country
+        # Mobile numbers find people when sending money, so a number is only
+        # changed by confirming a texted code (POST /api/auth/phone/send-code).
+        from app.services import phone_verification
 
-        country = await db.get(Country, user.residence_country) if user.residence_country else None
-        if country is None:
-            e164 = phone.strip()
-        else:
-            e164 = onboarding.normalize_mobile(country.code, phone, country.dial_code)
+        e164 = await phone_verification.normalize(db, user, phone)
         if e164 != user.phone:
-            taken = (await db.execute(select(User.id).where(
-                User.phone == e164, User.id != user.id, User.account_type == "personal",
-                User.deleted_at.is_(None)))).first()
-            if taken is not None and user.account_type == "personal":
-                raise ApiError("This mobile number is already linked to another BukkaPay account.")
-            user.phone = e164
+            raise ApiError("To change your mobile number, confirm the new one with the code we text to it.",
+                           status_code=409)
     if avatar:
         user.avatar = avatar
     await db.flush()

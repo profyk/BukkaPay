@@ -24,6 +24,8 @@ ALL_PERMISSIONS = {
     "audit.view",
     "admins.manage",
     "webhooks.view",
+    # Text messages (BulkSMS): log and delivery reports / settings, test sends.
+    "sms.view", "sms.manage",
     "broadcast.send",
     "travel.manage",
     "website.view", "website.manage",
@@ -59,17 +61,18 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "approvals.decide", "legal.manage", "legal.publish",
     },
     "operations_admin": _VIEW_ALL | {
-        "network.manage", "users.manage", "merchants.manage", "wallets.restrict", "users.freeze",
+        "sms.manage", "network.manage", "users.manage", "merchants.manage", "wallets.restrict", "users.freeze",
         "broadcast.send", "travel.manage", "support.manage", "website.manage", "legal.manage",
     },
     "customer_support": {
         "dashboard.view", "users.view", "kyc.view", "wallets.view", "transactions.view", "support.view",
-        "support.manage",
+        "support.manage", "sms.view",  # "I never got my code"
     },
     "merchant_support": {
         "dashboard.view", "merchants.view", "transactions.view", "support.view", "support.manage",
     },
-    "technical_admin": {"dashboard.view", "network.view", "webhooks.view", "audit.view", "reconciliation.view"},
+    "technical_admin": {"dashboard.view", "network.view", "webhooks.view", "audit.view", "reconciliation.view",
+                        "sms.view", "sms.manage"},
     "auditor": _VIEW_ALL,
     # Fraud and financial-crime monitoring: can stop money moving, not move it.
     "risk_analyst": _VIEW_ALL | {"compliance.manage", "users.freeze", "wallets.restrict"},
