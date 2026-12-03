@@ -6,6 +6,7 @@ from app.ledger.ddl import register_create_all_hooks
 from app.models import (
     boardroom,  # noqa: F401  (Boardroom tables)
     commerce,  # noqa: F401  (marketplace & subscriptions)
+    developer,  # noqa: F401  (API request logs, webhook deliveries)
 )
 from app.models.admin import AdminInvite, AdminSession, AdminUser
 from app.models.board import BoardAccessLog, BoardFinancial, BoardMember, BoardSession, BoardUpdate

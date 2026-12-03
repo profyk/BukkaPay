@@ -82,6 +82,10 @@ def create_app() -> FastAPI:
 
     app.add_middleware(IdempotencyMiddleware)
 
+    from app.developer.middleware import ApiRequestLogMiddleware
+
+    app.add_middleware(ApiRequestLogMiddleware)
+
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=settings.trusted_hosts_list if settings.is_production else ["*"],

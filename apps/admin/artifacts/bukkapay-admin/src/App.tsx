@@ -73,6 +73,7 @@ import FeaturesPage from "@/pages/features"
 import MarketplaceAdminPage from "@/pages/marketplace"
 import SubscriptionsAdminPage from "@/pages/subscriptions"
 import GlobalPayoutsAdminPage from "@/pages/global-payouts"
+import DeveloperAdminPage from "@/pages/developer"
 import SupportChatPage from "@/pages/support-chat"
 import AcceptInvitePage from "@/pages/accept-invite"
 import EnquiriesPage from "@/pages/enquiries"
@@ -159,6 +160,7 @@ function Router() {
       <Route path="/marketplace"      component={MarketplaceAdminPage} />
       <Route path="/subscriptions"    component={SubscriptionsAdminPage} />
       <Route path="/global-payouts"   component={GlobalPayoutsAdminPage} />
+      <Route path="/developer"        component={DeveloperAdminPage} />
       <Route path="/organisation"     component={OrganisationPage} />
       <Route path="/manual"           component={ManualPage} />
       <Route path="/board-portal"     component={BoardPortalPage} />

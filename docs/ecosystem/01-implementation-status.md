@@ -1,6 +1,6 @@
 # BukkaPay ecosystem — implementation status
 
-_Living document. Phases 1–3 (+ the merchant/admin parts of 4–5 for the marketplace) delivered 2026-12-03._
+_Living document. Phases 1–3 delivered 2026-12-03; merchant global payouts and the developer platform 2026-12-04._
 
 Legend: ✅ fully implemented & tested · 🔑 implemented, awaiting provider credentials · 📝 implemented, awaiting
 provider/partner approval · ⚖️ awaiting legal/regulatory or app-store decision · ⏳ not implemented yet.
@@ -25,8 +25,12 @@ provider/partner approval · ⚖️ awaiting legal/regulatory or app-store decis
 | Merchant dashboard: marketplace, orders, subscribers (CSV) | ✅ | `/m/[id]/marketplace` |
 | Admin: marketplace moderation, ecosystem overview, subscriptions (read-only mandates, cancel with danger code) | ✅ | |
 | Global Payments (customer) | ✅ reuse | Explore card → existing cross-border screen; corridors decide what's offered |
-| Global payouts (merchant, multi-currency, beneficiaries, maker-checker) | ⏳ | Existing merchant payouts (Yellow Card) unchanged; flag `merchant.global_payouts` coming soon |
-| Developer platform upgrades (scoped/test keys, request logs, delivery history, admin replay, subscription APIs) | ⏳ | Existing keys/webhooks/checkout-link API unchanged; new webhook events added |
+| Global payouts (merchant): beneficiaries, FX quote, owner approval (maker-checker), BukkaPay review over threshold, duplicate guard, limits, screening, CSV | ✅ | Shared payout engine (migration 0061); flag `merchant.global_payouts` coming soon until rails are live |
+| Global payouts through real rails | 🔑 | Yellow Card / Onafriq / ZW keys; mock rail outside production |
+| Bulk payouts | ⏳ | Only where provider and regulation permit; not built |
+| Developer platform: scoped live/test keys, rotation with 24 h grace, request logs (90 days) + usage, webhook delivery history, dead letters, merchant + admin replay, test events | ✅ | Migration 0062 |
+| Merchant API: orders, fulfil, refund, subscriptions, cancel, invoices, transactions, subscription sessions | ✅ | Per-route scopes; existing checkout-link API unchanged (old keys keep checkout scope) |
+| Sandbox environment for test keys | ⏳ | Test keys refused in production by design |
 | Website pages (Marketplace, Subscriptions, Global Payments, Developers, For Businesses) | ⏳ | |
 | Fees | ✅ | Admin fee rules `marketplace_sale`, `subscription_charge` (no rule = no fee); merchant pays the fee out of the sale |
 
@@ -62,13 +66,24 @@ Admin: `GET|PATCH /api/admin/feature-flags[/{key}]`, `GET /api/admin/providers/c
 `POST …/products/{pid}/review`, `POST|PATCH …/categories`, `GET /api/admin/subscriptions[/{id}]`,
 `POST /api/admin/subscriptions/{id}/cancel`, `GET /api/admin/ecosystem/overview`.
 
-Danger code + reason: feature flag changes, seller/product reviews, admin subscription cancel.
+Merchant global payouts: `GET /api/merchants/{id}/global-payouts[/overview|/beneficiaries]`, `POST …/beneficiaries`,
+`POST …/global-payouts/quote`, `POST …/global-payouts/{pid}/submit|approve|reject`; admin `GET /api/admin/global-payouts`,
+`POST …/global-payouts/{pid}/review`, `PUT …/global-payouts/thresholds`.
 
-Webhook events added: `order.paid`, `order.completed`, `payment.refunded`, `subscription.created|renewed|cancelled|payment_failed|expired`.
+Developer: `GET /api/merchants/{id}/developer`, `POST …/developer/keys[/{kid}/rotate]`, `GET …/developer/deliveries`,
+`POST …/deliveries/{did}/replay`, `POST …/developer/webhooks/{eid}/test`; merchant API `/api/merchant-api/orders[/{id}][/fulfil|/refund]`,
+`/subscriptions[/{id}][/cancel]`, `/invoices`, `/transactions`, `/subscription-sessions`; admin `/api/admin/developer/deliveries[/{id}/replay]`,
+`/api/admin/developer/usage`.
+
+Danger code + reason: feature flag changes, seller/product reviews, admin subscription cancel, global payout
+review and thresholds.
+
+Webhook events added: `order.paid`, `order.completed`, `payment.refunded`, `subscription.created|renewed|cancelled|payment_failed|expired`, `payout.completed|failed`, `ping` (test).
 
 ## Migrations
 
-0059 `feature_flags` (seeded), 0060 marketplace & subscriptions (11 tables, categories seeded). Both additive,
+0059 `feature_flags` (seeded), 0060 marketplace & subscriptions (11 tables, categories seeded), 0061 merchant
+global payouts (columns/statuses on payouts), 0062 developer platform. All additive,
 RLS on, rehearsed (upgrade → downgrade → upgrade) and diffed against the models (identical).
 
 ## Environment variables

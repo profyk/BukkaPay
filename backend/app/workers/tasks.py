@@ -425,3 +425,13 @@ async def subscription_renewal_reminders(ctx: dict) -> dict:
 
     sent = await subscriptions.send_reminders(get_session_factory())
     return {"sent": sent}
+
+
+async def prune_api_request_logs(ctx: dict) -> dict:
+    """Merchant-API request logs are kept 90 days (app.developer.service)."""
+    from app.developer import service as dev
+
+    async with get_session_factory()() as db:
+        removed = await dev.prune_logs(db)
+        await db.commit()
+    return {"removed": removed}

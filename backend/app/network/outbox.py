@@ -62,7 +62,7 @@ async def _handle(db: AsyncSession, event: OutboxEvent) -> None:
     elif event.topic == "merchant.webhook":
         from app.merchants import webhooks_out
 
-        await webhooks_out.deliver(db, event.payload)
+        await webhooks_out.deliver(db, event.payload, attempt=event.attempts + 1, max_attempts=MAX_ATTEMPTS)
     else:
         raise ValueError(f"unknown outbox topic {event.topic}")
 

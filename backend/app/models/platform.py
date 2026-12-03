@@ -620,6 +620,7 @@ class MerchantQrCode(Base):
 
 class MerchantApiKey(Base):
     __tablename__ = "merchant_api_keys"
+    __table_args__ = (CheckConstraint("mode IN ('live','test')", name="ck_merchant_api_keys_mode"),)
 
     id: Mapped[UUIDPk]
     merchant_id: Mapped[uuid.UUID] = mapped_column(
@@ -628,6 +629,11 @@ class MerchantApiKey(Base):
     prefix: Mapped[str] = mapped_column(String(16), unique=True)
     key_hash: Mapped[str] = mapped_column(String(128))
     label: Mapped[str | None] = mapped_column(Text)
+    # app.developer: what the key may do (NULL = made before scopes: checkout links only),
+    # live/test, and the end of a rotation's grace period.
+    scopes: Mapped[list | None] = mapped_column(JSONB)
+    mode: Mapped[str] = mapped_column(String(8), default="live", server_default="live")
+    expires_at: Mapped[OptionalTimestamp]
     revoked_at: Mapped[OptionalTimestamp]
     last_used_at: Mapped[OptionalTimestamp]
     created_at: Mapped[CreatedAt]

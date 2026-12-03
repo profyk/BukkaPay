@@ -16,7 +16,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import String as sa_String
 from sqlalchemy import func, select
@@ -643,7 +643,9 @@ async def create_api_key(merchant_id: str, body: ApiKeyIn, user_id=Depends(get_c
     await plans.enforce_feature(db, merchant, "api_access")
     prefix = secrets.token_hex(6)
     secret = secrets.token_urlsafe(32)
-    db.add(MerchantApiKey(merchant_id=merchant.id, prefix=prefix,
+    from app.developer.service import LEGACY_SCOPES
+
+    db.add(MerchantApiKey(merchant_id=merchant.id, prefix=prefix, scopes=list(LEGACY_SCOPES), mode="live",
                           key_hash=hashlib.sha256(secret.encode()).hexdigest(), label=body.label))
     await db.flush()
     return {"key": f"bkp_{prefix}_{secret}", "prefix": prefix,
@@ -718,21 +720,16 @@ async def delete_webhook(merchant_id: str, endpoint_id: str, user_id=Depends(get
 # ─── External merchant API (API-key auth) ──────────────────────────────────
 
 
-async def api_key_merchant(authorization: str | None = Header(default=None),
+async def api_key_merchant(request: Request, authorization: str | None = Header(default=None),
                            db: AsyncSession = Depends(get_db)) -> Merchant:
+    """Checkout-link API: scoped keys need checkout:write / checkout:read (keys made before
+    scopes keep exactly this access). app.developer.service checks expiry, revocation, mode."""
+    from app.developer import service as dev
+
     token = (authorization or "").removeprefix("Bearer ").strip()
-    try:
-        _, prefix, secret = token.split("_", 2)
-    except ValueError as e:
-        raise ApiError("Invalid API key", status_code=401) from e
-    key = (await db.execute(select(MerchantApiKey).where(MerchantApiKey.prefix == prefix))).scalar_one_or_none()
-    if key is None or key.revoked_at is not None or not secrets.compare_digest(
-            key.key_hash, hashlib.sha256(secret.encode()).hexdigest()):
-        raise ApiError("Invalid API key", status_code=401)
-    key.last_used_at = datetime.now(UTC)
-    merchant = await db.get(Merchant, key.merchant_id)
-    if merchant is None:
-        raise ApiError("Invalid API key", status_code=401)
+    merchant, key = await dev.authenticate(db, token)
+    request.state.api_merchant_id, request.state.api_key_id, request.state.api_key_prefix = merchant.id, key.id, key.prefix
+    dev.require_scope(key, "checkout:read" if request.method == "GET" else "checkout:write")
     return merchant
 
 

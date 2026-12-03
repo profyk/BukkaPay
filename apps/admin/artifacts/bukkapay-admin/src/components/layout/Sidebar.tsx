@@ -6,7 +6,7 @@ import {
   Link2, Store, Megaphone, ChevronRight,
   ShieldCheck, Settings2, Globe2, PlaneTakeoff, Route as RouteIcon,
   Stamp, BookOpen, Scale, BadgeCheck, Map as MapIcon, Coins, Landmark, PlugZap, Waypoints,
-  ShieldAlert, Gavel, TrendingUp, HandCoins, LifeBuoy, Building2, BookMarked, Presentation, KeyRound, MessageSquareText, UserCog, ToggleRight, ShoppingBag, RefreshCcw,
+  ShieldAlert, Gavel, TrendingUp, HandCoins, LifeBuoy, Building2, BookMarked, Presentation, KeyRound, MessageSquareText, UserCog, ToggleRight, ShoppingBag, RefreshCcw, Code2,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
@@ -84,6 +84,7 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
     label: "Network",
     links: [
       { href: "/features",           label: "Features & Providers", icon: ToggleRight, perm: "network.view" },
+      { href: "/developer",          label: "Developer Platform", icon: Code2,     perm: "webhooks.view" },
       { href: "/network/countries",  label: "Countries",      icon: MapIcon,   perm: "network.view" },
       { href: "/network/currencies", label: "Currencies",     icon: Coins,     perm: "network.view" },
       { href: "/network/custodians", label: "Custodians",     icon: Landmark,  perm: "network.view" },

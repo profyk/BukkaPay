@@ -23,6 +23,7 @@ from app.workers.tasks import (
     expire_payout_quotes,
     issue_pending_cards,
     process_outbox,
+    prune_api_request_logs,
     purge_closed_accounts,
     reconcile_payouts,
     refresh_fx_rates,
@@ -75,6 +76,7 @@ class WorkerSettings:
         cron(renew_merchant_plans, minute=50),
         cron(bill_customer_subscriptions, minute={5, 35}),
         cron(subscription_renewal_reminders, hour=8, minute=15),
+        cron(prune_api_request_logs, hour=3, minute=40),
         cron(expire_agent_cash_out_codes, minute=set(range(0, 60, 2))),
         # Mondays 06:00 UTC: cross-border bulk settlement run for treasury
         cron(weekly_settlement_run, weekday=0, hour=6, minute=0),
