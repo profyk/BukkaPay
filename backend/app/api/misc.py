@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
 from app.core.errors import ApiError
+from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.models.user import User
 from app.schemas.misc import (
@@ -14,7 +15,8 @@ from app.schemas.misc import (
     PayPaymentRequestRequest,
     PublicUser,
 )
-from app.services import misc_service
+from app.schemas.base import CamelModel
+from app.services import beneficiary_service, misc_service
 
 router = APIRouter(prefix="/api", tags=["misc"])
 
@@ -35,6 +37,50 @@ async def create_contact(
         db, user_id, name=body.name, username=body.username, color=body.color, is_favorite=body.is_favorite
     )
     return ContactResponse.model_validate(contact)
+
+
+class AddBeneficiaryRequest(CamelModel):
+    identifier: str  # @username, mobile number or wallet ID
+    nickname: str | None = None
+    is_favorite: bool | None = None
+
+
+class UpdateBeneficiaryRequest(CamelModel):
+    nickname: str | None = None
+    is_favorite: bool | None = None
+
+
+@router.get("/beneficiaries")
+async def list_beneficiaries(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    return await beneficiary_service.list_beneficiaries(db, user_id)
+
+
+@router.post("/beneficiaries", dependencies=[Depends(rate_limit("recipient-lookup", 40, 60))])
+async def add_beneficiary(
+    body: AddBeneficiaryRequest, response: Response, user_id=Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    beneficiary, created = await beneficiary_service.add_beneficiary(
+        db, user_id, identifier=body.identifier, nickname=body.nickname, is_favorite=body.is_favorite)
+    response.status_code = 201 if created else 200
+    return beneficiary
+
+
+@router.patch("/beneficiaries/{beneficiary_id}")
+async def update_beneficiary(
+    beneficiary_id: str, body: UpdateBeneficiaryRequest, user_id=Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    return await beneficiary_service.update_beneficiary(
+        db, user_id, beneficiary_id, nickname=body.nickname, is_favorite=body.is_favorite)
+
+
+@router.delete("/beneficiaries/{beneficiary_id}")
+async def remove_beneficiary(
+    beneficiary_id: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db),
+) -> dict:
+    await beneficiary_service.remove_beneficiary(db, user_id, beneficiary_id)
+    return {"success": True}
 
 
 async def _with_requester(db: AsyncSession, request) -> PaymentRequestResponse:

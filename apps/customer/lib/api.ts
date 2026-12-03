@@ -196,6 +196,28 @@ export const payoutContribution = (groupId: string, pin: string, amount?: string
   call<{ amount: string; fee: string; net: string; currency: string; remaining: string }>("POST", `/api/contributions/${groupId}/payout`, { pin, amount });
 export const closeContribution = (groupId: string) => call("POST", `/api/contributions/${groupId}/close`);
 
+/* ─── Beneficiaries (saved people you pay) ──────────────────────────────── */
+
+export type Beneficiary = {
+  id: string; nickname: string; name: string; username: string; walletId: string | null;
+  avatar?: string | null; verified: boolean; maskedPhone?: string | null; color: string;
+  isFavorite: boolean; lastPaidAt?: string | null; available: boolean; createdAt?: string;
+};
+
+export const fetchBeneficiaries = () => call<Beneficiary[]>("GET", "/api/beneficiaries");
+/** `identifier`: @username, mobile number (local or +country) or wallet ID. */
+export const addBeneficiary = (identifier: string, nickname?: string, isFavorite?: boolean) =>
+  call<Beneficiary>("POST", "/api/beneficiaries", { identifier, nickname: nickname || undefined, isFavorite });
+export const updateBeneficiary = (id: string, changes: { nickname?: string; isFavorite?: boolean }) =>
+  call<Beneficiary>("PATCH", `/api/beneficiaries/${id}`, changes);
+export const removeBeneficiary = (id: string) => call("DELETE", `/api/beneficiaries/${id}`);
+
+/** True when what was typed reads as a mobile number rather than a username or wallet ID. */
+export function looksLikePhone(value: string): boolean {
+  const v = value.trim();
+  return /^\+?[\d\s\-().]{7,24}$/.test(v) && v.replace(/\D/g, "").length >= 7 && v.replace(/\D/g, "").length <= 15;
+}
+
 export async function fetchContacts() {
   const res = await fetch(API_BASE + "/api/contacts", { headers: await getAuthHeader() });
   if (!res.ok) throw new Error("Failed to fetch contacts");

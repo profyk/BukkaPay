@@ -115,13 +115,17 @@ async def list_transactions(
     return [TransactionResponse.model_validate(t) for t in transactions]
 
 
-@router.get("/wallet/lookup/{identifier}")
+@router.get("/wallet/lookup/{identifier}", dependencies=[Depends(rate_limit("recipient-lookup", 40, 60))])
 async def lookup_recipient(
     identifier: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
 ) -> RecipientLookupResponse:
-    recipient = await wallet_service.lookup_recipient(db, identifier)
+    """Find a BukkaPay user by @username, wallet ID or mobile number (local
+    numbers are read in the sender's country)."""
+    me = await db.get(User, user_id)
+    recipient = await wallet_service.lookup_recipient(db, identifier, country=me.residence_country if me else None)
     if recipient is None:
-        raise ApiError("No BukkaPay user found for this wallet ID", status_code=404)
+        what = "mobile number" if wallet_service.looks_like_phone(identifier) else "@username or wallet ID"
+        raise ApiError(f"No BukkaPay user found for this {what}", status_code=404)
     if recipient.id == user_id:
         raise ApiError("This is your own wallet ID")
     return RecipientLookupResponse.model_validate(recipient)
@@ -229,7 +233,7 @@ async def cross_border_transfer(
         if card is None:
             raise ApiError("Card not found", status_code=404)
         wallet_service._check_card_usable(card)
-        recipient = await wallet_service.lookup_recipient(db, body.to_user_id)
+        recipient = await wallet_service.lookup_recipient(db, body.to_user_id, country=sender.residence_country)
         if recipient is None or recipient.frozen:
             raise ApiError("Recipient not found", status_code=404)
         if recipient.id == user_id:
@@ -239,6 +243,7 @@ async def cross_border_transfer(
             db, sender=sender, sender_card=card, recipient=recipient, quote=quote,
             purpose_category=body.purpose_category, purpose_subcategory=body.purpose_subcategory,
         )
+        await wallet_service.mark_beneficiary_paid(db, user_id, recipient.id)
         result = await _transfer_status(db, transfer)
         g.store(result.model_dump(by_alias=True, mode="json"))
     return result

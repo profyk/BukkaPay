@@ -1,3 +1,4 @@
+import re
 import uuid
 from decimal import Decimal
 
@@ -167,33 +168,101 @@ async def quote_local(db: AsyncSession, user: User, currency: str, amount: str) 
     }
 
 
-async def _resolve_user(db: AsyncSession, identifier: str) -> User | None:
-    """Recipient may be identified by wallet ID, user UUID, or username —
-    tried in that order, matching the `||` chain in the old Node handler."""
-    result = await db.execute(select(User).where(User.wallet_id == identifier))
-    user = result.scalar_one_or_none()
+_PHONE_RE = re.compile(r"^\+?[\d\s\-().]{7,24}$")
+
+
+def looks_like_phone(identifier: str) -> bool:
+    s = (identifier or "").strip()
+    return bool(_PHONE_RE.match(s)) and 7 <= len(re.sub(r"\D", "", s)) <= 15
+
+
+async def _resolve_phone(db: AsyncSession, identifier: str, country: str | None) -> User | None:
+    """A mobile number in international form (+27 82…, 0027 82…) or, when the
+    sender's country is known, in that country's local form (082…). Numbers are
+    stored in E.164 at sign-up, one personal account per number."""
+    from app.governance import onboarding
+    from app.models.platform import Country
+
+    raw = identifier.strip()
+    digits = re.sub(r"\D", "", raw)
+    candidates: set[str] = set()
+    if raw.startswith("+"):
+        candidates.add("+" + digits)
+    elif digits.startswith("00"):
+        candidates.add("+" + digits[2:])
+    if country:
+        home = await db.get(Country, country)
+        try:
+            candidates.add(onboarding.normalize_mobile(country, raw, home.dial_code if home else None))
+        except ApiError:
+            pass
+    if not candidates:
+        return None
+    users = list((await db.execute(select(User).where(
+        User.phone.in_(candidates), User.deleted_at.is_(None)))).scalars().all())
+    pool = [u for u in users if u.account_type == "personal"] or users
+    if len(pool) > 1:
+        raise ApiError("More than one BukkaPay account uses this number. Ask for their @username or wallet ID.",
+                       status_code=409)
+    return pool[0] if pool else None
+
+
+async def _resolve_user(db: AsyncSession, identifier: str, *, country: str | None = None) -> User | None:
+    """Recipient may be identified by wallet ID, user UUID, @username or mobile
+    number. A number is matched only as a number (never as a username), so a
+    look-alike username can't intercept money meant for a phone; `@` forces a
+    username. Closed (deleted) accounts are never found."""
+    ident = (identifier or "").strip()
+    if not ident:
+        return None
+    live = User.deleted_at.is_(None)
+
+    if ident.startswith("@"):
+        handle = ident[1:].strip()
+        if not handle:
+            return None
+        return (await db.execute(select(User).where(User.username == handle, live))).scalar_one_or_none() \
+            or (await db.execute(select(User).where(User.username == handle.lower(), live))).scalar_one_or_none()
+
+    wallet_id = ident.upper() if ident.upper().startswith("BKP-") else ident
+    user = (await db.execute(select(User).where(User.wallet_id == wallet_id, live))).scalar_one_or_none()
     if user is not None:
         return user
 
     try:
-        user_uuid = uuid.UUID(identifier)
+        user_uuid = uuid.UUID(ident)
     except ValueError:
         user_uuid = None
     if user_uuid is not None:
-        result = await db.execute(select(User).where(User.id == user_uuid))
-        user = result.scalar_one_or_none()
+        user = (await db.execute(select(User).where(User.id == user_uuid, live))).scalar_one_or_none()
         if user is not None:
             return user
 
-    result = await db.execute(select(User).where(User.username == identifier))
-    return result.scalar_one_or_none()
+    if looks_like_phone(ident):
+        return await _resolve_phone(db, ident, country)
+
+    return (await db.execute(select(User).where(User.username == ident, live))).scalar_one_or_none() \
+        or (await db.execute(select(User).where(User.username == ident.lower(), live))).scalar_one_or_none()
 
 
-async def lookup_recipient(db: AsyncSession, identifier: str) -> User | None:
-    """Public-facing counterpart to `_resolve_user`, used by the QR/scan-to-pay
-    flow so a payer sees the real recipient's name/avatar before confirming a
-    transfer, instead of the raw scanned wallet ID string."""
-    return await _resolve_user(db, identifier)
+async def lookup_recipient(db: AsyncSession, identifier: str, *, country: str | None = None) -> User | None:
+    """Public-facing counterpart to `_resolve_user`, used by the send and
+    QR/scan-to-pay flows so a payer sees the real recipient's name/avatar
+    before confirming a transfer. `country` (the sender's residence) lets a
+    local-format mobile number (082…) be read."""
+    return await _resolve_user(db, identifier, country=country)
+
+
+async def mark_beneficiary_paid(db: AsyncSession, user_id: uuid.UUID, recipient_id: uuid.UUID) -> None:
+    """Saved beneficiaries remember when they were last paid (most recent first)."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import update
+
+    from app.models.misc import Contact
+
+    await db.execute(update(Contact).where(Contact.user_id == user_id, Contact.recipient_user_id == recipient_id)
+                     .values(last_paid_at=datetime.now(UTC)))
 
 
 def _check_card_usable(card: WalletCard) -> None:
@@ -254,9 +323,10 @@ async def send_money(
         raise ApiError("Your account is restricted", status_code=403)
     await country_service.require_operating(db, sender.residence_country)
 
-    recipient = await _resolve_user(db, to_user_id)
+    recipient = await _resolve_user(db, to_user_id, country=sender.residence_country)
     if recipient is None:
-        raise ApiError("Recipient not found. Check the wallet ID and try again.", status_code=404)
+        raise ApiError("Recipient not found. Check the @username, phone number or wallet ID and try again.",
+                       status_code=404)
     if recipient.id == user_id:
         raise ApiError("Cannot transfer to yourself")
     if recipient.frozen:
@@ -316,6 +386,7 @@ async def send_money(
     )
     await compliance.evaluate(db, user=sender, amount=parsed_amount, currency=currency, kind="p2p",
                               reference=entry.reference, recipient=recipient)
+    await mark_beneficiary_paid(db, user_id, recipient.id)
     await db.flush()
     return {
         "success": True,

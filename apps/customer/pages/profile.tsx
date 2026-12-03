@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, Switch, ActivityIndicator, StyleSheet, Image, Linking } from "react-native";
+import { View, Text, TouchableOpacity, Pressable, ScrollView, TextInput, Modal, Switch, ActivityIndicator, StyleSheet, Image, Linking } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -102,10 +102,13 @@ export default function Profile() {
       const res = await apiRequest("PATCH", "/api/auth/profile", data);
       return res.json();
     },
-    onSuccess: async (updatedUser: any) => {
-      await setCurrentUser(updatedUser);
-      setUser(updatedUser);
+    onSuccess: async (updated: any) => {
+      // Keep every field the app stored at sign-in (account type, verified…); take the new values on top.
+      const merged = { ...(user || {}), ...updated };
+      await setCurrentUser(merged);
+      setUser(merged);
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
       setShowEditModal(false);
       toast({ title: "Success", description: "Profile updated successfully" });
     },
@@ -119,10 +122,12 @@ export default function Profile() {
       const res = await apiRequest("PATCH", "/api/auth/profile", { avatar });
       return res.json();
     },
-    onSuccess: async (updatedUser: any) => {
-      await setCurrentUser(updatedUser);
-      setUser(updatedUser);
+    onSuccess: async (updated: any) => {
+      const merged = { ...(user || {}), ...updated };
+      await setCurrentUser(merged);
+      setUser(merged);
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
       setShowAvatarModal(false);
       toast({ title: "Success", description: "Avatar updated!" });
     },
@@ -140,11 +145,17 @@ export default function Profile() {
   };
 
   const handleSaveProfile = () => {
-    if (!editName.trim()) {
-      toast({ title: "Error", description: "Name is required", variant: "destructive" });
+    const name = editName.trim().replace(/\s+/g, " ");
+    if (name.length < 2) {
+      toast({ title: "Error", description: "Enter your full name", variant: "destructive" });
       return;
     }
-    updateProfileMutation.mutate({ name: editName.trim(), phone: editPhone.trim() || undefined });
+    const phone = editPhone.trim();
+    const changes: { name?: string; phone?: string } = {};
+    if (name !== (user?.name || "")) changes.name = name;
+    if (phone && phone !== (user?.phone || "")) changes.phone = phone;
+    if (!changes.name && !changes.phone) { setShowEditModal(false); return; }
+    updateProfileMutation.mutate(changes);
   };
 
   const getAvatarColor = (avatarId: string | null | undefined) => {
@@ -433,7 +444,8 @@ export default function Profile() {
       <Text style={[styles.footer, { color: colors.textMuted }]}>BukkaPay · Africa's money, without borders</Text>
 
       <Modal visible={showEditModal} transparent animationType="slide">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowEditModal(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowEditModal(false)} accessibilityLabel="Close" />
           <View style={[styles.modalSheet, { backgroundColor: colors.card }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Edit Profile</Text>
@@ -486,15 +498,12 @@ export default function Profile() {
               <Text style={[styles.modalCancelText, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       <Modal visible={showBiometricPasswordModal} transparent animationType="slide">
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => { setShowBiometricPasswordModal(false); setBiometricPassword(""); }}
-        >
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => { setShowBiometricPasswordModal(false); setBiometricPassword(""); }} accessibilityLabel="Close" />
           <View style={[styles.modalSheet, { backgroundColor: colors.card }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Enable {biometricLabel}</Text>
@@ -541,11 +550,12 @@ export default function Profile() {
               <Text style={[styles.modalCancelText, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       <Modal visible={showLanguageModal} transparent animationType="slide">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowLanguageModal(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowLanguageModal(false)} accessibilityLabel="Close" />
           <View style={[styles.modalSheet, { backgroundColor: colors.card, maxHeight: "70%" }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Language & Region</Text>
@@ -571,12 +581,13 @@ export default function Profile() {
               ))}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
 
       <Modal visible={showAvatarModal} transparent animationType="slide">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowAvatarModal(false)}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowAvatarModal(false)} accessibilityLabel="Close" />
           <View style={[styles.modalSheet, { backgroundColor: colors.card }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Choose Avatar</Text>
@@ -610,7 +621,7 @@ export default function Profile() {
               <ActivityIndicator size="small" color="#7C3AED" style={{ marginTop: 16 }} />
             )}
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </ScrollView>
   );

@@ -10,7 +10,7 @@ import PushPrompt from "../components/PushPrompt";
 import DualWalletHeader from "../components/DualWalletHeader";
 import { fetchCards, fetchTransactions } from "../lib/api";
 import { mapCardFromAPI, mapTransactionFromAPI } from "../lib/mappers";
-import { getCurrentUser } from "../lib/auth";
+import { authEvents, getCurrentUser } from "../lib/auth";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 
@@ -19,10 +19,13 @@ export default function Home() {
   const [userName, setUserName] = useState("");
 
   useEffect(() => {
-    (async () => {
+    const load = async () => {
       const user = await getCurrentUser();
       if (user) setUserName(user.name);
-    })();
+    };
+    load();
+    authEvents.on("authStateChanged", load);
+    return () => { authEvents.off("authStateChanged", load); };
   }, []);
 
   const { data: cards, isLoading: cardsLoading, refetch: refetchCards } = useQuery({

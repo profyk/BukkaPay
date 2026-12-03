@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "expo-router";
 import { View, Text, TouchableOpacity, Image, StyleSheet, Modal, Pressable, Platform, StatusBar } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { logout, getCurrentUser } from "../lib/auth";
+import { authEvents, logout, getCurrentUser } from "../lib/auth";
 import { getAuthHeader } from "../lib/auth";
 import { API_BASE } from "../lib/config";
 import QRCode from "react-native-qrcode-svg";
@@ -43,13 +43,16 @@ export default function AppBar({ title, showBack = false }: AppBarProps = {}) {
   const [userName, setUserName] = useState("");
 
   useEffect(() => {
-    (async () => {
+    const load = async () => {
       const user = await getCurrentUser();
       if (user) {
         setWalletId(user.walletId || "");
         setUserName(user.name || "");
       }
-    })();
+    };
+    load();
+    authEvents.on("authStateChanged", load);
+    return () => { authEvents.off("authStateChanged", load); };
   }, []);
 
   const handleLogout = async () => {

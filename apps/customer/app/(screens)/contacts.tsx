@@ -1,2 +1,3 @@
-import Contacts from "../../pages/contacts";
-export default Contacts;
+// Old link: Contacts became Beneficiaries.
+import Beneficiaries from "../../pages/beneficiaries";
+export default Beneficiaries;

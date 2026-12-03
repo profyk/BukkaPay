@@ -5,7 +5,7 @@ import {
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useTheme } from "../../lib/ThemeContext";
 import { API_BASE } from "../../lib/config";
 import { getAuthHeader } from "../../lib/auth";
@@ -24,7 +24,9 @@ export default function SendToAnyoneScreen() {
 
   // Form fields
   const [recipientName, setRecipientName] = useState("");
-  const [recipientContact, setRecipientContact] = useState("");
+  // Send money hands over a number that isn't on BukkaPay yet.
+  const params = useLocalSearchParams<{ contact?: string }>();
+  const [recipientContact, setRecipientContact] = useState(typeof params.contact === "string" ? params.contact : "");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [pin, setPin] = useState("");

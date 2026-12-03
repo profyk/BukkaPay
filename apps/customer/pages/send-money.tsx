@@ -1,15 +1,16 @@
 import { useState, useEffect } from "react";
 import {
   View, Text, TouchableOpacity, ScrollView, TextInput,
-  ActivityIndicator, StyleSheet, Platform,
+  ActivityIndicator, StyleSheet, Platform, Switch, Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../hooks/use-toast";
 import {
-  sendMoney, quoteTransfer, sendCrossBorder, fetchCards, fetchContacts, fetchPublicCountries, newIdempotencyKey,
-  type TransferQuote,
+  sendMoney, quoteTransfer, sendCrossBorder, fetchCards, fetchPublicCountries, newIdempotencyKey,
+  fetchBeneficiaries, addBeneficiary, lookupRecipient, looksLikePhone,
+  type TransferQuote, type Beneficiary,
 } from "../lib/api";
 import { API_BASE } from "../lib/config";
 import { getAuthHeader } from "../lib/auth";
@@ -24,20 +25,36 @@ const NUMPAD = ["1","2","3","4","5","6","7","8","9",".","0","⌫"];
 
 type Stage = "recipient" | "category" | "subcategory" | "amount" | "confirm" | "success";
 
+/** Who the money goes to. Sending always uses the wallet ID the server found,
+ *  never the text that was typed. */
+type Recipient = {
+  name: string; username: string; walletId: string; color?: string; avatar?: string | null;
+  verified?: boolean; beneficiaryId?: string; via?: "phone" | "username" | "wallet";
+};
+
 function initials(name: string) {
-  return name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
+  return name.split(" ").filter(Boolean).map(n => n[0]).join("").toUpperCase().slice(0, 2) || "?";
 }
+
+const isPhotoAvatar = (a?: string | null) => !!a && (a.startsWith("data:") || a.startsWith("http"));
 
 export default function SendMoney() {
   const router = useRouter();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { colors, darkMode } = useTheme();
+  // From the Beneficiaries screen: ?to=<wallet ID>&beneficiaryId=<id>
+  const params = useLocalSearchParams<{ to?: string; beneficiaryId?: string }>();
 
   const [stage, setStage] = useState<Stage>("recipient");
-  const [tab, setTab] = useState<"contacts" | "id">("contacts");
+  const [tab, setTab] = useState<"saved" | "new">("saved");
   const [search, setSearch] = useState("");
-  const [manualId, setManualId] = useState("");
-  const [recipient, setRecipient] = useState<{ name: string; username: string; color?: string } | null>(null);
+  const [query, setQuery] = useState("");
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState<Recipient | null>(null);
+  const [notFound, setNotFound] = useState<string | null>(null);
+  const [saveAsBeneficiary, setSaveAsBeneficiary] = useState(true);
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
 
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [subcategory, setSubcategory] = useState<string | null>(null);
@@ -70,9 +87,9 @@ export default function SendMoney() {
   const destination = destCountry ?? home;
   const countryName = (code?: string) => (allCountries as any[]).find((c) => c.code === code)?.name ?? code;
 
-  const { data: contacts = [], isLoading: contactsLoading } = useQuery({
-    queryKey: ["contacts"],
-    queryFn: fetchContacts,
+  const { data: beneficiaries = [], isLoading: beneficiariesLoading } = useQuery({
+    queryKey: ["beneficiaries"],
+    queryFn: fetchBeneficiaries,
   });
 
   const { data: cards = [], isLoading: cardsLoading } = useQuery({
@@ -85,28 +102,61 @@ export default function SendMoney() {
     if (c.length > 0 && !selectedCardId) setSelectedCardId(c[0].id);
   }, [cards]);
 
-  const filteredContacts = search.trim()
-    ? (contacts as any[]).filter(c =>
-        c.name.toLowerCase().includes(search.toLowerCase()) ||
-        c.username.toLowerCase().includes(search.toLowerCase())
-      )
-    : (contacts as any[]);
+  // Opened from the Beneficiaries screen with someone chosen: go straight to "What's this for?".
+  useEffect(() => {
+    const to = typeof params.to === "string" ? params.to : "";
+    if (!to || recipient) return;
+    lookupRecipient(to)
+      .then((r: any) => {
+        const saved = (beneficiaries as Beneficiary[]).find(b => b.walletId === r.walletId);
+        setRecipient({ name: saved?.nickname || r.name, username: r.username, walletId: r.walletId, avatar: r.avatar,
+                       verified: r.verified, color: saved?.color, beneficiaryId: saved?.id ?? (params.beneficiaryId as string | undefined) });
+        setStage("category");
+      })
+      .catch((e: any) => toast({ title: "Can't send to this beneficiary", description: e.message, variant: "destructive" }));
+  }, [params.to]);
+
+  const needle = search.trim().toLowerCase();
+  const filteredBeneficiaries = (beneficiaries as Beneficiary[]).filter(b => !needle ||
+    b.nickname.toLowerCase().includes(needle) || b.name.toLowerCase().includes(needle) ||
+    b.username.toLowerCase().includes(needle) || (b.walletId || "").toLowerCase().includes(needle));
+  const favourites = filteredBeneficiaries.filter(b => b.isFavorite);
 
   const selectedCard = (cards as any[]).find(c => c.id === selectedCardId);
 
-  const handleSelectContact = (contact: any) => {
-    setRecipient({ name: contact.name, username: contact.username, color: contact.color });
+  const handleSelectBeneficiary = (b: Beneficiary) => {
+    if (!b.available || !b.walletId) {
+      toast({ title: "Can't send to this account", description: "This account can't receive money right now.", variant: "destructive" });
+      return;
+    }
+    setRecipient({ name: b.nickname || b.name, username: b.username, walletId: b.walletId, color: b.color,
+                   avatar: b.avatar, verified: b.verified, beneficiaryId: b.id });
     setStage("category");
   };
 
-  const handleManualContinue = () => {
-    if (!manualId.trim()) {
-      toast({ title: "Enter a wallet ID or username", variant: "destructive" });
-      return;
+  const handleFind = async () => {
+    const q = query.trim();
+    if (!q) return;
+    setFinding(true); setFound(null); setNotFound(null);
+    try {
+      const r: any = await lookupRecipient(q);
+      const saved = (beneficiaries as Beneficiary[]).find(b => b.walletId === r.walletId);
+      setFound({ name: r.name, username: r.username, walletId: r.walletId, avatar: r.avatar, verified: r.verified,
+                 beneficiaryId: saved?.id, color: saved?.color,
+                 via: looksLikePhone(q) ? "phone" : q.toUpperCase().startsWith("BKP-") ? "wallet" : "username" });
+    } catch (e: any) {
+      setNotFound(e.message || "No BukkaPay user found");
+    } finally {
+      setFinding(false);
     }
-    setRecipient({ name: manualId, username: manualId.replace("@", "") });
+  };
+
+  const handleContinueWithFound = () => {
+    if (!found) return;
+    setRecipient(found);
     setStage("category");
   };
+
 
   const handleSelectCategory = (id: string) => {
     setCategoryId(id);
@@ -156,14 +206,19 @@ export default function SendMoney() {
     const purpose = { purposeCategory: categoryId || undefined, purposeSubcategory: subcategory || undefined };
     try {
       if (quote.kind === "cross_border" && quote.quoteId) {
-        const t = await sendCrossBorder(quote.quoteId, selectedCardId, recipient.username, pin, purpose, sendKey);
+        const t = await sendCrossBorder(quote.quoteId, selectedCardId, recipient.walletId, pin, purpose, sendKey);
         setResult({ status: t.status, reference: t.reference });
       } else {
-        const r = await sendMoney(selectedCardId, recipient.username, amount, { ...purpose, pin, idempotencyKey: sendKey });
+        const r = await sendMoney(selectedCardId, recipient.walletId, amount, { ...purpose, pin, idempotencyKey: sendKey });
         setResult({ status: r.status ?? "completed", reference: r.reference });
       }
       setPinOpen(false);
       setStage("success");
+      if (!recipient.beneficiaryId && saveAsBeneficiary) {
+        try { await addBeneficiary(recipient.walletId); } catch { /* the money went; saving is a convenience */ }
+      }
+      queryClient.invalidateQueries({ queryKey: ["beneficiaries"] });
+      queryClient.invalidateQueries({ queryKey: ["cards"] });
     } finally {
       setSending(false);
     }
@@ -181,32 +236,71 @@ export default function SendMoney() {
 
   // ── Recipient ──────────────────────────────────────────────────────────────
   if (stage === "recipient") {
+    const avatarOf = (r: { name: string; color?: string; avatar?: string | null }, size = 46) => (
+      <View style={[s.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: r.color || PRIMARY }]}>
+        {isPhotoAvatar(r.avatar)
+          ? <Image source={{ uri: r.avatar! }} style={{ width: size, height: size, borderRadius: size / 2 }} />
+          : <Text style={s.avatarText}>{initials(r.name)}</Text>}
+      </View>
+    );
+    const row = (b: Beneficiary) => (
+      <TouchableOpacity
+        key={b.id}
+        style={[s.contactCard, { backgroundColor: colors.card, borderColor: colors.border }, !b.available && { opacity: 0.5 }]}
+        onPress={() => handleSelectBeneficiary(b)}
+        activeOpacity={0.75}
+        accessibilityLabel={`Send to ${b.nickname || b.name}`}
+      >
+        {avatarOf({ name: b.nickname || b.name, color: b.color, avatar: b.avatar })}
+        <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={[s.contactName, { color: colors.text }]} numberOfLines={1}>{b.nickname || b.name}</Text>
+            {b.isFavorite && <Ionicons name="star" size={13} color="#F59E0B" />}
+            {b.verified && <Ionicons name="checkmark-circle" size={14} color={GREEN} />}
+          </View>
+          <View style={s.contactMeta}>
+            <Text style={[s.contactUsername, { color: colors.textMuted }]} numberOfLines={1}>
+              {b.nickname && b.nickname !== b.name ? `${b.name} · ` : ""}@{b.username}
+            </Text>
+          </View>
+          {b.lastPaidAt && (
+            <Text style={[s.contactUsername, { color: colors.textMuted, marginTop: 2 }]}>
+              Last paid {new Date(b.lastPaidAt).toLocaleDateString()}
+            </Text>
+          )}
+        </View>
+        <View style={[s.arrowBox, { backgroundColor: colors.primaryLight }]}>
+          <Ionicons name="arrow-forward" size={16} color={PRIMARY} />
+        </View>
+      </TouchableOpacity>
+    );
+
     return (
       <View style={[s.container, { backgroundColor: colors.background }]}>
         {header("Send Money", () => router.back())}
 
         <View style={[s.tabRow, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-          {(["contacts", "id"] as const).map(t => (
+          {(["saved", "new"] as const).map(t => (
             <TouchableOpacity
               key={t}
               style={[s.tab, tab === t && { borderBottomColor: PRIMARY }]}
               onPress={() => setTab(t)}
             >
-              <Ionicons name={t === "contacts" ? "people" : "keypad"} size={16} color={tab === t ? PRIMARY : colors.textMuted} />
+              <Ionicons name={t === "saved" ? "people" : "person-add"} size={16} color={tab === t ? PRIMARY : colors.textMuted} />
               <Text style={[s.tabText, { color: tab === t ? PRIMARY : colors.textMuted }, tab === t && s.tabTextActive]}>
-                {t === "contacts" ? "My Contacts" : "Enter ID"}
+                {t === "saved" ? "Beneficiaries" : "New recipient"}
               </Text>
             </TouchableOpacity>
           ))}
         </View>
 
-        {tab === "contacts" ? (
+        {tab === "saved" ? (
           <>
             <View style={[s.searchWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <Ionicons name="search" size={18} color={colors.textMuted} />
               <TextInput
                 style={[s.searchInput, { color: colors.text }]}
-                placeholder="Search contacts..."
+                placeholder="Search beneficiaries..."
                 placeholderTextColor={colors.textMuted}
                 value={search}
                 onChangeText={setSearch}
@@ -218,84 +312,141 @@ export default function SendMoney() {
               )}
             </View>
 
-            {contactsLoading ? (
+            {beneficiariesLoading ? (
               <ActivityIndicator size="large" color={PRIMARY} style={{ marginTop: 60 }} />
             ) : (
               <ScrollView style={{ flex: 1 }} contentContainerStyle={s.listContent}>
-                {filteredContacts.length === 0 ? (
+                {filteredBeneficiaries.length === 0 ? (
                   <View style={s.emptyWrap}>
                     <View style={[s.emptyIcon, { backgroundColor: colors.primaryLight }]}>
                       <Ionicons name="people-outline" size={36} color={colors.primary} />
                     </View>
                     <Text style={[s.emptyTitle, { color: colors.text }]}>
-                      {search ? "No contacts found" : "No BukkaPay contacts yet"}
+                      {search ? "No beneficiaries found" : "No beneficiaries yet"}
                     </Text>
                     <Text style={[s.emptySub, { color: colors.textMuted }]}>
-                      {search ? "Try a different name or username" : "Add contacts from the contacts page, or use the Enter ID tab to send manually"}
+                      {search ? "Try a different name or username" : "Send to someone new by phone number, @username or wallet ID — we'll save them here for next time."}
                     </Text>
+                    {!search && (
+                      <TouchableOpacity style={[s.continueBtn, { marginTop: 20, paddingHorizontal: 24 }]} onPress={() => setTab("new")}>
+                        <Ionicons name="person-add" size={18} color="#fff" />
+                        <Text style={s.continueBtnText}>New recipient</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 ) : (
-                  filteredContacts.map((contact: any) => (
-                    <TouchableOpacity
-                      key={contact.id}
-                      style={[s.contactCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-                      onPress={() => handleSelectContact(contact)}
-                      activeOpacity={0.75}
-                    >
-                      <View style={[s.avatar, { backgroundColor: contact.color || PRIMARY }]}>
-                        <Text style={s.avatarText}>{initials(contact.name)}</Text>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[s.contactName, { color: colors.text }]}>{contact.name}</Text>
-                        <View style={s.contactMeta}>
-                          <View style={s.bkkBadge}>
-                            <Text style={s.bkkBadgeText}>BukkaPay</Text>
-                          </View>
-                          <Text style={[s.contactUsername, { color: colors.textMuted }]}>@{contact.username}</Text>
-                        </View>
-                      </View>
-                      <View style={[s.arrowBox, { backgroundColor: colors.primaryLight }]}>
-                        <Ionicons name="arrow-forward" size={16} color={PRIMARY} />
-                      </View>
+                  <>
+                    {favourites.length > 0 && !needle && (
+                      <Text style={[s.sectionLabel, { color: colors.textMuted }]}>FAVOURITES</Text>
+                    )}
+                    {!needle && favourites.map(row)}
+                    {favourites.length > 0 && !needle && (
+                      <Text style={[s.sectionLabel, { color: colors.textMuted }]}>ALL BENEFICIARIES</Text>
+                    )}
+                    {(needle ? filteredBeneficiaries : filteredBeneficiaries.filter(b => !b.isFavorite)).map(row)}
+                    <TouchableOpacity onPress={() => router.push("/(screens)/beneficiaries" as any)} style={s.manageLink}>
+                      <Ionicons name="settings-outline" size={15} color={PRIMARY} />
+                      <Text style={{ color: PRIMARY, fontWeight: "700" }}>Manage beneficiaries</Text>
                     </TouchableOpacity>
-                  ))
+                  </>
                 )}
               </ScrollView>
             )}
           </>
         ) : (
-          <ScrollView contentContainerStyle={s.idContent}>
+          <ScrollView contentContainerStyle={s.idContent} keyboardShouldPersistTaps="handled">
             <View style={[s.idCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={[s.idIconWrap, { backgroundColor: colors.primaryLight }]}>
-                <Ionicons name="wallet-outline" size={32} color={PRIMARY} />
+                <Ionicons name="person-add-outline" size={30} color={PRIMARY} />
               </View>
-              <Text style={[s.idCardTitle, { color: colors.text }]}>Send to BKP ID</Text>
+              <Text style={[s.idCardTitle, { color: colors.text }]}>Who are you paying?</Text>
               <Text style={[s.idCardSub, { color: colors.textMuted }]}>
-                Enter the BukkaPay username or wallet ID (BKP ID) of the person you want to pay
+                Their mobile number, @username or BukkaPay wallet ID
               </Text>
               <TextInput
                 style={[s.idInput, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
-                placeholder="@username or BKP-XXXXXXXX"
+                placeholder="082 123 4567, @username or BKP-…"
                 placeholderTextColor={colors.textMuted}
-                value={manualId}
-                onChangeText={setManualId}
+                value={query}
+                onChangeText={(v) => { setQuery(v); setFound(null); setNotFound(null); }}
+                onSubmitEditing={handleFind}
+                returnKeyType="search"
                 autoCapitalize="none"
                 autoCorrect={false}
+                accessibilityLabel="Recipient"
               />
-              <TouchableOpacity
-                style={[s.continueBtn, !manualId.trim() && { opacity: 0.4 }]}
-                onPress={handleManualContinue}
-                disabled={!manualId.trim()}
-              >
-                <Text style={s.continueBtnText}>Continue</Text>
-                <Ionicons name="arrow-forward" size={18} color="#fff" />
-              </TouchableOpacity>
+              {!found && (
+                <TouchableOpacity
+                  style={[s.continueBtn, { width: "100%" }, (!query.trim() || finding) && { opacity: 0.4 }]}
+                  onPress={handleFind}
+                  disabled={!query.trim() || finding}
+                >
+                  {finding ? <ActivityIndicator color="#fff" /> : (
+                    <>
+                      <Ionicons name="search" size={18} color="#fff" />
+                      <Text style={s.continueBtnText}>Find recipient</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              )}
+
+              {notFound && (
+                <View style={[s.notFound, { backgroundColor: darkMode ? "#3B1D1D" : "#FEF2F2" }]}>
+                  <Text style={{ color: darkMode ? "#FCA5A5" : "#B91C1C", fontWeight: "600", textAlign: "center" }}>{notFound}</Text>
+                  {looksLikePhone(query) && /No BukkaPay user/.test(notFound) && (
+                    <>
+                      <Text style={[s.idCardSub, { color: colors.textMuted, marginTop: 8, marginBottom: 10 }]}>
+                        They aren't on BukkaPay yet. Send them a secure claim link instead — they collect the money when they join.
+                      </Text>
+                      <TouchableOpacity
+                        style={[s.continueBtn, { width: "100%", backgroundColor: GREEN }]}
+                        onPress={() => router.push({ pathname: "/(screens)/send-to-anyone", params: { contact: query.trim() } } as any)}
+                      >
+                        <Ionicons name="link" size={18} color="#fff" />
+                        <Text style={s.continueBtnText}>Send with a claim link</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </View>
+              )}
+
+              {found && (
+                <View style={{ width: "100%", marginTop: 4 }}>
+                  <View style={[s.foundCard, { borderColor: GREEN, backgroundColor: darkMode ? "#0F2A20" : "#F0FDF4" }]}>
+                    {avatarOf(found)}
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <Text style={[s.contactName, { color: colors.text, marginBottom: 2 }]} numberOfLines={1}>{found.name}</Text>
+                        {found.verified && <Ionicons name="checkmark-circle" size={15} color={GREEN} />}
+                      </View>
+                      <Text style={[s.contactUsername, { color: colors.textMuted }]}>@{found.username} · {found.walletId}</Text>
+                    </View>
+                  </View>
+                  <Text style={[s.checkName, { color: colors.textMuted }]}>
+                    Check this is the person you mean before you continue.
+                  </Text>
+                  {found.beneficiaryId ? (
+                    <Text style={[s.checkName, { color: GREEN, fontWeight: "600" }]}>Already in your beneficiaries</Text>
+                  ) : (
+                    <View style={[s.saveRow, { borderColor: colors.border }]}>
+                      <Ionicons name="bookmark-outline" size={18} color={PRIMARY} />
+                      <Text style={{ flex: 1, color: colors.text, fontWeight: "600" }}>Save as beneficiary</Text>
+                      <Switch value={saveAsBeneficiary} onValueChange={setSaveAsBeneficiary}
+                        trackColor={{ true: PRIMARY, false: colors.border }} accessibilityLabel="Save as beneficiary" />
+                    </View>
+                  )}
+                  <TouchableOpacity style={[s.continueBtn, { width: "100%", marginTop: 12 }]} onPress={handleContinueWithFound}>
+                    <Text style={s.continueBtnText}>Continue</Text>
+                    <Ionicons name="arrow-forward" size={18} color="#fff" />
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
 
             <View style={[s.securityRow, { backgroundColor: darkMode ? "#1F2937" : "#F0FDF4" }]}>
               <Ionicons name="shield-checkmark" size={16} color={GREEN} />
               <Text style={[s.securityText, { color: darkMode ? "#6EE7B7" : "#065F46" }]}>
-                Only BukkaPay users — instant, secure transfers
+                BukkaPay to BukkaPay — instant, confirmed with your PIN
               </Text>
             </View>
           </ScrollView>
@@ -308,7 +459,7 @@ export default function SendMoney() {
   if (stage === "category") {
     return (
       <View style={[s.container, { backgroundColor: colors.background }]}>
-        {header("What's this for?", () => setStage("recipient"))}
+        {header("What's this for?", () => { if (params.to) router.back(); else setStage("recipient"); })}
         <ScrollView contentContainerStyle={{ padding: 20, gap: 10 }}>
           {TRANSFER_CATEGORIES.map((cat) => (
             <TouchableOpacity
@@ -483,7 +634,7 @@ export default function SendMoney() {
               <View style={{ flex: 1 }}>
                 <Text style={[s.confirmRecipientName, { color: colors.text }]}>{recipient?.name}</Text>
                 <Text style={[s.confirmRecipientSub, { color: colors.textMuted }]}>
-                  Local · BukkaPay Wallet
+                  @{recipient?.username} · {recipient?.walletId}
                 </Text>
               </View>
             </View>
@@ -644,6 +795,13 @@ const s = StyleSheet.create({
   bkkBadge: { backgroundColor: "rgba(124,58,237,0.12)", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   bkkBadgeText: { fontSize: 10, fontWeight: "700", color: "#7C3AED" },
   contactUsername: { fontSize: 12 },
+  sectionLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 0.8, marginTop: 6, marginLeft: 4 },
+  manageLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 14 },
+  notFound: { width: "100%", borderRadius: 14, padding: 14, marginTop: 14 },
+  foundCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 16, borderWidth: 1.5 },
+  checkName: { fontSize: 12, textAlign: "center", marginTop: 8 },
+  saveRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, paddingVertical: 10,
+             paddingHorizontal: 12, borderRadius: 12, borderWidth: 1 },
   arrowBox: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center" },
 
   idContent: { padding: 20, gap: 16 },

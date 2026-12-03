@@ -70,6 +70,8 @@ class UserProfilePayload(CamelModel):
     kyc_status: str | None = None
     preferred_language: str = "en"
     avatar: str | None
+    account_type: str = "personal"
+    verified: bool = False
 
 
 class SignupRequest(CamelModel):

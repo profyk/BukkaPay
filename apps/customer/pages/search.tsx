@@ -27,8 +27,8 @@ const ALL_ITEMS: AppItem[] = [
   // ── Payments ──────────────────────────────────────────────
   {
     id: "send-money", category: "Payments",
-    title: "Send Money", description: "Send funds to BukkaPay users, mobile wallets or bank accounts",
-    keywords: ["send", "transfer", "money", "pay", "wallet", "bank"],
+    title: "Send Money", description: "Send to BukkaPay users by phone number, @username or wallet ID",
+    keywords: ["send", "transfer", "money", "pay", "wallet", "phone", "beneficiary"],
     icon: "paper-plane-outline", iconBg: "#EFF6FF", iconColor: "#2563EB",
     route: "/(screens)/send-money",
   },
@@ -162,11 +162,11 @@ const ALL_ITEMS: AppItem[] = [
 
   // ── Contacts ──────────────────────────────────────────────
   {
-    id: "contacts", category: "Contacts",
-    title: "Contacts", description: "View and manage your saved BukkaPay contacts",
-    keywords: ["contacts", "people", "friends", "saved"],
+    id: "beneficiaries", category: "Contacts",
+    title: "Beneficiaries", description: "The people you pay, saved for one-tap sending",
+    keywords: ["beneficiaries", "beneficiary", "contacts", "people", "friends", "saved", "recipients"],
     icon: "people-circle-outline", iconBg: "#FFF1F2", iconColor: "#EC4899",
-    route: "/(screens)/contacts",
+    route: "/(screens)/beneficiaries",
   },
 
   {

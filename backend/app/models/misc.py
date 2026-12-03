@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -26,6 +28,13 @@ class Contact(Base, CreatedOnlyMixin):
     username: Mapped[str] = mapped_column(Text)
     color: Mapped[str] = mapped_column(Text)
     is_favorite: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Beneficiaries (app.services.beneficiary_service): a saved contact that is a
+    # real BukkaPay user, resolved when it was added. Older free-text contacts
+    # have no recipient_user_id.
+    recipient_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    last_paid_at: Mapped[OptionalTimestamp]
 
 
 class PaymentRequest(Base, TimestampMixin):

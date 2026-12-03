@@ -250,7 +250,7 @@ async def reset_password(db: AsyncSession, *, token: str, password: str) -> None
 async def update_profile(
     db: AsyncSession, user_id: uuid.UUID, *, name: str | None, phone: str | None, avatar: str | None
 ) -> User:
-    if not name and not phone and not avatar:
+    if not (name or "").strip() and not (phone or "").strip() and not avatar:
         raise ApiError("At least one field (name, phone, or avatar) is required")
 
     result = await db.execute(select(User).where(User.id == user_id))
@@ -258,10 +258,29 @@ async def update_profile(
     if user is None:
         raise ApiError("User not found", status_code=404)
 
-    if name:
-        user.name = name
-    if phone:
-        user.phone = phone
+    if name is not None and name.strip():
+        clean = " ".join(name.split())
+        if len(clean) < 2 or len(clean) > 80:
+            raise ApiError("Enter your full name (2–80 characters)")
+        user.name = clean
+    if phone is not None and phone.strip():
+        # Mobile numbers find people when sending money, so they are stored in
+        # E.164 and stay one personal account per number, as at sign-up.
+        from app.governance import onboarding
+        from app.models.platform import Country
+
+        country = await db.get(Country, user.residence_country) if user.residence_country else None
+        if country is None:
+            e164 = phone.strip()
+        else:
+            e164 = onboarding.normalize_mobile(country.code, phone, country.dial_code)
+        if e164 != user.phone:
+            taken = (await db.execute(select(User.id).where(
+                User.phone == e164, User.id != user.id, User.account_type == "personal",
+                User.deleted_at.is_(None)))).first()
+            if taken is not None and user.account_type == "personal":
+                raise ApiError("This mobile number is already linked to another BukkaPay account.")
+            user.phone = e164
     if avatar:
         user.avatar = avatar
     await db.flush()
