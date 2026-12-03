@@ -39,7 +39,8 @@ export function Header({ settings }: { settings: Site["settings"] }) {
         </nav>
         <div className="flex items-center gap-2">
           <a href={MERCHANT_URL} className="hidden sm:inline-flex h-10 items-center rounded-full px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface">Merchant web</a>
-          <a href={APP_URL} className="inline-flex h-10 items-center whitespace-nowrap rounded-full bg-night px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 sm:px-5">Open web app</a>
+          <a href={`${APP_URL}/login`} className="hidden md:inline-flex h-10 items-center rounded-full px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface">Log in</a>
+          <a href={`${APP_URL}/signup`} className="inline-flex h-10 items-center whitespace-nowrap rounded-full bg-night px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 sm:px-5">Register</a>
         </div>
       </div>
       <nav aria-label="Main mobile" className="lg:hidden flex gap-1 overflow-x-auto px-3 pb-2 text-sm font-medium text-ink-soft [scrollbar-width:none]">

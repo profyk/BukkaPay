@@ -4,17 +4,18 @@ export const MERCHANT_URL = process.env.NEXT_PUBLIC_MERCHANT_URL ?? "https://mer
 export const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://app.bukkapay.com"
 
 export const NAV = [
+  { href: "/marketplace", label: "Marketplace" },
   { href: "/wallet", label: "Wallet" },
-  { href: "/merchants", label: "Business" },
+  { href: "/subscriptions", label: "Subscriptions" },
+  { href: "/cross-border", label: "Global payments" },
+  { href: "/merchants", label: "For businesses" },
   { href: "/trade", label: "Trade" },
-  { href: "/travel", label: "Flights" },
-  { href: "/cross-border", label: "Send abroad" },
-  { href: "/countries", label: "Countries" },
-  { href: "/security", label: "Security" },
+  { href: "/developers", label: "Developers" },
+  { href: "/pricing", label: "Pricing" },
 ]
 
 export const PAGES = [
-  "", "/about", "/how-it-works", "/wallet", "/merchants", "/trade", "/travel", "/cross-border", "/payment-links", "/contributions",
+  "", "/about", "/how-it-works", "/marketplace", "/subscriptions", "/developers", "/wallet", "/merchants", "/trade", "/travel", "/cross-border", "/payment-links", "/contributions",
   "/countries", "/pricing", "/partners", "/security", "/faq", "/contact", "/delete-account",
   "/legal",
 ]
