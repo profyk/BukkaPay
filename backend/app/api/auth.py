@@ -32,7 +32,13 @@ from app.schemas.user import (
     UserProfilePayload,
     VerifyEmailRequest,
 )
-from app.services import auth_service, contact_change, phone_verification, pin_service, social_auth_service
+from app.services import (
+    auth_service,
+    contact_change,
+    phone_verification,
+    pin_service,
+    social_auth_service,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 

@@ -8,7 +8,15 @@ from sqlalchemy import update
 from app.core.redis import get_redis
 from app.db.base import get_session_factory
 from app.models.user import User
-from tests.conftest import SENT_SMS, TEST_PIN, last_sms_code, unique_email, unique_phone, unique_username, verify_phone
+from tests.conftest import (
+    SENT_SMS,
+    TEST_PIN,
+    last_sms_code,
+    unique_email,
+    unique_phone,
+    unique_username,
+    verify_phone,
+)
 
 pytestmark = pytest.mark.asyncio
 

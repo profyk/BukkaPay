@@ -2,7 +2,7 @@
 import pytest
 from httpx import AsyncClient
 
-from tests.conftest import TEST_PIN, unique_email, unique_phone, unique_username, verify_phone
+from tests.conftest import TEST_PIN, unique_email, unique_phone, verify_phone
 
 pytestmark = pytest.mark.asyncio
 

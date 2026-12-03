@@ -7,6 +7,7 @@ from app.core.errors import ApiError
 from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.models.user import User
+from app.schemas.base import CamelModel
 from app.schemas.misc import (
     ContactResponse,
     CreateContactRequest,
@@ -15,7 +16,6 @@ from app.schemas.misc import (
     PayPaymentRequestRequest,
     PublicUser,
 )
-from app.schemas.base import CamelModel
 from app.services import beneficiary_service, misc_service
 
 router = APIRouter(prefix="/api", tags=["misc"])
