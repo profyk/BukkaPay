@@ -19,7 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.platform import MerchantWebhookEndpoint
 from app.network import outbox
 
-EVENTS = ("payment.succeeded", "refund.succeeded", "payout.submitted", "payment_link.paid")
+EVENTS = ("payment.succeeded", "refund.succeeded", "payout.submitted", "payment_link.paid",
+          # marketplace & subscriptions
+          "order.paid", "order.completed", "payment.refunded",
+          "subscription.created", "subscription.renewed", "subscription.cancelled", "subscription.payment_failed",
+          "subscription.expired")
 
 
 async def emit(db: AsyncSession, merchant_id: uuid.UUID, event: str, data: dict) -> int:

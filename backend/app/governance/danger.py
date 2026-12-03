@@ -45,6 +45,12 @@ DANGEROUS: set[tuple[str, str]] = {
     ("PATCH", "/users/{user_id}/freeze"),
     ("POST", "/users/{user_id}/phone/release"),
     ("PUT", "/sms/settings"),
+    ("PATCH", "/feature-flags/{key}"),
+    # Marketplace: approving/rejecting/suspending sellers and publishing/suspending products; cancelling a
+    # customer's subscription.
+    ("POST", "/marketplace/sellers/{merchant_id}/review"),
+    ("POST", "/marketplace/products/{product_id}/review"),
+    ("POST", "/subscriptions/{sub_id}/cancel"),
     ("POST", "/kyc/{user_id}/reject"),
     ("POST", "/merchants/{merchant_id}/kyb"),
     ("POST", "/broadcast"),

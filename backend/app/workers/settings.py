@@ -13,6 +13,7 @@ from arq.cron import cron
 from app.core.config import get_settings
 from app.core.logging import configure_logging, log
 from app.workers.tasks import (
+    bill_customer_subscriptions,
     charge_monthly_card_maintenance_fees,
     collect_card_overdrafts,
     daily_reconciliation,
@@ -28,6 +29,7 @@ from app.workers.tasks import (
     release_due_escrows,
     renew_merchant_plans,
     rescreen_customers,
+    subscription_renewal_reminders,
     support_housekeeping,
     sweep_expired_claim_payments,
     sweep_expired_payment_requests,
@@ -71,6 +73,8 @@ class WorkerSettings:
         cron(release_due_escrows, minute=set(range(0, 60, 10))),
         # hourly: merchant plan renewals and scheduled downgrades
         cron(renew_merchant_plans, minute=50),
+        cron(bill_customer_subscriptions, minute={5, 35}),
+        cron(subscription_renewal_reminders, hour=8, minute=15),
         cron(expire_agent_cash_out_codes, minute=set(range(0, 60, 2))),
         # Mondays 06:00 UTC: cross-border bulk settlement run for treasury
         cron(weekly_settlement_run, weekday=0, hour=6, minute=0),

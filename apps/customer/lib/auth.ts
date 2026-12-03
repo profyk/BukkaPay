@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Platform } from "react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 import { API_BASE } from "./config";
@@ -133,7 +134,9 @@ export async function logout() {
 
 export async function getAuthHeader(): Promise<Record<string, string>> {
   const token = await getAuthToken();
-  return token ? { "Authorization": `Bearer ${token}` } : {};
+  // The server decides what is available per platform (e.g. app-store rules for digital goods).
+  const platform = { "X-Client-Platform": Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web" };
+  return token ? { "Authorization": `Bearer ${token}`, ...platform } : platform;
 }
 
 export async function isBiometricAvailable(): Promise<boolean> {

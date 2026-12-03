@@ -14,10 +14,11 @@ import { api } from "@/lib/api"
 
 /* ─── data hooks ─────────────────────────────────────────────────────────── */
 
-export function useApi<T = any>(key: unknown[], url: string, params?: Record<string, unknown>) {
+export function useApi<T = any>(key: unknown[], url: string, params?: Record<string, unknown>, opts: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: [...key, params],
     queryFn: async () => (await api.get(url, { params })).data as T,
+    enabled: opts.enabled ?? true,
   })
 }
 

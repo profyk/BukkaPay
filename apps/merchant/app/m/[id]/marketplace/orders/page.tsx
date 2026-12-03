@@ -1,0 +1,87 @@
+"use client"
+
+import { useState } from "react"
+import { useParams } from "next/navigation"
+import { api } from "@/lib/api"
+import { can, useData } from "@/lib/hooks"
+import { money, when } from "@/lib/format"
+import { Badge, Button, Empty, Field, Input, Modal, Notice, PageHeader, Select, Table } from "@/components/ui"
+import { useMerchant } from "@/components/merchant-context"
+
+type Order = {
+  id: string; reference: string; kind: string; status: string; currency: string; amount: string; fee: string; net: string
+  product: { name: string | null }; plan: { name: string } | null; fulfilmentStatus: string; createdAt: string
+  customer: { name: string | null; email: string | null }; refundReason: string | null; delivered: string | null
+}
+const KIND: Record<string, string> = { purchase: "Purchase", subscription_start: "New subscription", subscription_renewal: "Renewal" }
+
+export default function MarketplaceOrders() {
+  const { id } = useParams<{ id: string }>()
+  const merchant = useMerchant()
+  const [status, setStatus] = useState("")
+  const [page, setPage] = useState(1)
+  const { data, error, reload } = useData<{ items: Order[]; total: number; pages: number }>(
+    `/merchants/${id}/marketplace/orders?page=${page}${status ? `&status=${status}` : ""}`)
+  const [deliver, setDeliver] = useState<Order | null>(null)
+  const [refund, setRefund] = useState<Order | null>(null)
+  const [text, setText] = useState("")
+  const [pin, setPin] = useState("")
+  const [msg, setMsg] = useState<{ tone: "error" | "success"; text: string } | null>(null)
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setMsg(null)
+    try { await fn(); setMsg({ tone: "success", text: ok }); setDeliver(null); setRefund(null); setText(""); setPin(""); reload() }
+    catch (e: any) { setMsg({ tone: "error", text: e.message }) }
+  }
+
+  return (
+    <>
+      <PageHeader title="Marketplace orders" subtitle="Every marketplace payment, with BukkaPay's fee and your net. An order exists only once the money has moved on BukkaPay's ledger." />
+      <div className="flex gap-3 items-end mb-4">
+        <Field label="Status"><Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}><option value="">All</option><option value="paid">Paid</option><option value="refunded">Refunded</option></Select></Field>
+      </div>
+      {msg && <div className="mb-4"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
+      {error && <Notice tone="error">{error}</Notice>}
+      {!data?.items.length ? <Empty>No orders yet.</Empty> : (
+        <Table head={["When", "Order", "Customer", "Amount", "Fee", "Net", "Status", "Delivery", ""]}>
+          {data.items.map((o) => (
+            <tr key={o.id}>
+              <td className="whitespace-nowrap">{when(o.createdAt)}</td>
+              <td><b>{o.product.name}</b><div className="text-xs text-ink-muted">{KIND[o.kind] ?? o.kind} · {o.plan?.name} · {o.reference}</div></td>
+              <td>{o.customer.name}<div className="text-xs text-ink-muted">{o.customer.email}</div></td>
+              <td>{money(o.amount, o.currency)}</td><td>{money(o.fee, o.currency)}</td><td>{money(o.net, o.currency)}</td>
+              <td><Badge value={o.status} />{o.refundReason && <div className="text-xs text-ink-muted">{o.refundReason}</div>}</td>
+              <td><Badge value={o.fulfilmentStatus} /></td>
+              <td className="whitespace-nowrap text-right">
+                {o.status === "paid" && o.fulfilmentStatus !== "delivered" && can(merchant?.role, "collect") &&
+                  <Button variant="secondary" onClick={() => { setText(""); setDeliver(o) }}>Deliver</Button>}{" "}
+                {o.status === "paid" && can(merchant?.role, "refund") &&
+                  <Button variant="ghost" onClick={() => { setText(""); setPin(""); setRefund(o) }}>Refund</Button>}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      {data && data.pages > 1 && (
+        <div className="mt-4 flex gap-2 items-center text-sm">
+          <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+          <span>Page {page} of {data.pages}</span>
+          <Button variant="secondary" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>Next</Button>
+        </div>
+      )}
+
+      <Modal open={!!deliver} title={`Deliver ${deliver?.reference ?? ""}`} onClose={() => setDeliver(null)}>
+        <p className="text-sm text-ink-muted mb-3">What the buyer receives: an https:// link, a licence key or instructions. Only the buyer sees it, in their purchases.</p>
+        <Field label="Delivery"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field>
+        <Button className="mt-4" disabled={text.trim().length < 4} onClick={() => run(() => api(`/merchants/${id}/marketplace/orders/${deliver!.id}/fulfil`, { method: "POST", json: { delivery: text } }), "Delivered. The buyer can see it now.")}>Deliver</Button>
+      </Modal>
+
+      <Modal open={!!refund} title={`Refund ${refund?.reference ?? ""}`} onClose={() => setRefund(null)}>
+        <p className="text-sm text-ink-muted mb-3">The buyer gets {refund && money(refund.amount, refund.currency)} back in full; {refund && money(refund.net, refund.currency)} comes from your balance and BukkaPay returns its fee.</p>
+        <Field label="Reason (the buyer sees it)"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field>
+        <Field label="Your PIN"><Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>
+        <Button variant="danger" className="mt-4" disabled={text.trim().length < 4 || pin.length < 4} onClick={() => run(() => api(`/merchants/${id}/marketplace/orders/${refund!.id}/refund`, { method: "POST", json: { reason: text, pin } }), "Refunded.")}>Refund in full</Button>
+      </Modal>
+    </>
+  )
+}

@@ -83,14 +83,20 @@ api_router.include_router(board_api.router)
 from app.api import boardroom as boardroom_api  # noqa: E402
 
 api_router.include_router(boardroom_api.router)
+from app.api import commerce as commerce_api  # noqa: E402
+from app.api import features as features_api  # noqa: E402
 from app.api import sms_webhooks  # noqa: E402
 
 api_router.include_router(sms_webhooks.router)
+api_router.include_router(features_api.router)
+api_router.include_router(commerce_api.router)
 
 from app.api.admin import auth as admin_auth
 from app.api.admin import board as admin_board
 from app.api.admin import cards as admin_cards
 from app.api.admin import chat as admin_chat
+from app.api.admin import commerce as admin_commerce
+from app.api.admin import features as admin_features
 from app.api.admin import finance as admin_finance
 from app.api.admin import fx as admin_fx
 from app.api.admin import legal as admin_legal
@@ -127,3 +133,5 @@ admin_router.include_router(admin_support.router)
 admin_router.include_router(admin_org.router)
 admin_router.include_router(admin_board.router)
 admin_router.include_router(admin_sms.router)
+admin_router.include_router(admin_features.router)
+admin_router.include_router(admin_commerce.router)

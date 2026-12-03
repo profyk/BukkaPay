@@ -93,7 +93,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization", "x-admin-token", "x-api-key", "Idempotency-Key",
-                       "X-Danger-Code", "X-Danger-Reason"],
+                       "X-Danger-Code", "X-Danger-Reason", "X-Client-Platform"],
         max_age=86400,
     )
 

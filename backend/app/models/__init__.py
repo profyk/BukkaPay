@@ -3,7 +3,10 @@ Alembic autogenerate/FK resolution, so everything is re-exported here.
 """
 
 from app.ledger.ddl import register_create_all_hooks
-from app.models import boardroom  # noqa: F401  (Boardroom tables)
+from app.models import (
+    boardroom,  # noqa: F401  (Boardroom tables)
+    commerce,  # noqa: F401  (marketplace & subscriptions)
+)
 from app.models.admin import AdminInvite, AdminSession, AdminUser
 from app.models.board import BoardAccessLog, BoardFinancial, BoardMember, BoardSession, BoardUpdate
 from app.models.cards import (
@@ -20,6 +23,7 @@ from app.models.closure import ClosedAccount
 from app.models.contact_change import ContactChangeRequest  # noqa: F401
 from app.models.contribution import Contribution, ContributionGroup
 from app.models.dormant import FamilyMember, SecuritySetting
+from app.models.features import FeatureFlag  # noqa: F401
 from app.models.gamification import Achievement, Challenge
 from app.models.ledger import (
     CustodianBalanceSnapshot,

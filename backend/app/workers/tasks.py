@@ -407,3 +407,21 @@ async def treasury_rebalance(ctx: dict) -> str | None:
         row = await treasury_sync.run(db, trigger="auto")
         await db.commit()
     return row.status if row else None
+
+
+async def bill_customer_subscriptions(ctx: dict) -> dict:
+    """Customers' marketplace subscriptions: renew what is due (one per transaction), retry failed
+    payments on schedule, end cancelled/expired ones. app.commerce.subscriptions."""
+    from app.commerce import subscriptions
+
+    counts = await subscriptions.run_due(get_session_factory())
+    if counts:
+        log.info("bill_customer_subscriptions", **counts)
+    return counts
+
+
+async def subscription_renewal_reminders(ctx: dict) -> dict:
+    from app.commerce import subscriptions
+
+    sent = await subscriptions.send_reminders(get_session_factory())
+    return {"sent": sent}

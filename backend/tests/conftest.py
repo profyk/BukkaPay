@@ -112,6 +112,24 @@ async def set_test_pin(client: AsyncClient, headers: dict) -> None:
     assert r.status_code == 200, r.text
 
 
+@pytest_asyncio.fixture(autouse=True)
+async def _reset_feature_flags():
+    """Feature flags are global rows: every test starts from the seeded state."""
+    from sqlalchemy.dialects.postgresql import insert
+
+    from app.db.base import get_session_factory
+    from app.features import catalogue
+    from app.models.features import FeatureFlag
+
+    async with get_session_factory()() as db:
+        for row in catalogue.rows():
+            stmt = insert(FeatureFlag).values(**row)
+            await db.execute(stmt.on_conflict_do_update(index_elements=["key"],
+                                                        set_={k: v for k, v in row.items() if k != "key"}))
+        await db.commit()
+    yield
+
+
 # Text messages never leave the test run: BulkSMS is replaced by this outbox.
 SENT_SMS: list[tuple[str, str]] = []
 

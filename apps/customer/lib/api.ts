@@ -444,3 +444,18 @@ export async function cancelTravelBooking(purchaseTransactionId: string) {
   return res.json();
 }
 
+
+/* ─── Explore Features: server-decided availability ──────────────────────── */
+
+export type FeatureStatus =
+  | "available" | "coming_soon" | "temporarily_unavailable" | "verification_required"
+  | "not_available_in_country" | "not_available_on_platform";
+export type ExploreCard = {
+  key: string | null; title: string; description: string; icon: string; route: string;
+  status: FeatureStatus; message: string | null;
+};
+export type ExploreSection = { title: string; cards: ExploreCard[] };
+
+export const fetchExplore = async () => (await call<{ sections: ExploreSection[] }>("GET", "/api/features/explore")).sections;
+export const fetchFeature = (key: string) =>
+  call<{ key: string; status: FeatureStatus; available: boolean; message: string | null }>("GET", `/api/features/${key}`);

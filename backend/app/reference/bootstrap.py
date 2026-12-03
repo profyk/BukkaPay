@@ -18,6 +18,16 @@ from app.reference import currencies, seed
 
 
 async def seed_reference_data(conn) -> None:
+    from app.features import catalogue as feature_catalogue
+    from app.models.features import FeatureFlag
+
+    for row in feature_catalogue.rows():
+        await conn.execute(insert(FeatureFlag).values(**row))
+    from app.commerce.catalogue import CATEGORIES
+    from app.models.commerce import MarketplaceCategory
+
+    for slug, name, icon, sort in CATEGORIES:
+        await conn.execute(insert(MarketplaceCategory).values(slug=slug, name=name, icon=icon, sort=sort, active=True))
     for code, name, symbol, decimals, enabled in currencies.SEED:
         await conn.execute(insert(Currency).values(code=code, name=name, symbol=symbol, decimals=decimals,
                                                    status="active", wallet_enabled=enabled))
