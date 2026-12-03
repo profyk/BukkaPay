@@ -24,6 +24,7 @@ const NAV: { href: string; label: string; cap?: "collect" | "finance" | "setting
   { href: "/billing", label: "Bills", cap: "owner" },
   { href: "/plan", label: "Plan & billing", cap: "finance" },
   { href: "/settlements", label: "Settlements", cap: "finance" },
+  { href: "/global-payouts", label: "Global payouts", cap: "finance" },
   { href: "/staff", label: "Staff", cap: "settings" },
   { href: "/developers", label: "Developers", cap: "developer" },
   { href: "/verification", label: "Verification" },

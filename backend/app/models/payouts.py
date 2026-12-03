@@ -38,6 +38,9 @@ class PayoutRecipient(Base, TimestampMixin):
 
     id: Mapped[UUIDPk]
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    # Set for a merchant's beneficiary (user_id is then the staff member who added it).
+    merchant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("merchants.id", ondelete="RESTRICT"), index=True)
     nickname: Mapped[str | None] = mapped_column(String(60))
     country: Mapped[str] = mapped_column(String(2))
     currency: Mapped[str] = mapped_column(String(3))
@@ -65,10 +68,11 @@ class Payout(Base, TimestampMixin):
     __tablename__ = "payouts"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('quoted','confirmed','submitted','processing','paid','failed','returned','reversed',"
-            "'expired','cancelled')", name="ck_payouts_status"),
+            "status IN ('quoted','pending_approval','confirmed','under_review','submitted','processing','paid',"
+            "'failed','returned','reversed','expired','cancelled','rejected')", name="ck_payouts_status"),
         CheckConstraint("send_amount > 0 AND receive_amount > 0 AND fee_amount >= 0 AND fx_spread_amount >= 0",
                         name="ck_payouts_amounts"),
+        CheckConstraint("(source_wallet_id IS NOT NULL) <> (merchant_id IS NOT NULL)", name="ck_payouts_source"),
         Index("ix_payouts_user", "user_id", "created_at"),
         Index("ix_payouts_status", "status", "updated_at"),
         Index("uq_payouts_provider_ref", "rail", "provider_reference", unique=True,
@@ -80,10 +84,20 @@ class Payout(Base, TimestampMixin):
     # Sent to the rail on every create call, so a retry never pays twice.
     idempotency_key: Mapped[str] = mapped_column(String(64), unique=True)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
-    source_wallet_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("wallet_cards.id", ondelete="RESTRICT"))
+    # A customer's payout comes from their wallet; a merchant's from its balance (merchant_id, no wallet).
+    source_wallet_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("wallet_cards.id", ondelete="RESTRICT"))
+    merchant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("merchants.id", ondelete="RESTRICT"), index=True)
+    # Merchant maker-checker and BukkaPay review (app.payouts.merchant).
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    approved_at: Mapped[OptionalTimestamp]
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    reviewed_at: Mapped[OptionalTimestamp]
+    review_note: Mapped[str | None] = mapped_column(Text)
     recipient_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("payout_recipients.id", ondelete="RESTRICT"))
     rail: Mapped[str] = mapped_column(String(20))
-    status: Mapped[str] = mapped_column(String(12), default="quoted")
+    status: Mapped[str] = mapped_column(String(20), default="quoted")
     country: Mapped[str] = mapped_column(String(2))
     method: Mapped[str] = mapped_column(String(14))
     # Money, in minor units. The customer pays send_amount + fee_amount (send currency).

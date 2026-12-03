@@ -85,11 +85,13 @@ from app.api import boardroom as boardroom_api  # noqa: E402
 api_router.include_router(boardroom_api.router)
 from app.api import commerce as commerce_api  # noqa: E402
 from app.api import features as features_api  # noqa: E402
+from app.api import global_payouts as global_payouts_api  # noqa: E402
 from app.api import sms_webhooks  # noqa: E402
 
 api_router.include_router(sms_webhooks.router)
 api_router.include_router(features_api.router)
 api_router.include_router(commerce_api.router)
+api_router.include_router(global_payouts_api.router)
 
 from app.api.admin import auth as admin_auth
 from app.api.admin import board as admin_board
@@ -135,3 +137,4 @@ admin_router.include_router(admin_board.router)
 admin_router.include_router(admin_sms.router)
 admin_router.include_router(admin_features.router)
 admin_router.include_router(admin_commerce.router)
+admin_router.include_router(global_payouts_api.admin_router)

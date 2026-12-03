@@ -23,7 +23,7 @@ EVENTS = ("payment.succeeded", "refund.succeeded", "payout.submitted", "payment_
           # marketplace & subscriptions
           "order.paid", "order.completed", "payment.refunded",
           "subscription.created", "subscription.renewed", "subscription.cancelled", "subscription.payment_failed",
-          "subscription.expired")
+          "subscription.expired", "payout.completed", "payout.failed")
 
 
 async def emit(db: AsyncSession, merchant_id: uuid.UUID, event: str, data: dict) -> int:

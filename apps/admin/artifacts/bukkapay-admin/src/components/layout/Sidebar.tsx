@@ -51,6 +51,7 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
       { href: "/cards",          label: "Visa Cards",         icon: CreditCard,      perm: "wallets.view" },
       { href: "/payment-links",  label: "Payment Links",      icon: Link2,           perm: "transactions.view" },
       { href: "/cross-border",   label: "Cross-Border",       icon: Globe2,          perm: "transactions.view" },
+      { href: "/global-payouts", label: "Global Payouts",     icon: Globe2,          perm: "transactions.view" },
       { href: "/stokvels",       label: "Stokvels",           icon: PiggyBank,       perm: "transactions.view" },
       { href: "/trade-escrows",  label: "Trade Escrow Desk",  icon: Handshake,       perm: "compliance.view" },
     ],

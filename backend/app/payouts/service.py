@@ -231,8 +231,7 @@ async def execute(db: AsyncSession, payout_id: str) -> None:
             first_name=recipient.first_name, last_name=recipient.last_name, bank_code=recipient.bank_code,
             branch_code=recipient.branch_code, account_number=recipient.account_number, msisdn=recipient.msisdn,
             operator=recipient.operator, extra=recipient.extra or {}),
-        sender=rails_mod.Sender(user_id=str(user.id), full_name=user.kyc_full_name or user.name,
-                                country=user.residence_country or "", msisdn=user.phone),
+        sender=await _sender(db, payout, user),
         purpose=payout.purpose,
     )
     payout.attempts += 1
@@ -246,6 +245,17 @@ async def execute(db: AsyncSession, payout_id: str) -> None:
     if result.status == "paid":
         await _settle(db, payout)
     await db.flush()
+
+
+async def _sender(db: AsyncSession, payout: Payout, user: User) -> rails_mod.Sender:
+    if payout.merchant_id is not None:  # a business pays: the rail sees the business, not the staff member
+        from app.models.merchant import Merchant
+
+        m = await db.get(Merchant, payout.merchant_id)
+        return rails_mod.Sender(user_id=str(m.id), full_name=m.business_name, country=m.country_code or "",
+                                msisdn=user.phone)
+    return rails_mod.Sender(user_id=str(user.id), full_name=user.kyc_full_name or user.name,
+                            country=user.residence_country or "", msisdn=user.phone)
 
 
 # ─── status events ──────────────────────────────────────────────────────────
@@ -303,6 +313,12 @@ async def _settle(db: AsyncSession, payout: Payout) -> None:
     payout.settle_entry_id = entry.id
     payout.completed_at = datetime.now(UTC)
     await PAYOUT.move(db, payout, "paid")
+    if payout.merchant_id is not None:
+        from app.merchants import webhooks_out
+
+        await webhooks_out.emit(db, payout.merchant_id, "payout.completed", {
+            "payoutId": str(payout.id), "reference": payout.reference, "providerReference": payout.provider_reference,
+            "receiveAmount": str(receive), "receiveCurrency": r})
     recipient = await db.get(PayoutRecipient, payout.recipient_id)
     await notification_service.create_notification(
         db, payout.user_id, NotificationType.SUCCESS, "Money delivered",
@@ -362,15 +378,30 @@ async def _return(db: AsyncSession, payout: Payout, reason: str | None) -> None:
     await _refund(db, payout, "returned")
 
 
-async def _refund(db: AsyncSession, payout: Payout, why: str) -> None:
-    """Automatic: the whole amount, fee included, back to the sender's wallet."""
+async def _refund(db: AsyncSession, payout: Payout, why: str, *, final_state: str = "reversed") -> None:
+    """Automatic: the whole amount, fee included, back where it came from (the sender's wallet,
+    or the merchant's balance for a merchant payout)."""
     from app.models.ledger import JournalEntry
 
     debit = await db.get(JournalEntry, payout.debit_entry_id)
     entry = await posting.reverse(db, debit, description=f"Payout {payout.reference} {why}: refunded")
     payout.reverse_entry_id = entry.id
-    await PAYOUT.move(db, payout, "reversed", reason=why)
+    await PAYOUT.move(db, payout, final_state, reason=why)
     total = _dec(payout.send_amount + payout.fee_amount, payout.send_currency)
+    if payout.merchant_id is not None:
+        from app.merchants import webhooks_out
+        from app.models.merchant import Merchant
+
+        merchant = await db.get(Merchant, payout.merchant_id)
+        await webhooks_out.emit(db, payout.merchant_id, "payout.failed", {
+            "payoutId": str(payout.id), "reference": payout.reference, "status": payout.status,
+            "reason": payout.failure_reason})
+        await notification_service.create_notification(
+            db, merchant.user_id if merchant else payout.user_id, NotificationType.WARNING, "Payout not delivered",
+            f"Payout {payout.reference} couldn't be completed ({payout.failure_reason}). "
+            f"{payout.send_currency} {total:.2f} is back in the business balance.",
+            related_id=str(payout.id), related_type="payout")
+        return
     db.add(Transaction(user_id=payout.user_id, card_id=payout.source_wallet_id, title="Transfer refunded",
                        category="refund", amount=total, type=TransactionType.CREDIT, icon="refresh-cw"))
     await notification_service.create_notification(
@@ -449,8 +480,8 @@ async def _lock(db, payout_id: str, *, user_id=None) -> Payout:
     except ValueError as e:
         raise ApiError("Transfer not found", status_code=404) from e
     q = select(Payout).where(Payout.id == pid).with_for_update()
-    if user_id is not None:
-        q = q.where(Payout.user_id == user_id)
+    if user_id is not None:  # a customer acting on their own payout (never a merchant's)
+        q = q.where(Payout.user_id == user_id, Payout.merchant_id.is_(None))
     payout = (await db.execute(q)).scalar_one_or_none()
     if payout is None:
         raise ApiError("Transfer not found", status_code=404)
@@ -474,6 +505,7 @@ async def _own_recipient(db, user: User, recipient_id: str) -> PayoutRecipient:
     except ValueError as e:
         raise ApiError("Recipient not found", status_code=404) from e
     r = (await db.execute(select(PayoutRecipient).where(PayoutRecipient.id == rid, PayoutRecipient.user_id == user.id,
+                                                        PayoutRecipient.merchant_id.is_(None),
                                                         PayoutRecipient.deleted_at.is_(None)))).scalar_one_or_none()
     if r is None:
         raise ApiError("Recipient not found", status_code=404)

@@ -112,6 +112,7 @@ async def corridors(user_id=Depends(get_current_user_id)) -> list[dict]:
 @router.get("/payouts/recipients")
 async def list_recipients(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[RecipientOut]:
     rows = (await db.execute(select(PayoutRecipient).where(PayoutRecipient.user_id == user_id,
+                                                           PayoutRecipient.merchant_id.is_(None),
                                                            PayoutRecipient.deleted_at.is_(None))
                              .order_by(PayoutRecipient.created_at.desc()))).scalars()
     return [_recipient(r) for r in rows]
@@ -167,7 +168,7 @@ async def confirm(payout_id: str, body: ConfirmIn, user_id=Depends(get_current_u
 
 @router.get("/payouts")
 async def my_payouts(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[PayoutOut]:
-    rows = (await db.execute(select(Payout).where(Payout.user_id == user_id, Payout.status != "quoted")
+    rows = (await db.execute(select(Payout).where(Payout.user_id == user_id, Payout.merchant_id.is_(None), Payout.status != "quoted")
                              .order_by(Payout.created_at.desc()).limit(100))).scalars()
     return [_payout(p) for p in rows]
 
@@ -180,7 +181,8 @@ async def get_payout(payout_id: str, user_id=Depends(get_current_user_id), db: A
         pid = uuid.UUID(payout_id)
     except ValueError as e:
         raise ApiError("Transfer not found", status_code=404) from e
-    p = (await db.execute(select(Payout).where(Payout.id == pid, Payout.user_id == user_id))).scalar_one_or_none()
+    p = (await db.execute(select(Payout).where(Payout.id == pid, Payout.user_id == user_id,
+                                                     Payout.merchant_id.is_(None)))).scalar_one_or_none()
     if p is None:
         raise ApiError("Transfer not found", status_code=404)
     return _payout(p)
