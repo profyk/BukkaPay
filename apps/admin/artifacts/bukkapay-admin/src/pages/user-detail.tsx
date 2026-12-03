@@ -21,6 +21,12 @@ type Detail = {
 }
 
 type Panel = null | "notify" | "delete" | "release"
+export type ContactChange = {
+  id: string; userId: string; userName?: string; userEmail?: string; kind: "email" | "phone"; status: string
+  oldValue: string | null; newValue: string; oldChannel: string; oldDestination: string; initiatedBy: string
+  adminId: string | null; adminNote: string | null; ip: string | null; failureReason: string | null; attempts: number
+  createdAt: string; expiresAt: string; completedAt: string | null; cancelledAt: string | null; cancelledBy: string | null
+}
 type Sms = { id: string; direction: string; purpose: string; to: string; from: string | null; status: string; statusDetail: string | null; error: string | null; createdAt: string; body: string | null }
 
 /** One customer on one page: identity, KYC, IB / LB wallets, Visa card, activity and actions — inline, never stacked. */
@@ -32,7 +38,9 @@ export default function UserDetailPage() {
   const act = useAction([["users"], ["user-detail", id], ["user-sms", id]])
   const perms = usePermissions()
   const sms = useApi<{ items: Sms[] }>(["user-sms", id], "/admin/sms/messages", { userId: id, limit: 10 })
-  const [editingContact, setEditingContact] = useState(false)
+  const [openingChange, setOpeningChange] = useState(false)
+  const changes = useApi<{ items: ContactChange[] }>(["user-contact-changes", id], "/admin/contact-changes", { userId: id, limit: 20 })
+  const changeAct = useAction([["user-contact-changes", id], ["contact-changes"]])
   const [panel, setPanel] = useState<Panel>(null)
   const [note, setNote] = useState({ type: "info", title: "", message: "" })
   const d = q.data
@@ -77,10 +85,13 @@ export default function UserDetailPage() {
           {u.frozen
             ? <Button variant="outline" onClick={() => act.mutate({ method: "patch", url: `/admin/users/${u.id}/freeze`, body: { frozen: false }, success: "Unfreeze requested (needs a second admin's approval)" })}><CheckCircle2 className="w-4 h-4 mr-2" />Unfreeze</Button>
             : <Button variant="outline" onClick={() => act.mutate({ method: "patch", url: `/admin/users/${u.id}/freeze`, body: { frozen: true }, success: "Account frozen" })}><ShieldBan className="w-4 h-4 mr-2" />Freeze account</Button>}
-          <Button variant="outline" onClick={() => act.mutate({ method: "patch", url: `/admin/users/${u.id}/verify`, body: { verified: !u.verified }, success: u.verified ? "Marked unverified" : "Marked verified" })}>
-            <BadgeCheck className="w-4 h-4 mr-2" />{u.verified ? "Mark email unverified" : "Mark email verified"}
-          </Button>
-          <Button variant="outline" onClick={() => setEditingContact(true)}><SquarePen className="w-4 h-4 mr-2" />Change email / number</Button>
+          {/* Only the customer can confirm an email (code). Admins may only withdraw a confirmation. */}
+          {u.verified && (
+            <Button variant="outline" onClick={() => act.mutate({ method: "patch", url: `/admin/users/${u.id}/verify`, body: { verified: false }, success: "Email marked unconfirmed: the customer confirms it with a code at next sign-in" })}>
+              <BadgeCheck className="w-4 h-4 mr-2" />Mark email unconfirmed
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setOpeningChange(true)}><SquarePen className="w-4 h-4 mr-2" />Open change request…</Button>
           {u.phoneVerified && <Button variant={panel === "release" ? "default" : "outline"} onClick={() => setPanel(panel === "release" ? null : "release")}><PhoneOff className="w-4 h-4 mr-2" />Release number…</Button>}
           <Button variant={panel === "notify" ? "default" : "outline"} onClick={() => setPanel(panel === "notify" ? null : "notify")}><Bell className="w-4 h-4 mr-2" />Send notification</Button>
           <Button variant="outline" className="text-destructive" onClick={() => setPanel(panel === "delete" ? null : "delete")}><Trash2 className="w-4 h-4 mr-2" />Delete…</Button>
@@ -137,18 +148,40 @@ export default function UserDetailPage() {
         </Section>
       )}
 
-      <FormDialog open={editingContact} onOpenChange={setEditingContact} title="Change email / mobile number"
-        description="For a customer who lost access. Each new value starts unconfirmed: they confirm the email with a code at their next sign-in and the number with a texted code in the app. The old email and number are told. You'll be asked for your danger code and a reason."
-        initial={{ email: u.email, phone: u.phone ?? "" }}
+      <Section title="Email & number changes">
+        <p className="text-sm text-muted-foreground mb-3">
+          Admins never change a customer's email or mobile number. A change happens only when the customer enters, in the app,
+          the code sent to their current contact and the code sent to the new one, with their password or PIN. You can open a
+          request for them, resend its codes or cancel it — you never see a code.
+        </p>
+        <DataTable rows={changes.data?.items} loading={changes.isLoading} rowKey={(c) => c.id} empty="No change requests."
+          columns={[
+            { header: "Opened", cell: (c) => <span className="text-xs whitespace-nowrap">{when(c.createdAt)}</span> },
+            { header: "Change", cell: (c) => <div><p className="capitalize">{c.kind === "phone" ? "Mobile number" : "Email"}</p><p className="text-xs text-muted-foreground font-mono">{c.oldValue ?? "—"} → {c.newValue}</p></div> },
+            { header: "By", cell: (c) => <span className="text-xs">{c.initiatedBy === "admin" ? `Support${c.adminNote ? ` · ${c.adminNote}` : ""}` : "Customer"}{c.ip ? <span className="block text-muted-foreground">{c.ip}</span> : null}</span> },
+            { header: "Proof sent to", cell: (c) => <span className="text-xs">{c.oldDestination} ({c.oldChannel}) + new</span> },
+            { header: "Status", cell: (c) => <div><StatusBadge value={c.status} />{(c.failureReason || c.cancelledBy) && <p className="text-xs text-muted-foreground">{c.failureReason ?? `cancelled by ${c.cancelledBy}`}</p>}<p className="text-xs text-muted-foreground">{c.attempts} wrong {c.attempts === 1 ? "try" : "tries"}</p></div> },
+            { header: "", className: "text-right whitespace-nowrap", cell: (c) => c.status === "pending" ? (
+              <div className="flex gap-1 justify-end">
+                <Button size="sm" variant="outline" disabled={changeAct.isPending} onClick={() => changeAct.mutate({ url: `/admin/contact-changes/${c.id}/resend`, body: { side: "old" }, success: "Code resent to the current contact" })}>Resend current</Button>
+                <Button size="sm" variant="outline" disabled={changeAct.isPending} onClick={() => changeAct.mutate({ url: `/admin/contact-changes/${c.id}/resend`, body: { side: "new" }, success: "Code resent to the new contact" })}>Resend new</Button>
+                <Button size="sm" variant="outline" className="text-destructive" disabled={changeAct.isPending} onClick={() => changeAct.mutate({ url: `/admin/contact-changes/${c.id}/cancel`, body: { reason: "Cancelled by support" }, success: "Request cancelled" })}>Cancel</Button>
+              </div>) : null },
+          ]} />
+      </Section>
+
+      <FormDialog open={openingChange} onOpenChange={setOpeningChange} title="Open a change request for the customer"
+        description="Codes go to the customer's current contact and to the new one. The customer finishes it in the app (Profile) with both codes and their password or PIN. Never ask the customer to read a code to you."
+        initial={{ kind: "phone", oldValue: "", newValue: "", note: "" }}
         fields={[
-          { name: "email", label: "Email address", placeholder: "name@example.com" },
-          { name: "phone", label: "Mobile number", placeholder: "082 123 4567 or +27 82 123 4567", help: "Read in the customer's country of residence." },
+          { name: "kind", label: "What changes", type: "select", required: true, options: [{ value: "phone", label: "Mobile number" }, { value: "email", label: "Email address" }] },
+          { name: "oldValue", label: "Current value (as the customer tells you)", placeholder: "Must match the account exactly; empty if they have no number", help: "Type what the customer tells you: it must match the account, or the request is refused." },
+          { name: "newValue", label: "New value", required: true, placeholder: "name@example.com / 082 123 4567" },
+          { name: "note", label: "Note (ticket / reason)", placeholder: "e.g. SUP-1234, customer called from …" },
         ]}
-        busy={act.isPending}
-        onSubmit={(v) => act.mutateAsync({
-          method: "patch", url: `/admin/users/${u.id}/contact`, success: "Contact details changed",
-          body: { email: v.email && v.email !== u.email ? v.email : undefined, phone: v.phone && v.phone !== (u.phone ?? "") ? v.phone : undefined },
-        }).catch(() => {})} />
+        busy={changeAct.isPending}
+        onSubmit={(v) => changeAct.mutateAsync({ url: `/admin/users/${u.id}/contact-change`, success: "Request opened: the customer finishes it in the app",
+          body: { kind: v.kind || "phone", oldValue: v.oldValue || "", newValue: v.newValue, note: v.note || undefined } }).catch(() => {})} />
 
       <Section title="Visa card">
         <DataTable rows={d?.issuedCards} rowKey={(c) => c.id} empty="No card yet."

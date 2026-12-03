@@ -122,14 +122,17 @@ async def get_user_detail(db: AsyncSession, user: User) -> dict:
 async def update_user(
     db: AsyncSession, user: User, *, name: str | None, email: str | None, phone: str | None, verified: bool | None,
 ) -> User:
-    if name is None and email is None and phone is None and verified is None:
+    # Email and mobile number are never written here: only the customer changes them, with
+    # codes to the current and the new contact (app.services.contact_change). Admins can only
+    # mark an email UNconfirmed, never confirmed.
+    if email is not None or phone is not None:
+        raise ApiError("Admins can't change a customer's email or mobile number.", status_code=403)
+    if name is None and verified is None:
         raise ApiError("No fields to update")
+    if verified is True and not user.verified:
+        raise ApiError("Only the customer can confirm their email, with the code we send to it.", status_code=403)
     if name is not None:
         user.name = name
-    if email is not None:
-        user.email = email
-    if phone is not None:
-        user.phone = phone
     if verified is not None:
         user.verified = verified
     await db.flush()

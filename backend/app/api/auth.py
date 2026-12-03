@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,14 +13,14 @@ from app.models.user import User
 from app.schemas.user import (
     AppleSignInRequest,
     AuthTokenResponse,
-    EmailChangeRequest,
-    EmailChangeVerifyRequest,
+    ContactChangeCompleteRequest,
+    ContactChangeResendRequest,
+    ContactChangeStartRequest,
     ForgotPasswordRequest,
     GoogleSignInRequest,
     LoginRequest,
     OtpRequestRequest,
     OtpVerifyRequest,
-    PhoneCodeRequest,
     PhoneVerifyRequest,
     PinStatusResponse,
     ResetPasswordRequest,
@@ -196,15 +196,13 @@ async def update_profile(
 
 
 @router.post("/phone/send-code", dependencies=[Depends(rate_limit("phone-code-send", 8, 3600))])
-async def send_phone_code(
-    body: PhoneCodeRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
-) -> dict:
-    """Text a 6-digit code (BulkSMS) to the account's number, or to a new number
-    the customer wants to switch to. The number only counts once confirmed."""
+async def send_phone_code(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> dict:
+    """Text a 6-digit code (BulkSMS) to the number on the account, to confirm it.
+    To use a different number, open a contact change request (/contact-change)."""
     user = await db.get(User, user_id)
     if user is None:
         raise ApiError("User not found", status_code=404)
-    return await phone_verification.send_code(db, user, phone=body.phone, pin=body.pin)
+    return await phone_verification.send_code(db, user)
 
 
 @router.post("/phone/verify", dependencies=[Depends(rate_limit("phone-code-verify", 20, 600))])
@@ -218,27 +216,67 @@ async def verify_phone_code(
     return UserMePayload.model_validate(user)
 
 
-@router.post("/email/change", dependencies=[Depends(rate_limit("email-change", 6, 3600))])
-async def request_email_change(
-    body: EmailChangeRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
+# ─── Changing the email or mobile number: codes to the current AND the new contact ───
+
+
+@router.post("/contact-change", status_code=201, dependencies=[Depends(rate_limit("contact-change", 10, 3600))])
+async def start_contact_change(
+    body: ContactChangeStartRequest, request: Request, user_id=Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Email a code to the new address (Supabase + Resend). The address changes
-    only when that code comes back (POST /email/change/verify)."""
+    """The customer types the current value and the new one; a code goes to each
+    (app.services.contact_change). Nothing changes yet."""
     user = await db.get(User, user_id)
     if user is None:
         raise ApiError("User not found", status_code=404)
-    return await contact_change.request_email_change(db, user, new_email=body.new_email, password=body.password,
-                                                     pin=body.pin)
+    req = await contact_change.start(db, user, kind=body.kind, old_value=body.old_value, new_value=body.new_value,
+                                     ip=request.client.host if request.client else None,
+                                     user_agent=request.headers.get("user-agent"))
+    return contact_change.present(req)
 
 
-@router.post("/email/change/verify", dependencies=[Depends(rate_limit("email-change-verify", 20, 600))])
-async def confirm_email_change(
-    body: EmailChangeVerifyRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
+@router.get("/contact-change/pending")
+async def pending_contact_change(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> dict:
+    """An open request (e.g. one support opened for the customer) to finish in the app."""
+    req = await contact_change.pending_for(db, user_id)
+    return {"request": contact_change.present(req) if req else None}
+
+
+@router.post("/contact-change/{request_id}/complete",
+             dependencies=[Depends(rate_limit("contact-change-complete", 20, 600))])
+async def complete_contact_change(
+    request_id: str, body: ContactChangeCompleteRequest, user_id=Depends(get_current_user_id),
+    authorization: str | None = Header(default=None), db: AsyncSession = Depends(get_db),
 ) -> UserMePayload:
+    """Both codes + password (or PIN). Only then does the email / number change;
+    every other session is signed out and the old contact is told."""
     user = await db.get(User, user_id)
     if user is None:
         raise ApiError("User not found", status_code=404)
-    return UserMePayload.model_validate(await contact_change.confirm_email_change(db, user, body.code))
+    req = await contact_change.get_own(db, user_id, request_id)
+    token = (authorization or "").removeprefix("Bearer ").strip() or None
+    user = await contact_change.complete(db, user, req, old_code=body.old_code, new_code=body.new_code,
+                                         password=body.password, pin=body.pin, keep_session=token)
+    return UserMePayload.model_validate(user)
+
+
+@router.post("/contact-change/{request_id}/resend",
+             dependencies=[Depends(rate_limit("contact-change-resend", 20, 3600))])
+async def resend_contact_change(
+    request_id: str, body: ContactChangeResendRequest, user_id=Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    req = await contact_change.get_own(db, user_id, request_id)
+    return await contact_change.resend(db, req, body.side)
+
+
+@router.post("/contact-change/{request_id}/cancel")
+async def cancel_contact_change(
+    request_id: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db),
+) -> dict:
+    req = await contact_change.get_own(db, user_id, request_id)
+    await contact_change.cancel(db, req, by="customer")
+    return {"success": True}
 
 
 @router.get("/pin/status")

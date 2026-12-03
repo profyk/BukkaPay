@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
 import PhoneCodeModal from "../components/PhoneCodeModal";
-import ChangeEmailModal from "../components/ChangeEmailModal";
+import ContactChangeModal from "../components/ContactChangeModal";
 import { View, Text, TouchableOpacity, Pressable, ScrollView, TextInput, Modal, Switch, ActivityIndicator, StyleSheet, Image, Linking } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getCurrentUser, login, logout, setCurrentUser, isBiometricAvailable, isBiometricLoginEnabled, enableBiometricLogin, disableBiometricLogin, getBiometricType, refreshCurrentUser } from "../lib/auth";
+import { getCurrentUser, login, logout, setCurrentUser, isBiometricAvailable, isBiometricLoginEnabled, enableBiometricLogin, disableBiometricLogin, getBiometricType, refreshCurrentUser, getPendingContactChange, type ContactKind } from "../lib/auth";
 import { apiRequest } from "../lib/queryClient";
 import { getKycStatus } from "../lib/api";
 import { useToast } from "../hooks/use-toast";
@@ -55,7 +55,11 @@ export default function Profile() {
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [editName, setEditName] = useState("");
   const [phoneModal, setPhoneModal] = useState(false);
-  const [emailModal, setEmailModal] = useState(false);
+  // Changing a contact: which kind, and an open request to finish (e.g. one support opened).
+  const [changing, setChanging] = useState<ContactKind | null>(null);
+  const { data: pendingChange, refetch: refetchPending } = useQuery({
+    queryKey: ["contact-change-pending"], queryFn: getPendingContactChange, enabled: !!user,
+  });
   const [selectedLanguage, setSelectedLanguage] = useState("en-US");
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricSupported, setBiometricSupported] = useState(false);
@@ -88,7 +92,6 @@ export default function Profile() {
     })();
   }, []);
 
-  const { data: pinStatus } = useQuery<any>({ queryKey: ["/api/auth/pin/status"], enabled: !!user });
   const { data: kycStatus } = useQuery<any>({ queryKey: ["kyc-status"], queryFn: getKycStatus, enabled: !!user });
 
   const { data: cards } = useQuery<any[]>({ queryKey: ["/api/cards"], enabled: !!user });
@@ -413,11 +416,16 @@ export default function Profile() {
 
       <Group title="ACCOUNT">
         <Row icon="person-outline" tint="#0033CC" label="Name" hint={user.name} onPress={openEditModal} />
-        <Row icon="mail-outline" tint="#7C3AED" label="Email" hint={user.email} onPress={() => setEmailModal(true)}
+        {pendingChange && (
+          <Row icon="time-outline" tint="#F59E0B" label={`Finish changing your ${pendingChange.kind === "email" ? "email" : "mobile number"}`}
+            hint={pendingChange.initiatedBy === "admin" ? "Started by BukkaPay support · enter the two codes" : "Enter the two codes we sent"}
+            onPress={() => setChanging(pendingChange.kind)} />
+        )}
+        <Row icon="mail-outline" tint="#7C3AED" label="Email" hint={user.email} onPress={() => setChanging("email")}
           right={contactPill(user.verified !== false, "Verified", "Not verified")} />
         <Row icon="phone-portrait-outline" tint="#0EA5E9" label="Mobile number"
           hint={user.phone ? (user.phoneVerified ? `${user.phone} · people can pay you by this number` : `${user.phone} · tap to confirm it`) : "Add your number"}
-          onPress={() => setPhoneModal(true)}
+          onPress={() => (user.phone && !user.phoneVerified ? setPhoneModal(true) : setChanging("phone"))}
           right={contactPill(!!user.phoneVerified, "Verified", user.phone ? "Confirm" : "Add")} />
         <Row icon="id-card-outline" tint="#0EA5E9" label="Identity verification" hint={kycLabels[kycStatusValue] || kycStatusValue} onPress={handleVerificationPress}
           right={<View style={[styles.pill, { backgroundColor: verified ? "rgba(34,197,94,0.15)" : "rgba(245,158,11,0.15)" }]}>
@@ -509,18 +517,23 @@ export default function Profile() {
       <PhoneCodeModal
         visible={phoneModal}
         phone={user.phone}
-        allowChange
-        needsPin={!!user.phoneVerified && !!pinStatus?.hasPin}
         laterLabel="Cancel"
         onLater={() => setPhoneModal(false)}
+        onChangeNumber={() => { setPhoneModal(false); setChanging("phone"); }}
         onVerified={(u) => { setPhoneModal(false); onContactChanged(u, "Your mobile number is confirmed."); }}
       />
-      <ChangeEmailModal
-        visible={emailModal}
-        currentEmail={user.email}
+      <ContactChangeModal
+        visible={changing !== null}
+        kind={changing ?? "email"}
+        hasCurrent={changing === "email" ? true : !!user.phone}
         usePin={user.hasPassword === false}
-        onClose={() => setEmailModal(false)}
-        onChanged={(u) => { setEmailModal(false); onContactChanged(u, `Your email is now ${u.email}.`); }}
+        pending={pendingChange}
+        onClose={() => { setChanging(null); refetchPending(); }}
+        onChanged={(u) => {
+          const kind = changing;
+          setChanging(null); refetchPending();
+          onContactChanged(u, kind === "email" ? `Your email is now ${u.email}.` : `Your mobile number is now ${u.phone}.`);
+        }}
       />
 
       <Modal visible={showBiometricPasswordModal} transparent animationType="slide">

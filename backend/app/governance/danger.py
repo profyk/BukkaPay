@@ -43,7 +43,6 @@ DANGEROUS: set[tuple[str, str]] = {
     # People and access
     ("PATCH", "/admins/{admin_id}"),
     ("PATCH", "/users/{user_id}/freeze"),
-    ("PATCH", "/users/{user_id}/contact"),
     ("POST", "/users/{user_id}/phone/release"),
     ("PUT", "/sms/settings"),
     ("POST", "/kyc/{user_id}/reject"),

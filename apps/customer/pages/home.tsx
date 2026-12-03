@@ -8,6 +8,7 @@ import ActionButtons from "../components/ActionButtons";
 import AppBar from "../components/AppBar";
 import PushPrompt from "../components/PushPrompt";
 import PhoneCodeModal from "../components/PhoneCodeModal";
+import ContactChangeModal from "../components/ContactChangeModal";
 import DualWalletHeader from "../components/DualWalletHeader";
 import { fetchCards, fetchTransactions } from "../lib/api";
 import { mapCardFromAPI, mapTransactionFromAPI } from "../lib/mappers";
@@ -21,6 +22,7 @@ export default function Home() {
   // Unconfirmed mobile number: nobody can pay this account by number until it is confirmed.
   const [phone, setPhone] = useState<{ number: string | null; verified: boolean } | null>(null);
   const [confirmingPhone, setConfirmingPhone] = useState(false);
+  const [hasPassword, setHasPassword] = useState<boolean | undefined>(undefined);
 
   useEffect(() => {
     const load = async () => {
@@ -28,6 +30,7 @@ export default function Home() {
       if (user) {
         setUserName(user.name);
         setPhone({ number: user.phone ?? null, verified: !!user.phoneVerified });
+        setHasPassword((user as any).hasPassword);
       }
     };
     load();
@@ -60,12 +63,20 @@ export default function Home() {
     <View style={[styles.outerContainer, { backgroundColor: colors.background }]}>
       <AppBar />
       <PhoneCodeModal
-        visible={confirmingPhone}
+        visible={confirmingPhone && !!phone?.number}
         phone={phone?.number}
-        allowChange={!phone?.number}
         laterLabel="Not now"
         onLater={() => setConfirmingPhone(false)}
         onVerified={() => setConfirmingPhone(false)}
+      />
+      {/* No number yet: adding one goes through the change flow (code to the email + to the new number). */}
+      <ContactChangeModal
+        visible={confirmingPhone && !phone?.number}
+        kind="phone"
+        hasCurrent={false}
+        usePin={hasPassword === false}
+        onClose={() => setConfirmingPhone(false)}
+        onChanged={() => setConfirmingPhone(false)}
       />
       <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.contentContainer}>
         <View style={styles.section}>

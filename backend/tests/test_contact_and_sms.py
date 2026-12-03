@@ -8,29 +8,10 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.base import get_session_factory
 from app.models.sms import SmsMessage
-from tests.conftest import SENT_SMS, TEST_PIN, unique_email, unique_phone, verify_phone
+from tests.conftest import SENT_SMS, unique_phone, verify_phone
 from tests.test_network import named_admin
 
 pytestmark = pytest.mark.asyncio
-
-EMAILED: dict[str, str] = {}
-
-
-@pytest.fixture
-def fake_email_codes(monkeypatch):
-    """Supabase email codes, faked: the 'sent' code is remembered per address."""
-    from app.integrations import supabase_auth
-
-    async def _send(email: str) -> None:
-        EMAILED[email] = f"{uuid.uuid4().int % 1_000_000:06d}"
-
-    async def _verify(email: str, code: str) -> bool:
-        return EMAILED.get(email) == code
-
-    monkeypatch.setattr(supabase_auth, "is_configured", lambda: True)
-    monkeypatch.setattr(supabase_auth, "send_email_otp", _send)
-    monkeypatch.setattr(supabase_auth, "verify_email_otp", _verify)
-
 
 @pytest.fixture
 def webhook_secret(monkeypatch):
@@ -49,75 +30,6 @@ async def _messages(**where) -> list[SmsMessage]:
 # ─── customer: email ────────────────────────────────────────────────────────
 
 
-async def test_customer_changes_email_with_password_and_code(client: AsyncClient, user: dict, fake_email_codes):
-    new = unique_email()
-    h = user["headers"]
-    r = await client.post("/api/auth/email/change", json={"newEmail": new, "password": "wrong-password"}, headers=h)
-    assert r.status_code == 403
-    r = await client.post("/api/auth/email/change", json={"newEmail": new, "password": "password123"}, headers=h)
-    assert r.status_code == 200, r.text
-    assert new in EMAILED
-    # Nothing changes until the code comes back.
-    assert (await client.get("/api/auth/me", headers=h)).json()["email"] == user["user"]["email"]
-
-    r = await client.post("/api/auth/email/change/verify", json={"code": "000000"}, headers=h)
-    assert r.status_code == 400 and "tries left" in r.json()["error"]
-    r = await client.post("/api/auth/email/change/verify", json={"code": EMAILED[new]}, headers=h)
-    assert r.status_code == 200, r.text
-    assert r.json()["email"] == new and r.json()["verified"] is True
-    # Signs in with the new address.
-    r = await client.post("/api/auth/login", json={"email": new, "password": "password123"})
-    assert r.status_code == 200, r.text
-
-
-async def test_email_change_refuses_taken_and_admin_addresses(client: AsyncClient, user: dict, other_user: dict,
-                                                              admin: dict, fake_email_codes):
-    from tests.conftest import SUPER_ADMIN_EMAIL
-
-    h = user["headers"]
-    r = await client.post("/api/auth/email/change",
-                          json={"newEmail": other_user["user"]["email"].upper(), "password": "password123"}, headers=h)
-    assert r.status_code == 400 and "already used" in r.json()["error"]
-    r = await client.post("/api/auth/email/change", json={"newEmail": SUPER_ADMIN_EMAIL, "password": "password123"},
-                          headers=h)
-    assert r.status_code == 403
-    r = await client.post("/api/auth/email/change", json={"newEmail": "not-an-email", "password": "password123"},
-                          headers=h)
-    assert r.status_code == 400
-
-
-# ─── admin: contact change ──────────────────────────────────────────────────
-
-
-async def test_admin_cannot_edit_email_or_phone_through_plain_patch(client: AsyncClient, admin: dict, user: dict):
-    r = await client.patch(f"/api/admin/users/{user['user']['id']}", json={"email": unique_email()},
-                           headers=admin["headers"])
-    assert r.status_code == 409
-    r = await client.patch(f"/api/admin/users/{user['user']['id']}", json={"name": "Renamed By Admin"},
-                           headers=admin["headers"])
-    assert r.status_code == 200 and r.json()["name"] == "Renamed By Admin"
-
-
-async def test_admin_contact_change_starts_unconfirmed(client: AsyncClient, admin: dict, user: dict):
-    await verify_phone(client, user)
-    old_phone = user["user"]["phone"]
-    new_email, new_phone = unique_email(), unique_phone("ZA")
-    r = await client.patch(f"/api/admin/users/{user['user']['id']}/contact",
-                           json={"email": new_email.upper(), "phone": new_phone}, headers=admin["headers"])
-    assert r.status_code == 200, r.text
-    row = r.json()["user"]
-    assert row["email"] == new_email and row["verified"] is False
-    assert row["phone"] == new_phone and row["phoneVerified"] is False
-    assert sorted(r.json()["changed"]) == ["email", "phone"]
-    # The verified number that was on the account is told.
-    assert any(to == old_phone and "changed" in body for to, body in SENT_SMS)
-
-    # The customer must confirm the new number before it finds them.
-    r = await client.get(f"/api/wallet/lookup/{new_phone}", headers=admin["headers"])
-    assert r.status_code in (401, 403, 404)
-    await verify_phone(client, {"user": {**user["user"], "phone": new_phone}, "headers": user["headers"]})
-
-
 async def test_admin_release_phone(client: AsyncClient, admin: dict, user: dict, other_user: dict):
     r = await client.post(f"/api/admin/users/{user['user']['id']}/phone/release", headers=admin["headers"])
     assert r.status_code == 400  # not verified yet
@@ -131,7 +43,7 @@ async def test_admin_release_phone(client: AsyncClient, admin: dict, user: dict,
 async def test_contact_routes_are_dangerous():
     from app.governance.danger import DANGEROUS
 
-    assert ("PATCH", "/users/{user_id}/contact") in DANGEROUS
+    assert ("PATCH", "/users/{user_id}/contact") not in DANGEROUS
     assert ("POST", "/users/{user_id}/phone/release") in DANGEROUS
     assert ("PUT", "/sms/settings") in DANGEROUS
 
@@ -241,16 +153,3 @@ async def test_sms_permissions(client: AsyncClient, admin: dict):
     assert r.status_code == 403
 
 
-async def test_customer_social_account_changes_email_with_pin(client: AsyncClient, user: dict, fake_email_codes):
-    from sqlalchemy import update
-
-    from app.models.user import User
-
-    async with get_session_factory()() as db:  # a Google account: no password
-        await db.execute(update(User).where(User.id == uuid.UUID(user["user"]["id"])).values(password=None))
-        await db.commit()
-    new = unique_email()
-    r = await client.post("/api/auth/email/change", json={"newEmail": new, "pin": "0000"}, headers=user["headers"])
-    assert r.status_code == 401
-    r = await client.post("/api/auth/email/change", json={"newEmail": new, "pin": TEST_PIN}, headers=user["headers"])
-    assert r.status_code == 200, r.text

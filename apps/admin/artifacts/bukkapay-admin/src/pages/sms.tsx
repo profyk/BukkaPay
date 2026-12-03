@@ -28,7 +28,7 @@ type Event = {
 type Paged<T> = { items: T[]; total: number; page: number; pages: number }
 
 const PURPOSE_LABEL: Record<string, string> = {
-  phone_verification: "Verification code", phone_changed: "Number changed notice", email_changed: "Email changed notice",
+  phone_verification: "Verification code", contact_change: "Change-request code", phone_changed: "Number changed notice", email_changed: "Email changed notice",
   admin_test: "Admin test", reply: "Reply from customer", general: "General",
 }
 const STATUSES = ["all", "accepted", "sent", "delivered", "failed", "not_sent", "received"]

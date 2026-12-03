@@ -293,10 +293,8 @@ async function mergeCurrentUser(updated: any) {
 
 export type CodeSent = { sentTo: string; expiresIn: number; resendIn?: number };
 
-/** Text a 6-digit code to `phone` (a new number) or, without it, to the number on the account.
- *  `pin` is needed when replacing a number that is already verified. */
-export const sendPhoneCode = (phone?: string, pin?: string) =>
-  authed<CodeSent>("POST", "/api/auth/phone/send-code", { phone: phone || undefined, pin: pin || undefined });
+/** Text a 6-digit code to the number already on the account, to confirm it. */
+export const sendPhoneCode = () => authed<CodeSent>("POST", "/api/auth/phone/send-code", {});
 
 export async function verifyPhoneCode(code: string) {
   const user = await authed<any>("POST", "/api/auth/phone/verify", { code });
@@ -304,12 +302,28 @@ export async function verifyPhoneCode(code: string) {
   return user;
 }
 
-/** Email a code to the new address. Proof: password, or the transaction PIN for Google/Apple accounts. */
-export const requestEmailChange = (newEmail: string, proof: { password?: string; pin?: string }) =>
-  authed<CodeSent>("POST", "/api/auth/email/change", { newEmail, ...proof });
+/* Changing the email or mobile number: the customer types the CURRENT value and the new one; a code goes
+   to each, and the change happens only when both codes come back with the password (or PIN). */
+export type ContactKind = "email" | "phone";
+export type ContactChange = {
+  id: string; kind: ContactKind; status: string; oldChannel: ContactKind; oldDestination: string;
+  newValue: string; newDestination: string; initiatedBy: "customer" | "admin"; expiresAt: string; attemptsLeft: number;
+};
 
-export async function confirmEmailChange(code: string) {
-  const user = await authed<any>("POST", "/api/auth/email/change/verify", { code });
+export const startContactChange = (kind: ContactKind, oldValue: string, newValue: string) =>
+  authed<ContactChange>("POST", "/api/auth/contact-change", { kind, oldValue, newValue });
+
+export const getPendingContactChange = async () =>
+  (await authed<{ request: ContactChange | null }>("GET", "/api/auth/contact-change/pending")).request;
+
+export const resendContactChangeCode = (id: string, side: "old" | "new") =>
+  authed<{ sentTo: string }>("POST", `/api/auth/contact-change/${id}/resend`, { side });
+
+export const cancelContactChange = (id: string) => authed("POST", `/api/auth/contact-change/${id}/cancel`, {});
+
+export async function completeContactChange(id: string, codes: { oldCode: string; newCode: string },
+                                            proof: { password?: string; pin?: string }) {
+  const user = await authed<any>("POST", `/api/auth/contact-change/${id}/complete`, { ...codes, ...proof });
   await mergeCurrentUser(user);
   // Biometric sign-in replays the saved email and password: keep the email current.
   const creds = await SecureStore.getItemAsync(BIOMETRIC_CREDENTIALS).catch(() => null);

@@ -273,8 +273,8 @@ async def update_profile(
 
         e164 = await phone_verification.normalize(db, user, phone)
         if e164 != user.phone:
-            raise ApiError("To change your mobile number, confirm the new one with the code we text to it.",
-                           status_code=409)
+            raise ApiError("To change your mobile number use Profile → Mobile number: we send a code to your "
+                           "current contact and to the new number.", status_code=409)
     if avatar:
         user.avatar = avatar
     await db.flush()

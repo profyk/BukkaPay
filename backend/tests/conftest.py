@@ -137,6 +137,30 @@ def _fake_sms(monkeypatch):
     monkeypatch.setattr(bulksms, "get_message", _lookup)
 
 
+# Supabase email codes, faked on request (fixture `fake_email_codes`): the "sent" code per address.
+EMAILED: dict[str, str] = {}
+
+
+@pytest.fixture
+def fake_email_codes(monkeypatch):
+    from app.integrations import supabase_auth
+
+    async def _send(email: str) -> None:
+        EMAILED[email] = f"{uuid.uuid4().int % 1_000_000:06d}"
+
+    async def _verify(email: str, code: str) -> bool:
+        if EMAILED.get(email) == code:
+            EMAILED.pop(email)  # Supabase codes work once
+            return True
+        return False
+
+    EMAILED.clear()
+    monkeypatch.setattr(supabase_auth, "is_configured", lambda: True)
+    monkeypatch.setattr(supabase_auth, "send_email_otp", _send)
+    monkeypatch.setattr(supabase_auth, "verify_email_otp", _verify)
+    return EMAILED
+
+
 def last_sms_code(to: str | None = None) -> str:
     import re
 

@@ -37,7 +37,7 @@ DEFAULT_CONFIG = {
 }
 ROUTING_GROUPS = ("ECONOMY", "STANDARD", "PREMIUM")
 STATUS_RANK = {"accepted": 1, "scheduled": 1, "sent": 2, "delivered": 3, "failed": 3, "not_sent": 3}
-PURPOSES = ("phone_verification", "phone_changed", "email_changed", "admin_test", "reply", "general")
+PURPOSES = ("phone_verification", "contact_change", "phone_changed", "email_changed", "admin_test", "reply", "general")
 
 
 # ─── settings ────────────────────────────────────────────────────────────────

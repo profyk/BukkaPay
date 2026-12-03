@@ -1,16 +1,11 @@
 """Mobile number verification: a 6-digit code texted by BulkSMS (faked in conftest), typed back in the app."""
-import uuid
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
 
 from app.core.redis import get_redis
-from app.db.base import get_session_factory
-from app.models.user import User
 from tests.conftest import (
     SENT_SMS,
-    TEST_PIN,
     last_sms_code,
     unique_email,
     unique_phone,
@@ -77,42 +72,6 @@ async def test_resend_wait_and_five_wrong_codes_kill_the_code(client: AsyncClien
     assert r.status_code == 400  # even the right code is dead now
 
 
-async def test_change_number_needs_pin_and_tells_the_old_number(client: AsyncClient, user: dict):
-    await verify_phone(client, user)
-    old = user["user"]["phone"]
-    new = unique_phone("ZA")
-    await _no_wait(user)
-
-    r = await client.post("/api/auth/phone/send-code", json={"phone": new}, headers=user["headers"])
-    assert r.status_code == 400 and "PIN" in r.json()["error"]
-    r = await client.post("/api/auth/phone/send-code", json={"phone": new, "pin": "0000"}, headers=user["headers"])
-    assert r.status_code == 401
-    r = await client.post("/api/auth/phone/send-code", json={"phone": new, "pin": TEST_PIN}, headers=user["headers"])
-    assert r.status_code == 200, r.text
-    assert SENT_SMS[-1][0] == new
-
-    # Until the new code is typed, the old number stays.
-    assert (await client.get("/api/auth/me", headers=user["headers"])).json()["phone"] == old
-    r = await client.post("/api/auth/phone/verify", json={"code": last_sms_code(new)}, headers=user["headers"])
-    assert r.status_code == 200, r.text
-    assert r.json()["phone"] == new and r.json()["phoneVerified"] is True
-    assert SENT_SMS[-1][0] == old and "changed" in SENT_SMS[-1][1]
-
-
-async def test_a_verified_number_belongs_to_one_account(client: AsyncClient, user: dict, other_user: dict):
-    await verify_phone(client, other_user)
-    taken = other_user["user"]["phone"]
-
-    r = await client.post("/api/auth/phone/send-code", json={"phone": taken}, headers=user["headers"])
-    assert r.status_code == 400 and "another BukkaPay account" in r.json()["error"]
-
-    # Nobody can sign up with it either.
-    r = await client.post("/api/auth/signup", json={
-        "name": "Copycat", "email": unique_email(), "username": unique_username(), "password": "password123",
-        "phone": taken, "residenceCountry": "ZA", "acceptTerms": True})
-    assert r.status_code == 400
-
-
 async def test_an_unproven_copy_does_not_lock_out_the_real_owner(client: AsyncClient):
     number = unique_phone("ZA")
     squatter = await _signup(client, number)
@@ -141,20 +100,6 @@ async def test_two_accounts_racing_for_one_number_first_code_wins(client: AsyncC
     assert r.status_code == 400 and "another BukkaPay account" in r.json()["error"]
 
 
-async def test_account_without_a_number_adds_one_by_code(client: AsyncClient, user: dict):
-    async with get_session_factory()() as db:
-        await db.execute(update(User).where(User.id == uuid.UUID(user["user"]["id"])).values(phone=None))
-        await db.commit()
-    r = await client.post("/api/auth/phone/send-code", json={}, headers=user["headers"])
-    assert r.status_code == 400 and "Add your mobile number" in r.json()["error"]
-    new = unique_phone("ZA")
-    local = "0" + new[3:]
-    r = await client.post("/api/auth/phone/send-code", json={"phone": local}, headers=user["headers"])
-    assert r.status_code == 200, r.text  # no PIN: there was no verified number to protect
-    r = await client.post("/api/auth/phone/verify", json={"code": last_sms_code(new)}, headers=user["headers"])
-    assert r.status_code == 200 and r.json()["phone"] == new
-
-
 async def test_production_without_bulksms_says_so(client: AsyncClient, user: dict, monkeypatch):
     from app.integrations import bulksms
     from app.services import phone_verification
@@ -179,3 +124,10 @@ async def test_failed_sms_is_a_503_and_no_code_is_kept(client: AsyncClient, user
     r = await client.post("/api/auth/phone/send-code", json={}, headers=user["headers"])
     assert r.status_code == 503
     assert await get_redis().get(f"phoneotp:{user['user']['id']}") is None
+
+
+async def test_send_code_only_confirms_the_number_on_the_account(client: AsyncClient, user: dict):
+    # A different number can't be slipped in here: that's a contact change (two codes).
+    r = await client.post("/api/auth/phone/send-code", json={"phone": unique_phone("ZA")}, headers=user["headers"])
+    assert r.status_code == 200
+    assert SENT_SMS[-1][0] == user["user"]["phone"]

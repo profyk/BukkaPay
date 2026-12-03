@@ -157,23 +157,25 @@ class UpdateProfileRequest(CamelModel):
     avatar: str | None = None
 
 
-class PhoneCodeRequest(CamelModel):
-    phone: str | None = None  # a new number; omit to verify the one on the account
-    pin: str | None = None  # needed to replace a verified number
-
-
 class PhoneVerifyRequest(CamelModel):
     code: str
 
 
-class EmailChangeRequest(CamelModel):
-    new_email: str
-    password: str | None = None  # accounts with a password
-    pin: str | None = None  # Google/Apple accounts without a password
+class ContactChangeStartRequest(CamelModel):
+    kind: str  # email | phone
+    old_value: str | None = None  # the CURRENT email / number, typed by the customer
+    new_value: str
 
 
-class EmailChangeVerifyRequest(CamelModel):
-    code: str
+class ContactChangeCompleteRequest(CamelModel):
+    old_code: str  # sent to the current contact
+    new_code: str  # sent to the new contact
+    password: str | None = None
+    pin: str | None = None  # accounts without a password (Google/Apple)
+
+
+class ContactChangeResendRequest(CamelModel):
+    side: str  # old | new
 
 
 class SetPinRequest(CamelModel):

@@ -68,6 +68,7 @@ import NetworkCorridorsPage from "@/pages/network-corridors"
 import TravelOperatorsPage from "@/pages/travel-operators"
 import TravelRoutesPage from "@/pages/travel-routes"
 import SmsPage from "@/pages/sms"
+import ContactChangesPage from "@/pages/contact-changes"
 import SupportChatPage from "@/pages/support-chat"
 import AcceptInvitePage from "@/pages/accept-invite"
 import EnquiriesPage from "@/pages/enquiries"
@@ -149,6 +150,7 @@ function Router() {
       <Route path="/analytics"        component={AnalyticsPage} />
       <Route path="/help-desk"        component={HelpDeskPage} />
       <Route path="/sms"              component={SmsPage} />
+      <Route path="/contact-changes"  component={ContactChangesPage} />
       <Route path="/organisation"     component={OrganisationPage} />
       <Route path="/manual"           component={ManualPage} />
       <Route path="/board-portal"     component={BoardPortalPage} />

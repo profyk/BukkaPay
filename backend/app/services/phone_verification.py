@@ -3,9 +3,8 @@ types it back.
 
 - The code proves the customer holds the number. Until then the number does
   not count: nobody can find them by it when sending money.
-- Changing a number goes through here too. The new number is held aside
-  (Redis) and only replaces the old one when its code is confirmed; replacing
-  a verified number needs the transaction PIN, and the old number is told.
+- This only confirms the number already on the account. Changing it is
+  app.services.contact_change (codes to the current and the new contact).
 - A verified number belongs to one open personal account (DB unique index).
   Unverified copies elsewhere don't block anyone: whoever proves it first
   keeps it.
@@ -80,20 +79,17 @@ async def _count(key: str, ttl: int) -> int:
     return int(n)
 
 
-async def send_code(db: AsyncSession, user: User, *, phone: str | None = None, pin: str | None = None) -> dict:
-    """Text a code to `phone` (a new number) or, without one, to the number on the account."""
-    target = await normalize(db, user, phone) if (phone or "").strip() else user.phone
+async def send_code(db: AsyncSession, user: User) -> dict:
+    """Text a code to the number already on the account, to confirm it. A
+    different number is a change: app.services.contact_change (codes to the
+    current AND the new contact)."""
+    target = user.phone
     if not target:
-        raise ApiError("Add your mobile number first")
-    if target == user.phone and user.phone_verified:
+        raise ApiError("Add your mobile number first: Profile → Mobile number", status_code=409)
+    if user.phone_verified:
         raise ApiError("This number is already verified")
-    if target != user.phone and user.phone_verified and user.transaction_pin:
-        # Money sent to the old number reaches this account; moving it needs the PIN.
-        from app.services import pin_service
-
-        await pin_service.verify_pin(db, user.id, pin)
     if await _taken_by_other(db, user, target):
-        raise ApiError(TAKEN)
+        raise ApiError(TAKEN + " Change to a number that is yours (Profile → Mobile number).")
 
     redis = get_redis()
     if await redis.exists(f"phoneotp-wait:{user.id}"):
@@ -151,11 +147,12 @@ async def verify_code(db: AsyncSession, user: User, code: str) -> User:
         raise ApiError(f"That code isn't right. {left} {'try' if left == 1 else 'tries'} left.")
 
     phone = pending["phone"]
+    if phone != user.phone:  # the number on the account changed since the code was sent
+        await redis.delete(_key(user.id))
+        raise ApiError("Your number changed since this code was sent. Ask for a new code.")
     if await _taken_by_other(db, user, phone):
         await redis.delete(_key(user.id))
         raise ApiError(TAKEN)
-    old, old_verified = user.phone, user.phone_verified
-    user.phone = phone
     user.phone_verified_at = datetime.now(UTC)
     try:
         async with db.begin_nested():
@@ -163,10 +160,7 @@ async def verify_code(db: AsyncSession, user: User, code: str) -> User:
     except IntegrityError:
         raise ApiError(TAKEN) from None
     await redis.delete(_key(user.id))
-    log.info("phone_verified", user_id=str(user.id), changed=bool(old and old != phone))
-
-    if old and old != phone and old_verified:
-        await notify_old_number(old, user.id)
+    log.info("phone_verified", user_id=str(user.id))
     return user
 
 

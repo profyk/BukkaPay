@@ -159,11 +159,6 @@ class UpdateUserRequest(CamelModel):
     verified: bool | None = None
 
 
-class ChangeContactRequest(CamelModel):
-    email: str | None = None
-    phone: str | None = None
-
-
 class FreezeUserRequest(CamelModel):
     frozen: bool | None = None
 

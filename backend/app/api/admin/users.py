@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin.deps import AdminContext, require
@@ -9,7 +9,6 @@ from app.schemas.admin import (
     AdminUserRow,
     BroadcastRequest,
     BroadcastResponse,
-    ChangeContactRequest,
     FreezeUserRequest,
     KycListResponse,
     KycRejectRequest,
@@ -18,9 +17,14 @@ from app.schemas.admin import (
     UsersListResponse,
     VerifyUserRequest,
 )
+from app.schemas.base import CamelModel
 from app.services import admin_user_service as svc
 
 router = APIRouter(tags=["admin-users"])
+
+NO_ADMIN_CHANGE = ("Admins can't change a customer's email or mobile number. Open a change request instead: "
+                   "the customer confirms it with codes sent to their current and new contact.")
+NO_ADMIN_VERIFY = "Only the customer can confirm their email, with the code we send to it."
 
 
 def _user_row(user, status: str | None = None) -> AdminUserRow:
@@ -74,32 +78,15 @@ async def update_user(
     from app.governance import scope
 
     scope.require(_ctx, user.residence_country)
-    # Email and mobile number change only through /contact: danger code, reason, notices, re-confirmation.
+    # Admins never change a customer's email or mobile number, and never confirm one: only the
+    # customer can, with codes sent to the current and the new contact (app.services.contact_change).
     if (body.email is not None and body.email.strip().lower() != (user.email or "").lower()) or (
             body.phone is not None and body.phone.strip() and body.phone.strip() != (user.phone or "")):
-        raise ApiError("Change the email or mobile number with “Change email / number” (it needs your danger code).",
-                       status_code=409)
+        raise ApiError(NO_ADMIN_CHANGE, status_code=403)
+    if body.verified is True and not user.verified:
+        raise ApiError(NO_ADMIN_VERIFY, status_code=403)
     updated = await svc.update_user(db, user, name=body.name, email=None, phone=None, verified=body.verified)
     return _user_row(updated)
-
-
-@router.patch("/users/{user_id}/contact")
-async def change_contact(
-    user_id: str, body: ChangeContactRequest, ctx: AdminContext = Depends(require("users.manage")),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """New email / mobile number for a customer who lost access. Each starts
-    unconfirmed (code at next sign-in / texted code) and the old one is told.
-    Danger code + reason (app.governance.danger)."""
-    from app.governance import scope
-    from app.services import contact_change
-
-    user = await svc.get_user(db, user_id)
-    if user is None:
-        raise ApiError("User not found", status_code=404)
-    scope.require(ctx, user.residence_country)
-    changed = await contact_change.admin_change_contact(db, user, email=body.email, phone=body.phone)
-    return {"success": True, "changed": list(changed), "user": _user_row(user).model_dump(by_alias=True, mode="json")}
 
 
 @router.post("/users/{user_id}/phone/release")
@@ -146,6 +133,8 @@ async def verify_user(
     if user is None:
         raise ApiError("User not found", status_code=404)
     verified = body.verified is not False
+    if verified and not user.verified:
+        raise ApiError(NO_ADMIN_VERIFY, status_code=403)
     updated = await svc.set_verified(db, user, verified)
     return {"success": True, "verified": verified, "user": _user_row(updated).model_dump(by_alias=True, mode="json")}
 
@@ -214,3 +203,104 @@ async def reject_kyc(
         raise ApiError("User not found", status_code=404)
     reason = await svc.reject_kyc(db, user, body.reason)
     return {"success": True, "reason": reason}
+
+
+# ─── Contact changes: admins facilitate, they never change ───────────────────
+
+
+class AdminContactChangeRequest(CamelModel):
+    kind: str
+    old_value: str | None = None  # the customer's CURRENT email / number, as they tell you
+    new_value: str
+    note: str | None = None  # e.g. the support ticket
+
+
+class ResendRequest(CamelModel):
+    side: str
+
+
+class CancelRequest(CamelModel):
+    reason: str | None = None
+
+
+@router.get("/contact-changes")
+async def list_contact_changes(
+    user_id: str | None = Query(default=None, alias="userId", max_length=40),
+    status: str | None = Query(default=None, max_length=12), page: int = Query(default=1, ge=1),
+    limit: int = Query(default=50, ge=1, le=100),
+    _ctx: AdminContext = Depends(require("users.view")), db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.services import contact_change
+
+    return await contact_change.list_requests(db, user_id=user_id, status=status, page=page, limit=limit)
+
+
+@router.post("/users/{user_id}/contact-change", status_code=201)
+async def open_contact_change(
+    user_id: str, body: AdminContactChangeRequest, request: Request,
+    ctx: AdminContext = Depends(require("users.manage")), db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Open a change request on the customer's behalf. Codes go to the customer's
+    current and new contact; the customer finishes it in the app with both codes
+    and their password/PIN. The admin never sees a code and can't finish it."""
+    from app.governance import scope
+    from app.services import contact_change
+
+    user = await svc.get_user(db, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    scope.require(ctx, user.residence_country)
+    admin_id = getattr(getattr(ctx, "admin", None), "id", None)
+    req = await contact_change.start(db, user, kind=body.kind, old_value=body.old_value, new_value=body.new_value,
+                                     initiated_by="admin", admin_id=admin_id, admin_note=body.note,
+                                     ip=request.client.host if request.client else None,
+                                     user_agent=request.headers.get("user-agent"))
+    from app.models.enums import NotificationType
+    from app.services import notification_service
+
+    what = "email address" if body.kind == "email" else "mobile number"
+    await notification_service.create_notification(
+        db, user.id, NotificationType.INFO, f"Finish changing your {what}",
+        "BukkaPay support started this for you. Open Profile and enter the two codes we sent. "
+        "If you didn't ask for it, cancel it there.")
+    return contact_change.present(req, admin=True)
+
+
+async def _admin_request(db: AsyncSession, ctx: AdminContext, request_id: str):
+    import uuid as _uuid
+
+    from app.governance import scope
+    from app.models.contact_change import ContactChangeRequest
+
+    try:
+        rid = _uuid.UUID(request_id)
+    except ValueError:
+        raise ApiError("Request not found", status_code=404) from None
+    req = await db.get(ContactChangeRequest, rid)
+    if req is None:
+        raise ApiError("Request not found", status_code=404)
+    user = await svc.get_user(db, str(req.user_id))
+    scope.require(ctx, user.residence_country if user else None)
+    return req
+
+
+@router.post("/contact-changes/{request_id}/resend")
+async def resend_contact_change(
+    request_id: str, body: ResendRequest, ctx: AdminContext = Depends(require("users.manage")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.services import contact_change
+
+    return await contact_change.resend(db, await _admin_request(db, ctx, request_id), body.side)
+
+
+@router.post("/contact-changes/{request_id}/cancel")
+async def cancel_contact_change(
+    request_id: str, body: CancelRequest, ctx: AdminContext = Depends(require("users.manage")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.services import contact_change
+
+    req = await _admin_request(db, ctx, request_id)
+    await contact_change.cancel(db, req, by="admin", reason=body.reason)
+    return contact_change.present(req, admin=True)
