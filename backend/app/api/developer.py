@@ -162,12 +162,13 @@ async def api_fulfil(order_id: str, body: FulfilIn, merchant: Merchant = Depends
 
 class RefundIn(CamelModel):
     reason: str
+    amount: str | None = None  # empty = everything not yet refunded
 
 
 @router.post("/merchant-api/orders/{order_id}/refund", dependencies=LIMIT)
 async def api_refund(order_id: str, body: RefundIn, merchant: Merchant = Depends(api_key("refunds:write")),
                      db: AsyncSession = Depends(get_db)) -> dict:
-    return await marketplace.order_dict(db, await marketplace.refund_order(db, merchant, order_id, reason=body.reason),
+    return await marketplace.order_dict(db, await marketplace.refund_order(db, merchant, order_id, reason=body.reason, amount=body.amount or None),
                                         for_customer=False)
 
 

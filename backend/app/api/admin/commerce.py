@@ -281,3 +281,85 @@ async def overview(_ctx: AdminContext = Depends(require("dashboard.view")), db: 
         "notes": "Gross volume = customers' payments; BukkaPay revenue = fees only; merchant funds = owed to merchants. "
                  "Provider costs and operating expenses are not in these figures, so this is not profit.",
     }
+
+
+# ─── refund requests (escalated) & reviews ──────────────────────────────────
+
+
+@router.get("/marketplace/refund-requests")
+async def refund_requests(status: str | None = Query(default="escalated", max_length=10),
+                          _ctx: AdminContext = Depends(require("support.view")), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    from app.models.commerce import MarketplaceRefundRequest
+
+    stmt = select(MarketplaceRefundRequest)
+    if status:
+        stmt = stmt.where(MarketplaceRefundRequest.status == status)
+    rows = (await db.execute(stmt.order_by(MarketplaceRefundRequest.created_at.desc()).limit(300))).scalars().all()
+    out = []
+    for r in rows:
+        order = await db.get(MarketplaceOrder, r.order_id)
+        d = marketplace.refund_request_dict(r, order)
+        s = await marketplace.seller(db, r.merchant_id)
+        d.update({"sellerName": s.display_name if s else None,
+                  "orderAmount": str(order.amount) if order else None,
+                  "refundedSoFar": str(order.refunded_amount) if order else None})
+        out.append(d)
+    return out
+
+
+class AdminRefundDecision(CamelModel):
+    approve: bool
+    response: str
+    amount: str | None = None
+
+
+@router.post("/marketplace/refund-requests/{request_id}/decide")
+async def decide_refund(request_id: str, body: AdminRefundDecision, ctx: AdminContext = Depends(require("support.manage")),
+                        db: AsyncSession = Depends(get_db)) -> dict:
+    """An escalated request the merchant didn't answer: BukkaPay decides. Approving moves the merchant's
+    money back to the customer (danger code + reason)."""
+    from app.models.commerce import MarketplaceRefundRequest
+
+    r = await db.get(MarketplaceRefundRequest, marketplace._uuid(request_id, "Refund request"))
+    if r is None:
+        raise ApiError("Refund request not found", status_code=404)
+    if r.status != "escalated":
+        raise ApiError("Only escalated requests are decided by BukkaPay; the merchant decides open ones")
+    admin_id = getattr(getattr(ctx, "admin", None), "id", None)
+    await marketplace.decide_refund_request(db, r, approve=body.approve, response=body.response,
+                                            by=f"admin:{admin_id}", amount=body.amount)
+    return marketplace.refund_request_dict(r, await db.get(MarketplaceOrder, r.order_id))
+
+
+@router.get("/marketplace/reviews")
+async def reviews(status: str | None = Query(default=None, max_length=8),
+                  _ctx: AdminContext = Depends(require("merchants.view")), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    from app.models.commerce import MarketplaceReview
+
+    stmt = select(MarketplaceReview, MarketplaceProduct.name, User.name).join(
+        MarketplaceProduct, MarketplaceProduct.id == MarketplaceReview.product_id).join(
+        User, User.id == MarketplaceReview.customer_id)
+    if status:
+        stmt = stmt.where(MarketplaceReview.status == status)
+    rows = (await db.execute(stmt.order_by(MarketplaceReview.created_at.desc()).limit(300))).all()
+    return [{"id": str(r.id), "product": pname, "customer": cname, "rating": r.rating, "comment": r.comment,
+             "status": r.status, "createdAt": r.created_at.isoformat()} for r, pname, cname in rows]
+
+
+class ReviewStatusIn(CamelModel):
+    status: str
+
+
+@router.post("/marketplace/reviews/{review_id}/status")
+async def review_status(review_id: str, body: ReviewStatusIn, _ctx: AdminContext = Depends(require("merchants.manage")),
+                        db: AsyncSession = Depends(get_db)) -> dict:
+    from app.models.commerce import MarketplaceReview
+
+    if body.status not in ("visible", "hidden"):
+        raise ApiError("Status is visible or hidden")
+    r = await db.get(MarketplaceReview, marketplace._uuid(review_id, "Review"))
+    if r is None:
+        raise ApiError("Review not found", status_code=404)
+    r.status = body.status
+    await db.flush()
+    return {"id": str(r.id), "status": r.status}

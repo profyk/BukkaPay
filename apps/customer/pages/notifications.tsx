@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator, RefreshControl } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator, RefreshControl, Modal, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -44,6 +44,8 @@ export default function Notifications() {
   const { colors } = useTheme();
   const qc = useQueryClient();
   const [push, setPush] = useState<PushStatus | null>(null);
+  const [opened, setOpened] = useState<Notification | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   useEffect(() => { pushStatus().then(setPush); }, []);
   const turnOnPush = async () => {
     const s = await enablePush(true).catch(() => "unsupported" as PushStatus);
@@ -129,10 +131,19 @@ export default function Notifications() {
     deleteMutation.mutate(id);
   }, []);
 
+  // Tapping a notification opens it in full; "Open" goes to the screen it's about.
   const handleOpen = useCallback((n: Notification) => {
     if (!n.read) markReadMutation.mutate(n.id);
-    if (n.url && n.url !== "/notifications") router.push(n.url as any);
+    setOpened({ ...n, read: true });
   }, []);
+  const RELATED: Record<string, string> = {
+    marketplace_order: "/(screens)/marketplace-orders", refund_request: "/(screens)/marketplace-orders",
+    subscription: "/(screens)/subscriptions", transaction: "/(screens)/transaction-slip", transfer: "/(tabs)/transfer",
+    payout: "/(tabs)/transfer", refund: "/(tabs)/wallet", contribution: "/(screens)/contributions",
+    payment_link: "/(screens)/payment-links", support: "/(screens)/help-center",
+  };
+  const linkFor = (n: Notification) =>
+    n.url && n.url !== "/notifications" ? n.url : (n.relatedType ? RELATED[n.relatedType] : undefined);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -158,7 +169,7 @@ export default function Notifications() {
                 <Text style={[styles.readAllText, { color: colors.primary }]}>All read</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity onPress={() => clearAllMutation.mutate()}>
+            <TouchableOpacity onPress={() => setConfirmClear(true)} accessibilityLabel="Clear all notifications">
               <Text style={[styles.clearAllText, { color: colors.primary }]}>Clear</Text>
             </TouchableOpacity>
           </View>
@@ -229,7 +240,7 @@ export default function Notifications() {
                   <View style={styles.notificationTitleRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.notificationTitle, { color: colors.text }]}>{notification.title}</Text>
-                      <Text style={[styles.notificationMessage, { color: colors.text, opacity: 0.7 }]}>{notification.message}</Text>
+                      <Text style={[styles.notificationMessage, { color: colors.text, opacity: 0.7 }]} numberOfLines={2}>{notification.message}</Text>
                     </View>
                     {!notification.read && <View style={[styles.unreadDot, { backgroundColor: colors.primary }]} />}
                   </View>
@@ -244,7 +255,7 @@ export default function Notifications() {
                         <Text style={styles.getSlipText}>Get Slip</Text>
                       </TouchableOpacity>
                     )}
-                    <TouchableOpacity onPress={() => handleDelete(notification.id)} style={styles.deleteButton}>
+                    <TouchableOpacity onPress={() => handleDelete(notification.id)} style={styles.deleteButton} accessibilityLabel="Delete notification">
                       <Ionicons name="trash" size={16} color={colors.textMuted} />
                     </TouchableOpacity>
                   </View>
@@ -254,6 +265,59 @@ export default function Notifications() {
           ))}
         </>
       )}
+      <Modal visible={!!opened} transparent animationType="slide" onRequestClose={() => setOpened(null)}>
+        <View style={styles.sheetWrap}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpened(null)} accessibilityLabel="Close" />
+          {opened && (
+            <View style={[styles.sheet, { backgroundColor: colors.card }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <Ionicons name={getIconName(opened.type)} size={26} color={getIconColor(opened.type)} />
+                <Text style={[styles.sheetTitle, { color: colors.text }]}>{opened.title}</Text>
+              </View>
+              <Text style={[styles.notificationTime, { color: colors.textMuted }]}>
+                {new Date(opened.createdAt).toLocaleString()}
+              </Text>
+              <ScrollView style={{ maxHeight: 320 }}>
+                <Text selectable style={[styles.sheetBody, { color: colors.text }]}>{opened.message}</Text>
+              </ScrollView>
+              <View style={styles.sheetActions}>
+                {linkFor(opened) && (
+                  <TouchableOpacity style={[styles.sheetBtn, { backgroundColor: colors.primary }]}
+                    onPress={() => { const to = linkFor(opened)!; setOpened(null); router.push(to as any); }}>
+                    <Text style={styles.sheetBtnText}>Open</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity style={[styles.sheetBtn, { backgroundColor: "#DC2626" }]}
+                  onPress={() => { handleDelete(opened.id); setOpened(null); }}>
+                  <Text style={styles.sheetBtnText}>Delete</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.sheetBtn, { borderWidth: 1, borderColor: colors.border }]} onPress={() => setOpened(null)}>
+                  <Text style={[styles.sheetBtnText, { color: colors.text }]}>Close</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      <Modal visible={confirmClear} transparent animationType="fade" onRequestClose={() => setConfirmClear(false)}>
+        <View style={styles.sheetWrap}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setConfirmClear(false)} accessibilityLabel="Cancel" />
+          <View style={[styles.sheet, { backgroundColor: colors.card }]}>
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>Delete all notifications?</Text>
+            <Text style={[styles.sheetBody, { color: colors.textMuted }]}>This can't be undone. Your transactions and receipts are not affected.</Text>
+            <View style={styles.sheetActions}>
+              <TouchableOpacity style={[styles.sheetBtn, { backgroundColor: "#DC2626" }]}
+                onPress={() => { clearAllMutation.mutate(); setConfirmClear(false); }}>
+                <Text style={styles.sheetBtnText}>Delete all</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.sheetBtn, { borderWidth: 1, borderColor: colors.border }]} onPress={() => setConfirmClear(false)}>
+                <Text style={[styles.sheetBtnText, { color: colors.text }]}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -284,6 +348,13 @@ const styles = StyleSheet.create({
   getSlipButton: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: "#2563EB" },
   getSlipText: { fontSize: 12, fontWeight: "600", color: "#FFFFFF" },
   deleteButton: { padding: 6, borderRadius: 8 },
+  sheetWrap: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.45)" },
+  sheet: { borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, gap: 10, paddingBottom: 34 },
+  sheetTitle: { fontSize: 18, fontWeight: "800", flex: 1 },
+  sheetBody: { fontSize: 15, lineHeight: 22 },
+  sheetActions: { flexDirection: "row", gap: 10, marginTop: 8, flexWrap: "wrap" },
+  sheetBtn: { borderRadius: 12, paddingHorizontal: 18, paddingVertical: 12 },
+  sheetBtnText: { color: "#FFFFFF", fontWeight: "700" },
   pushBanner: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1.5, borderRadius: 16, padding: 14, marginBottom: 16 },
   pushTitle: { fontSize: 14, fontWeight: "700" },
   pushText: { fontSize: 13, lineHeight: 18, marginTop: 2 },

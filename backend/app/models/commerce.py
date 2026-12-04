@@ -163,6 +163,7 @@ class MarketplaceOrder(Base, _Stamped):
         CheckConstraint("kind IN ('purchase','subscription_start','subscription_renewal')",
                         name="ck_marketplace_orders_kind"),
         CheckConstraint("amount > 0 AND fee >= 0 AND fee <= amount", name="ck_marketplace_orders_amounts"),
+        CheckConstraint("refunded_amount >= 0 AND refunded_amount <= amount", name="ck_marketplace_orders_refunded"),
         UniqueConstraint("customer_id", "idempotency_key", name="uq_marketplace_orders_idempotency"),
         Index("ix_marketplace_orders_merchant_created", "merchant_id", "created_at"),
         Index("ix_marketplace_orders_customer_created", "customer_id", "created_at"),
@@ -188,6 +189,8 @@ class MarketplaceOrder(Base, _Stamped):
     fulfilment_status: Mapped[str] = mapped_column(String(10), default="pending")
     delivery: Mapped[str | None] = mapped_column(Text)  # what the buyer sees once delivered
     fulfilled_at: Mapped[OptionalTimestamp]
+    # Partial refunds add up here; the order becomes 'refunded' when it reaches the amount.
+    refunded_amount: Mapped[Decimal] = mapped_column(Amount, default=Decimal("0.00"), server_default="0")
     refunded_at: Mapped[OptionalTimestamp]
     refund_reason: Mapped[str | None] = mapped_column(Text)
     failure_reason: Mapped[str | None] = mapped_column(Text)
@@ -327,3 +330,32 @@ class SubscriptionEvent(Base):
     actor: Mapped[str] = mapped_column(String(10))  # customer | merchant | system | admin
     data: Mapped[dict] = mapped_column(JSONB, default=dict)
     created_at: Mapped[CreatedAt]
+
+
+REFUND_REQUEST_STATUSES = ("open", "approved", "declined", "escalated", "cancelled")
+
+
+class MarketplaceRefundRequest(Base, _Stamped):
+    """A customer asks the merchant for a refund. The merchant approves (full or part) or declines with a
+    reason; an unanswered request escalates to BukkaPay support after ESCALATE_AFTER_DAYS."""
+
+    __tablename__ = "marketplace_refund_requests"
+    __table_args__ = (
+        CheckConstraint("status IN ('open','approved','declined','escalated','cancelled')",
+                        name="ck_marketplace_refund_requests_status"),
+        CheckConstraint("amount > 0", name="ck_marketplace_refund_requests_amount"),
+        Index("uq_marketplace_refund_requests_open", "order_id", unique=True,
+              postgresql_where=text("status IN ('open','escalated')")),
+    )
+
+    id: Mapped[UUIDPk]
+    order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _fk("marketplace_orders"), index=True)
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _fk("users"))
+    merchant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _fk("merchants"), index=True)
+    amount: Mapped[Decimal] = mapped_column(Amount)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="open")
+    within_policy: Mapped[bool] = mapped_column(Boolean, default=False)  # asked inside the product's refund window
+    response: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[OptionalTimestamp]
+    decided_by: Mapped[str | None] = mapped_column(String(60))

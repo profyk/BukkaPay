@@ -7,7 +7,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTheme } from "../lib/ThemeContext";
 import { getPinStatus, setTransactionPin } from "../lib/api";
 import { API_BASE } from "../lib/config";
-import { getAuthHeader } from "../lib/auth";
+import { biometricDevices, getAuthHeader, removeBiometricDevice, type BiometricDevice } from "../lib/auth";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PinPrompt from "../components/PinPrompt";
 
 type LimitRow = { currency: string; perPayment: string | null; daily: string | null; spentToday: string
@@ -221,6 +222,8 @@ export default function SecuritySettings() {
         </View>
       </View>
 
+      <BiometricDevices />
+
       <Modal visible={showPinModal} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
@@ -329,3 +332,35 @@ const styles = StyleSheet.create({
   updatePinButton: { backgroundColor: "#7C3AED", borderRadius: 12, paddingVertical: 16, alignItems: "center", marginTop: 24 },
   updatePinButtonText: { fontSize: 16, fontWeight: "600", color: "#FFFFFF" },
 });
+
+
+/** Phones that can sign in with Face ID / fingerprint. Remove a lost or old phone here. */
+function BiometricDevices() {
+  const { colors } = useTheme();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const { data } = useQuery({ queryKey: ["biometric-devices"], queryFn: biometricDevices });
+  if (!data?.length) return null;
+  return (
+    <View style={{ marginTop: 20, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: 14, gap: 10, backgroundColor: colors.card }}>
+      <Text style={{ fontSize: 15, fontWeight: "800", color: colors.text }}>Biometric sign-in devices</Text>
+      {data.map((d: BiometricDevice) => (
+        <View key={d.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Ionicons name={d.platform === "ios" ? "logo-apple" : "logo-android"} size={20} color={colors.textMuted} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.text, fontWeight: "600" }}>{d.name}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              Added {new Date(d.createdAt).toLocaleDateString()}{d.lastUsedAt ? ` · last used ${new Date(d.lastUsedAt).toLocaleDateString()}` : ""}
+            </Text>
+          </View>
+          <TouchableOpacity accessibilityLabel={`Remove ${d.name}`} onPress={async () => {
+            try { await removeBiometricDevice(d.id); queryClient.invalidateQueries({ queryKey: ["biometric-devices"] }); toast({ title: "Removed", description: `${d.name} can no longer sign in with biometrics.` }); }
+            catch (e: any) { toast({ title: "Couldn't remove", description: e?.message, variant: "destructive" }); }
+          }}>
+            <Text style={{ color: "#DC2626", fontWeight: "700" }}>Remove</Text>
+          </TouchableOpacity>
+        </View>
+      ))}
+    </View>
+  );
+}

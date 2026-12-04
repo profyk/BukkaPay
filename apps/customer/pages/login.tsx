@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Image, ActivityIndicator, StyleSheet, Platform } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Image, ActivityIndicator, StyleSheet, Platform, Modal } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useToast } from "../hooks/use-toast";
@@ -30,6 +31,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [biometricReady, setBiometricReady] = useState(false);
   const [biometricLabel, setBiometricLabel] = useState("Biometric");
+  const [offerBiometric, setOfferBiometric] = useState(false);
   const [formData, setFormData] = useState({ email: "", password: "" });
 
   useEffect(() => {
@@ -87,17 +89,37 @@ export default function Login() {
       return;
     }
 
+    // Offer biometric sign-in (opt-in; never turned on silently, and the password is never stored).
     try {
       const available = await isBiometricAvailable();
       const enabled = await isBiometricLoginEnabled();
-      if (available && !enabled) {
-        await enableBiometricLogin(formData.email, formData.password);
+      const dismissed = await AsyncStorage.getItem("bio_prompt_dismissed");
+      if (available && !enabled && dismissed !== "true") {
+        setBiometricLabel(await getBiometricType());
+        setOfferBiometric(true);
+        setLoading(false);
+        return;
       }
     } catch (e) {
-      console.log("Biometric auto-enable skipped:", e);
+      console.log("Biometric check skipped:", e);
     }
 
     setLoading(false);
+    router.replace((returnTo || "/(tabs)") as any);
+  };
+
+  const finishOffer = async (enable: boolean) => {
+    if (enable) {
+      try {
+        await enableBiometricLogin({ password: formData.password });
+        toast({ title: `${biometricLabel} is on`, description: "Sign in with it next time." });
+      } catch (e: any) {
+        if (e?.message !== "Biometric authentication failed") toast({ title: "Not turned on", description: e?.message, variant: "destructive" });
+      }
+    } else {
+      await AsyncStorage.setItem("bio_prompt_dismissed", "true");
+    }
+    setOfferBiometric(false);
     router.replace((returnTo || "/(tabs)") as any);
   };
 
@@ -220,6 +242,21 @@ export default function Login() {
         <Text style={[styles.brandingTitle, { color: colors.text }]}>BukkaPay</Text>
         <Text style={[styles.brandingSubtitle, { color: colors.textMuted }]}>The Pulse of African Finance</Text>
       </View>
+      <Modal visible={offerBiometric} transparent animationType="fade" onRequestClose={() => finishOffer(false)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <View style={{ width: "100%", maxWidth: 380, borderRadius: 20, padding: 24, gap: 12, alignItems: "center", backgroundColor: colors.card }}>
+            <Ionicons name={biometricLabel === "Face ID" ? "scan-outline" : "finger-print-outline"} size={40} color="#7C3AED" />
+            <Text style={{ fontSize: 19, fontWeight: "800", color: colors.text, textAlign: "center" }}>Sign in with {biometricLabel} next time?</Text>
+            <Text style={{ color: colors.textMuted, textAlign: "center", lineHeight: 20 }}>
+              Faster and safer: your password isn't saved on this phone. You can turn it off any time in Profile.
+            </Text>
+            <TouchableOpacity onPress={() => finishOffer(true)} style={{ alignSelf: "stretch", backgroundColor: "#7C3AED", borderRadius: 12, paddingVertical: 14, alignItems: "center" }}>
+              <Text style={{ color: "#fff", fontWeight: "700" }}>Turn on {biometricLabel}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => finishOffer(false)}><Text style={{ color: colors.textMuted }}>Not now</Text></TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       <EmailCodeModal
         visible={confirmEmail !== null}
         email={confirmEmail ?? ""}

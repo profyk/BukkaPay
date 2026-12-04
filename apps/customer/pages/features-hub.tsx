@@ -21,7 +21,7 @@ const BADGE: Record<FeatureStatus, { label: string; bg: string; fg: string } | n
   temporarily_unavailable: { label: "Unavailable", bg: "rgba(245,158,11,0.16)", fg: "#B45309" },
   verification_required: { label: "Verify to unlock", bg: "rgba(14,165,233,0.15)", fg: "#0369A1" },
   not_available_in_country: { label: "Not in your country", bg: "rgba(100,116,139,0.15)", fg: "#475569" },
-  not_available_on_platform: { label: "On the web", bg: "rgba(100,116,139,0.15)", fg: "#475569" },
+  not_available_on_platform: { label: "Not in this app", bg: "rgba(100,116,139,0.15)", fg: "#475569" },
 };
 
 const TINTS = ["#7C3AED", "#0EA5E9", "#10B981", "#F59E0B", "#EC4899", "#2563EB"];

@@ -32,7 +32,8 @@ MESSAGES = {
     "temporarily_unavailable": "Temporarily unavailable. Please try again later.",
     "verification_required": "Verify your identity to use this.",
     "not_available_in_country": "Not available in your country yet.",
-    "not_available_on_platform": "Not available in this app. Use BukkaPay on the web (app.bukkapay.com).",
+    # Neutral on purpose: app-store rules forbid steering iOS users to an outside purchase page.
+    "not_available_on_platform": "Purchases aren't available in this app.",
     "not_available": "Not available.",
 }
 

@@ -54,7 +54,7 @@ async def test_admin_turns_a_feature_on_and_platform_rules_apply(client: AsyncCl
     # Checkout: web only until the store rules are reviewed.
     assert (await _avail(client, user, "marketplace.checkout", "web"))["available"] is True
     ios = await _avail(client, user, "marketplace.checkout", "ios")
-    assert ios["status"] == "not_available_on_platform" and "web" in ios["message"]
+    assert ios["status"] == "not_available_on_platform" and "app.bukkapay.com" not in ios["message"]
     assert (await _avail(client, user, "marketplace.checkout"))["available"] is True  # unknown client = web
 
 

@@ -13,7 +13,9 @@ type Seller = { merchantId: string; status: string; displayName: string; support
 type Product = { id: string; name: string; tagline: string | null; description: string; type: string; currency: string; status: string; sellerName: string | null; sellerStatus: string | null; deliveryMethod: string; refundPolicy: string; refundDays: number; termsUrl: string | null; featured: boolean; reviewNote: string | null; plans: { id: string; name: string; price: string; currency: string; every: string | null; trialDays: number; active: boolean }[] }
 type Category = { id: string; slug: string; name: string; icon: string | null; sort: number; active: boolean }
 type Order = { id: string; reference: string; kind: string; status: string; currency: string; amount: string; fee: string; net: string; product: { name: string | null }; sellerName: string | null; customer: { name: string | null }; createdAt: string; fulfilmentStatus: string }
-type Tab = "overview" | "sellers" | "products" | "categories" | "orders"
+type Tab = "overview" | "sellers" | "products" | "categories" | "orders" | "refunds" | "reviews"
+type RefundReq = { id: string; orderReference: string; amount: string; currency: string; reason: string; status: string; withinPolicy: boolean; sellerName: string | null; orderAmount: string; refundedSoFar: string; createdAt: string }
+type Review = { id: string; product: string; customer: string; rating: number; comment: string | null; status: string; createdAt: string }
 
 /** Digital marketplace: ecosystem overview, seller and product moderation, categories, orders.
  *  Approving, rejecting and suspending ask for the danger code and a reason (audited). */
@@ -29,7 +31,10 @@ export default function MarketplaceAdminPage() {
   const products = useApi<Product[]>(["mk-products", productStatus], "/admin/marketplace/products", { status: productStatus || undefined })
   const cats = useApi<Category[]>(["mk-categories"], "/admin/marketplace/categories")
   const orders = useApi<{ items: Order[]; pages: number; total: number }>(["mk-orders", page], "/admin/marketplace/orders", { page })
-  const act = useAction([["mk-sellers"], ["mk-products"], ["mk-categories"], ["eco-overview"]])
+  const refunds = useApi<RefundReq[]>(["mk-refunds"], "/admin/marketplace/refund-requests", undefined, { enabled: tab === "refunds" })
+  const reviews = useApi<Review[]>(["mk-reviews"], "/admin/marketplace/reviews", undefined, { enabled: tab === "reviews" })
+  const [refundDecision, setRefundDecision] = useState<{ r: RefundReq; approve: boolean } | null>(null)
+  const act = useAction([["mk-sellers"], ["mk-products"], ["mk-categories"], ["eco-overview"], ["mk-refunds"], ["mk-reviews"]])
   const [deciding, setDeciding] = useState<null | { kind: "seller" | "product"; id: string; name: string; decision: string }>(null)
   const [newCat, setNewCat] = useState(false)
   const o = ov.data
@@ -41,7 +46,7 @@ export default function MarketplaceAdminPage() {
   return (
     <Page title="Marketplace" subtitle="Sellers and products go live only after review here. Figures are counted from real orders: gross volume is customers' money, BukkaPay revenue is the fee part only, merchant funds are owed to merchants.">
       <div className="flex gap-2 flex-wrap">
-        {(["overview", "sellers", "products", "categories", "orders"] as Tab[]).map((t) => (
+        {(["overview", "sellers", "products", "categories", "orders", "refunds", "reviews"] as Tab[]).map((t) => (
           <Button key={t} size="sm" variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} className="capitalize">
             {t}{t === "sellers" && o?.pendingReviews.sellers ? ` (${o.pendingReviews.sellers})` : ""}{t === "products" && o?.pendingReviews.products ? ` (${o.pendingReviews.products})` : ""}
           </Button>))}
@@ -140,6 +145,41 @@ export default function MarketplaceAdminPage() {
         </Section>
       )}
 
+      {tab === "refunds" && (
+        <Section title="Escalated refund requests (the merchant didn't answer in 5 days)">
+          <DataTable rows={refunds.data} loading={refunds.isLoading} rowKey={(r) => r.id} empty="None waiting."
+            columns={[
+              { header: "Asked", cell: (r) => <span className="text-xs">{when(r.createdAt)}</span> },
+              { header: "Order", cell: (r) => <div><p className="font-mono text-xs">{r.orderReference}</p><p className="text-xs text-muted-foreground">{r.sellerName} · paid {money(r.orderAmount, r.currency)} · refunded {money(r.refundedSoFar, r.currency)}</p></div> },
+              { header: "Asks", cell: (r) => <div><p>{money(r.amount, r.currency)}</p><p className="text-xs text-muted-foreground">{r.withinPolicy ? "within the refund window" : "outside the refund window"}</p></div> },
+              { header: "Reason", cell: (r) => <span className="text-sm">{r.reason}</span> },
+              { header: "", className: "text-right whitespace-nowrap", cell: (r) => perms.can("support.manage") ? <div className="flex gap-1 justify-end">
+                  <Button size="sm" onClick={() => setRefundDecision({ r, approve: true })}>Refund</Button>
+                  <Button size="sm" variant="outline" onClick={() => setRefundDecision({ r, approve: false })}>Decline</Button></div> : null },
+            ]} />
+        </Section>
+      )}
+      {tab === "reviews" && (
+        <Section title="Reviews">
+          <DataTable rows={reviews.data} loading={reviews.isLoading} rowKey={(r) => r.id} empty="No reviews yet."
+            columns={[
+              { header: "When", cell: (r) => <span className="text-xs">{when(r.createdAt)}</span> },
+              { header: "Product", cell: (r) => r.product },
+              { header: "Review", cell: (r) => <div><p>{"★".repeat(r.rating)}{"☆".repeat(5 - r.rating)} · {r.customer}</p><p className="text-sm text-muted-foreground">{r.comment}</p></div> },
+              { header: "Status", cell: (r) => <StatusBadge value={r.status} /> },
+              { header: "", className: "text-right", cell: (r) => manage ? <Button size="sm" variant="outline" onClick={() => act.mutate({ url: `/admin/marketplace/reviews/${r.id}/status`, body: { status: r.status === "visible" ? "hidden" : "visible" }, success: r.status === "visible" ? "Hidden" : "Shown" })}>{r.status === "visible" ? "Hide" : "Show"}</Button> : null },
+            ]} />
+        </Section>
+      )}
+      {refundDecision && <FormDialog open={!!refundDecision} onOpenChange={(o) => !o && setRefundDecision(null)}
+        title={`${refundDecision.approve ? "Refund" : "Decline"} ${refundDecision.r.orderReference}`}
+        description={refundDecision.approve ? "The money comes from the merchant's balance back to the customer. You'll be asked for your danger code." : "The customer sees your reason."}
+        fields={[...(refundDecision.approve ? [{ name: "amount", label: `Amount (up to ${refundDecision.r.amount})`, type: "number" as const }] : []),
+          { name: "response", label: "Reason (shown to the customer and merchant)", type: "textarea" as const, required: true }]}
+        initial={{ amount: refundDecision.r.amount }}
+        busy={act.isPending}
+        onSubmit={(v) => act.mutateAsync({ url: `/admin/marketplace/refund-requests/${refundDecision.r.id}/decide`,
+          body: { approve: refundDecision.approve, response: v.response, amount: v.amount ? String(v.amount) : undefined }, success: "Done" }).then(() => setRefundDecision(null)).catch(() => {})} />}
       {deciding && (
         <FormDialog open={!!deciding} onOpenChange={(v) => !v && setDeciding(null)}
           title={`${deciding.decision === "reject" ? "Reject" : deciding.decision === "suspend" ? (deciding.kind === "seller" ? "Suspend" : "Take down") : deciding.decision} · ${deciding.name}`}

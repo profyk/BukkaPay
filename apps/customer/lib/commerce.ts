@@ -60,7 +60,7 @@ export type CheckoutPreview = {
 export type Order = {
   id: string; reference: string; kind: string; status: string; currency: string; amount: string;
   product: { id: string; name: string | null; logoUrl: string | null }; plan: Plan | null;
-  fulfilmentStatus: string; delivery?: string | null; createdAt: string; refundedAt: string | null;
+  fulfilmentStatus: string; delivery?: string | null; createdAt: string; refundedAt: string | null; refundedAmount?: string;
   subscriptionId: string | null; refundPolicy: string | null;
 };
 export type Subscription = {
@@ -91,6 +91,8 @@ export const checkout = (body: { planId: string; walletId: string; pin: string; 
   call<{ order: Order | null; subscription: Subscription | null; replayed: boolean }>("POST", "/api/marketplace/checkout",
     { ...body, idempotencyKey });
 export const myOrders = () => call<Order[]>("GET", "/api/marketplace/orders");
+export const requestRefund = (orderId: string, reason: string, amount?: string) =>
+  call<{ id: string; status: string }>("POST", `/api/marketplace/orders/${orderId}/refund-request`, { reason, amount: amount || undefined });
 export const myOrder = (id: string) => call<Order>("GET", `/api/marketplace/orders/${id}`);
 export const reviewProduct = (productId: string, rating: number, comment?: string) =>
   call("POST", `/api/marketplace/products/${productId}/reviews`, { rating, comment });

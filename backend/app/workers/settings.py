@@ -17,6 +17,7 @@ from app.workers.tasks import (
     charge_monthly_card_maintenance_fees,
     collect_card_overdrafts,
     daily_reconciliation,
+    escalate_refund_requests,
     expire_agent_cash_out_codes,
     expire_card_holds,
     expire_fx_quotes,
@@ -77,6 +78,7 @@ class WorkerSettings:
         cron(bill_customer_subscriptions, minute={5, 35}),
         cron(subscription_renewal_reminders, hour=8, minute=15),
         cron(prune_api_request_logs, hour=3, minute=40),
+        cron(escalate_refund_requests, hour=9, minute=5),
         cron(expire_agent_cash_out_codes, minute=set(range(0, 60, 2))),
         # Mondays 06:00 UTC: cross-border bulk settlement run for treasury
         cron(weekly_settlement_run, weekday=0, hour=6, minute=0),

@@ -13,20 +13,6 @@ import { useToast } from "../hooks/use-toast";
 import { useTheme } from "../lib/ThemeContext";
 import * as Clipboard from "expo-clipboard";
 
-const languages = [
-  { code: "en-US", name: "English (US)", flag: "US" },
-  { code: "en-GB", name: "English (UK)", flag: "GB" },
-  { code: "es", name: "Spanish", flag: "ES" },
-  { code: "fr", name: "French", flag: "FR" },
-  { code: "de", name: "German", flag: "DE" },
-  { code: "pt", name: "Portuguese", flag: "PT" },
-  { code: "zh", name: "Chinese", flag: "CN" },
-  { code: "ja", name: "Japanese", flag: "JP" },
-  { code: "ko", name: "Korean", flag: "KR" },
-  { code: "ar", name: "Arabic", flag: "SA" },
-  { code: "hi", name: "Hindi", flag: "IN" },
-  { code: "sw", name: "Swahili", flag: "KE" },
-];
 
 const avatarOptions = [
   { id: "blue-user", color: "#3B82F6" },
@@ -51,7 +37,6 @@ export default function Profile() {
   const [user, setUser] = useState<any>(null);
   const [copied, setCopied] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [showLanguageModal, setShowLanguageModal] = useState(false);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [editName, setEditName] = useState("");
   const [phoneModal, setPhoneModal] = useState(false);
@@ -60,7 +45,6 @@ export default function Profile() {
   const { data: pendingChange, refetch: refetchPending } = useQuery({
     queryKey: ["contact-change-pending"], queryFn: getPendingContactChange, enabled: !!user,
   });
-  const [selectedLanguage, setSelectedLanguage] = useState("en-US");
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [biometricLabel, setBiometricLabel] = useState("Biometric Login");
@@ -78,8 +62,6 @@ export default function Profile() {
       } else {
         router.replace("/(auth)/login");
       }
-      const lang = await AsyncStorage.getItem("app_language");
-      if (lang) setSelectedLanguage(lang);
 
       const bioAvailable = await isBiometricAvailable();
       setBiometricSupported(bioAvailable);
@@ -179,17 +161,6 @@ export default function Profile() {
   const isPhotoAvatar = (avatar: string | null | undefined) =>
     !!avatar && (avatar.startsWith("data:") || avatar.startsWith("http"));
 
-  const handleLanguageSelect = async (code: string) => {
-    setSelectedLanguage(code);
-    await AsyncStorage.setItem("app_language", code);
-    const lang = languages.find((l) => l.code === code);
-    toast({ title: "Success", description: `Language changed to ${lang?.name || code}` });
-    setShowLanguageModal(false);
-  };
-
-  const getCurrentLanguageName = () => {
-    return languages.find((l) => l.code === selectedLanguage)?.name || "English (US)";
-  };
 
   const copyWalletID = async () => {
     if (user?.walletId) {
@@ -221,14 +192,14 @@ export default function Profile() {
     }
     setConfirmingBiometric(true);
     try {
-      await login(user.email, biometricPassword);
-      await enableBiometricLogin(user.email, biometricPassword);
+      // The server checks the password (or PIN for Google/Apple accounts); nothing is stored on the phone.
+      await enableBiometricLogin(user.hasPassword === false ? { pin: biometricPassword } : { password: biometricPassword });
       setBiometricEnabled(true);
       setShowBiometricPasswordModal(false);
       setBiometricPassword("");
       toast({ title: "Enabled", description: `${biometricLabel} is ready to use.` });
     } catch (e: any) {
-      toast({ title: "Incorrect password", description: "Biometric login was not enabled.", variant: "destructive" });
+      toast({ title: "Not turned on", description: e?.message || "Biometric sign-in was not enabled.", variant: "destructive" });
     } finally {
       setConfirmingBiometric(false);
     }
@@ -451,7 +422,6 @@ export default function Profile() {
           hint={followsSystem ? "Matching your phone" : "Tap \"Match phone\" to follow your phone again"}
           onPress={followsSystem ? undefined : async () => { await followSystem(); toast({ title: "Matching your phone's setting" }); }}
           right={<Toggle value={darkMode} onChange={handleDarkModeToggle} label="Dark mode" />} />
-        <Row icon="language-outline" tint="#8B5CF6" label="Language" hint={getCurrentLanguageName()} onPress={() => setShowLanguageModal(true)} />
         <Row icon="card-outline" tint="#0033CC" label="Card settings" hint="Which wallet pays, online payments, freeze" onPress={() => router.push("/(tabs)/wallet" as any)} />
       </Group>
 
@@ -588,36 +558,6 @@ export default function Profile() {
         </View>
       </Modal>
 
-      <Modal visible={showLanguageModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowLanguageModal(false)} accessibilityLabel="Close" />
-          <View style={[styles.modalSheet, { backgroundColor: colors.card, maxHeight: "70%" }]}>
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Language & Region</Text>
-              <TouchableOpacity onPress={() => setShowLanguageModal(false)}>
-                <Ionicons name="close" size={24} color={colors.text} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView>
-              {languages.map((lang) => (
-                <TouchableOpacity
-                  key={lang.code}
-                  style={styles.languageItem}
-                  onPress={() => handleLanguageSelect(lang.code)}
-                >
-                  <View style={styles.languageItemLeft}>
-                    <Text style={styles.languageFlag}>{lang.flag}</Text>
-                    <Text style={[styles.languageName, { color: colors.text }]}>{lang.name}</Text>
-                  </View>
-                  {selectedLanguage === lang.code && (
-                    <Ionicons name="checkmark" size={20} color={colors.primary} />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
 
 
       <Modal visible={showAvatarModal} transparent animationType="slide">

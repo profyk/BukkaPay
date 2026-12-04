@@ -10,6 +10,7 @@ from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.integrations import supabase_auth
 from app.models.user import User
+from app.schemas.base import CamelModel
 from app.schemas.user import (
     AppleSignInRequest,
     AuthTokenResponse,
@@ -276,6 +277,58 @@ async def cancel_contact_change(
 ) -> dict:
     req = await contact_change.get_own(db, user_id, request_id)
     await contact_change.cancel(db, req, by="customer")
+    return {"success": True}
+
+
+# ─── Biometric sign-in (device credential; app.services.biometric_service) ───
+
+
+class BiometricEnrollIn(CamelModel):
+    name: str | None = None
+    platform: str
+    password: str | None = None
+    pin: str | None = None
+
+
+@router.post("/biometric/enroll", status_code=201, dependencies=[Depends(rate_limit("biometric-enroll", 10, 3600))])
+async def biometric_enroll(body: BiometricEnrollIn, user_id=Depends(get_current_user_id),
+                           db: AsyncSession = Depends(get_db)) -> dict:
+    from app.services import biometric_service
+
+    user = await db.get(User, user_id)
+    device, secret = await biometric_service.enroll(db, user, name=body.name or "Phone", platform=body.platform,
+                                                    password=body.password, pin=body.pin)
+    return {"deviceId": str(device.id), "secret": secret}
+
+
+class BiometricLoginIn(CamelModel):
+    device_id: str
+    secret: str
+
+
+@router.post("/biometric/login", dependencies=[Depends(rate_limit("auth-login", 20, 900))])
+async def biometric_login(body: BiometricLoginIn, db: AsyncSession = Depends(get_db)) -> dict:
+    """The phone's Face ID / fingerprint released this device's secret. Answers with a session and the
+    rotated secret the phone must store for next time."""
+    from app.services import biometric_service
+
+    user, token, fresh = await biometric_service.login(db, device_id=body.device_id, secret=body.secret)
+    payload = AuthTokenResponse.model_validate({"token": token, "user": UserLoginPayload.model_validate(user)})
+    return {**payload.model_dump(by_alias=True, mode="json"), "deviceSecret": fresh}
+
+
+@router.get("/biometric/devices")
+async def biometric_devices(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    from app.services import biometric_service
+
+    return await biometric_service.devices(db, user_id)
+
+
+@router.delete("/biometric/devices/{device_id}")
+async def biometric_revoke(device_id: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> dict:
+    from app.services import biometric_service
+
+    await biometric_service.revoke(db, await db.get(User, user_id), device_id)
     return {"success": True}
 
 

@@ -82,6 +82,9 @@ async def close(db: AsyncSession, user: User, *, by: str, reason: str | None = N
     user.email = f"deleted-{suffix}@bukkapay.internal"
     user.username = f"deleted-{suffix}"
     user.phone = None
+    from app.services import biometric_service
+
+    await biometric_service.revoke_all(db, user.id, "account_closed")
     user.avatar = None
     user.password = None
     user.transaction_pin = None

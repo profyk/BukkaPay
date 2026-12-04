@@ -387,6 +387,7 @@ async def fulfil_order(merchant_id: str, order_id: str, body: FulfilIn, user_id=
 class RefundIn(CamelModel):
     reason: str
     pin: str | None = None
+    amount: str | None = None  # empty = everything not yet refunded
 
 
 @router.post("/merchants/{merchant_id}/marketplace/orders/{order_id}/refund")
@@ -396,7 +397,7 @@ async def refund_order(merchant_id: str, order_id: str, body: RefundIn, user_id=
 
     merchant, _ = await merchant_access(db, merchant_id, user_id, "refund")
     await pin_service.verify_pin(db, user_id, body.pin)
-    order = await marketplace.refund_order(db, merchant, order_id, reason=body.reason)
+    order = await marketplace.refund_order(db, merchant, order_id, reason=body.reason, amount=body.amount or None)
     return await marketplace.order_dict(db, order, for_customer=False)
 
 
@@ -449,3 +450,85 @@ async def merchant_categories(merchant_id: str, user_id=Depends(get_current_user
                               db: AsyncSession = Depends(get_db)) -> list[dict]:
     await merchant_access(db, merchant_id, user_id, "view")
     return await marketplace.categories(db)
+
+
+# ─── refund requests ────────────────────────────────────────────────────────
+
+
+class RefundRequestIn(CamelModel):
+    reason: str
+    amount: str | None = None
+
+
+@router.post("/marketplace/orders/{order_id}/refund-request", status_code=201)
+async def request_refund(order_id: str, body: RefundRequestIn, user_id=Depends(get_current_user_id),
+                         db: AsyncSession = Depends(get_db)) -> dict:
+    user = await db.get(User, user_id)
+    r = await marketplace.request_refund(db, user, order_id, reason=body.reason, amount=body.amount)
+    return marketplace.refund_request_dict(r, await db.get(MarketplaceOrder, r.order_id))
+
+
+@router.get("/marketplace/refund-requests")
+async def my_refund_requests(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    from app.models.commerce import MarketplaceRefundRequest
+
+    rows = (await db.execute(select(MarketplaceRefundRequest).where(MarketplaceRefundRequest.customer_id == user_id)
+                             .order_by(MarketplaceRefundRequest.created_at.desc()))).scalars().all()
+    return [marketplace.refund_request_dict(r, await db.get(MarketplaceOrder, r.order_id)) for r in rows]
+
+
+@router.post("/marketplace/refund-requests/{request_id}/cancel")
+async def cancel_refund_request(request_id: str, user_id=Depends(get_current_user_id),
+                                db: AsyncSession = Depends(get_db)) -> dict:
+    from app.models.commerce import MarketplaceRefundRequest
+
+    r = await db.get(MarketplaceRefundRequest, marketplace._uuid(request_id, "Refund request"))
+    if r is None or r.customer_id != user_id:
+        raise ApiError("Refund request not found", status_code=404)
+    if r.status not in ("open", "escalated"):
+        raise ApiError(f"This request is {r.status}")
+    r.status = "cancelled"
+    await db.flush()
+    return marketplace.refund_request_dict(r)
+
+
+@router.get("/merchants/{merchant_id}/marketplace/refund-requests")
+async def merchant_refund_requests(merchant_id: str, status: str | None = Query(default=None, max_length=10),
+                                   user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    from app.models.commerce import MarketplaceRefundRequest
+
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "view")
+    stmt = select(MarketplaceRefundRequest).where(MarketplaceRefundRequest.merchant_id == merchant.id)
+    if status:
+        stmt = stmt.where(MarketplaceRefundRequest.status == status)
+    rows = (await db.execute(stmt.order_by(MarketplaceRefundRequest.created_at.desc()).limit(300))).scalars().all()
+    return [marketplace.refund_request_dict(r, await db.get(MarketplaceOrder, r.order_id)) for r in rows]
+
+
+class DecideIn(CamelModel):
+    response: str | None = None
+    amount: str | None = None
+    pin: str | None = None
+
+
+@router.post("/merchants/{merchant_id}/marketplace/refund-requests/{request_id}/approve")
+async def approve_refund_request(merchant_id: str, request_id: str, body: DecideIn, user_id=Depends(get_current_user_id),
+                                 db: AsyncSession = Depends(get_db)) -> dict:
+    from app.services import pin_service
+
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "refund")
+    await pin_service.verify_pin(db, user_id, body.pin)
+    r = await marketplace.own_refund_request(db, merchant, request_id)
+    await marketplace.decide_refund_request(db, r, approve=True, response=body.response, by=f"merchant:{user_id}",
+                                            amount=body.amount, merchant=merchant)
+    return marketplace.refund_request_dict(r, await db.get(MarketplaceOrder, r.order_id))
+
+
+@router.post("/merchants/{merchant_id}/marketplace/refund-requests/{request_id}/decline")
+async def decline_refund_request(merchant_id: str, request_id: str, body: DecideIn, user_id=Depends(get_current_user_id),
+                                 db: AsyncSession = Depends(get_db)) -> dict:
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "refund")
+    r = await marketplace.own_refund_request(db, merchant, request_id)
+    await marketplace.decide_refund_request(db, r, approve=False, response=body.response, by=f"merchant:{user_id}",
+                                            merchant=merchant)
+    return marketplace.refund_request_dict(r, await db.get(MarketplaceOrder, r.order_id))

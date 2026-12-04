@@ -101,24 +101,52 @@ async def charge(db: AsyncSession, *, customer: User, wallet: WalletCard, mercha
     return Charge(entry.id, entry.reference, fee.fee, fee.rule_id, fee.breakdown)
 
 
-async def refund(db: AsyncSession, order: MarketplaceOrder, *, reason: str) -> None:
-    """Full refund as a compensating entry; the merchant's balance must cover its part."""
-    from datetime import UTC, datetime
+def _fee_share(fee: Decimal, amount: Decimal, refunded: Decimal) -> Decimal:
+    """BukkaPay's fee returned for refunds totalling `refunded`, rounded so that partial refunds add up
+    exactly to the whole fee when the order is fully refunded."""
+    from decimal import ROUND_HALF_UP
 
-    from app.models.ledger import JournalEntry
+    return (fee * refunded / amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+async def refund(db: AsyncSession, order: MarketplaceOrder, *, reason: str, amount: Decimal | None = None) -> Decimal:
+    """Refund `amount` (default: everything not yet refunded) as a new balanced entry: the customer's wallet
+    gets it back; the merchant returns its share and BukkaPay returns the matching part of its fee.
+    The merchant's balance must cover its share. Returns the amount refunded."""
+    from datetime import UTC, datetime
 
     if order.status != "paid" or order.journal_entry_id is None:
         raise ApiError(f"This order is {order.status}; only paid orders can be refunded")
-    entry = await db.get(JournalEntry, order.journal_entry_id)
+    already = order.refunded_amount or Decimal("0.00")
+    remaining = order.amount - already
+    x = remaining if amount is None else posting.parse_amount(str(amount), field="refund amount")
+    if x <= 0 or x > remaining:
+        raise ApiError(f"You can refund up to {order.currency} {remaining:.2f}")
+    fee_part = _fee_share(order.fee, order.amount, already + x) - _fee_share(order.fee, order.amount, already)
+    merchant = await db.get(Merchant, order.merchant_id)
+    from app.models.wallet import WalletCard
+
+    wallet = await db.get(WalletCard, order.wallet_id)
+    product = "subscription_charge" if order.subscription_id else "marketplace_sale"
     try:
-        reversal = await posting.reverse(db, entry, description=f"Refund of order {order.reference}: {reason[:120]}")
+        entry = await posting.post(
+            db, kind="marketplace_refund", description=f"Refund of order {order.reference}: {reason[:120]}",
+            legs=[posting.debit(await ledger_accounts.merchant_account(db, merchant, order.currency), x - fee_part),
+                  posting.debit(await chart.sys_account(db, REVENUE[product], order.currency), fee_part),
+                  posting.credit(await ledger_accounts.wallet_account(db, wallet), x)],
+            details={"order_id": str(order.id), "order_reference": order.reference, "refund": str(x),
+                     "fee_returned": str(fee_part), "merchant_id": str(order.merchant_id)},
+            insufficient_message="The merchant balance can't cover this refund right now")
     except posting.InsufficientFunds as e:
         raise ApiError("The merchant balance can't cover this refund right now", status_code=409) from e
-    order.status, order.refund_entry_id = "refunded", reversal.id
-    order.refunded_at, order.refund_reason = datetime.now(UTC), reason[:500]
+    order.refunded_amount = already + x
+    order.refund_entry_id, order.refunded_at, order.refund_reason = entry.id, datetime.now(UTC), reason[:500]
+    if order.refunded_amount == order.amount:
+        order.status = "refunded"
     db.add(Transaction(user_id=order.customer_id, card_id=order.wallet_id, title=f"Refund {order.reference}",
-                       category="marketplace", amount=order.amount, type=TransactionType.CREDIT, icon="refresh"))
+                       category="marketplace", amount=x, type=TransactionType.CREDIT, icon="refresh"))
     db.add(MerchantTransaction(
-        merchant_id=order.merchant_id, payer_id=order.customer_id, payer_name="Refund", amount=order.amount,
+        merchant_id=order.merchant_id, payer_id=order.customer_id, payer_name="Refund", amount=x,
         type=MerchantTransactionType.REFUND, status=MerchantTransactionStatus.COMPLETED, reference=order.reference))
     await db.flush()
+    return x

@@ -435,3 +435,13 @@ async def prune_api_request_logs(ctx: dict) -> dict:
         removed = await dev.prune_logs(db)
         await db.commit()
     return {"removed": removed}
+
+
+async def escalate_refund_requests(ctx: dict) -> dict:
+    """Marketplace refund requests a merchant didn't answer go to BukkaPay support."""
+    from app.commerce import marketplace
+
+    async with get_session_factory()() as db:
+        n = await marketplace.escalate_stale_refund_requests(db)
+        await db.commit()
+    return {"escalated": n}

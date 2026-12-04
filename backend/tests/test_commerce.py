@@ -91,6 +91,8 @@ async def _buy(client, user, plan_id, card_id, *, key=None, platform=None, manda
 
 
 async def _fee_rule(product: str, currency: str, pct: str) -> None:
+    """Replace the product's fee rule (fee rules are global rows: retire earlier tests' ones)."""
+    await _sql("UPDATE fee_schedules SET active = false WHERE product = :p", p=product)
     await _sql("INSERT INTO fee_schedules (id, product, currency, percentage, fixed, priority, active, created_at, "
                "updated_at) VALUES (gen_random_uuid(), :p, :c, :pct, 0, 0, true, now(), now())",
                p=product, c=currency, pct=Decimal(pct))
@@ -119,7 +121,7 @@ async def test_buy_once_ledger_split_and_idempotency(client: AsyncClient, admin:
     p = await _product(client, admin, business_user, mid, ccy)
 
     listing = (await client.get("/api/marketplace/products", params={"q": "notes"}, headers=funded_user["headers"])).json()
-    assert [i["id"] for i in listing["items"]] == [p["product_id"]]
+    assert p["product_id"] in [i["id"] for i in listing["items"]]
     detail = (await client.get(f"/api/marketplace/products/{p['product_id']}", headers=funded_user["headers"])).json()
     assert detail["refundPolicy"] and detail["seller"]["supportEmail"] and detail["checkout"]["available"]
     preview = (await client.get(f"/api/marketplace/plans/{p['plan_id']}/checkout", headers=funded_user["headers"])).json()

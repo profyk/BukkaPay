@@ -1,10 +1,10 @@
 /** My purchases: marketplace orders and receipts, with what was delivered. */
 import { useState } from "react";
-import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { money, myOrders, type Order } from "../lib/commerce";
+import { money, myOrders, requestRefund, type Order } from "../lib/commerce";
 import { useTheme } from "../lib/ThemeContext";
 
 const PRIMARY = "#7C3AED";
@@ -18,6 +18,14 @@ export default function MarketplaceOrders() {
   const { colors } = useTheme();
   const [open, setOpen] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["market-orders"], queryFn: myOrders });
+  const [asking, setAsking] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const ask = async (o: Order) => {
+    setNote(null);
+    try { await requestRefund(o.id, reason.trim()); setNote({ text: "Sent. The seller has 5 days to reply; then BukkaPay support steps in." }); setAsking(null); setReason(""); }
+    catch (e: any) { setNote({ text: e?.message || "Couldn't send the request.", error: true }); }
+  };
 
   const row = (o: Order) => {
     const s = STATUS[o.status] ?? { label: o.status, color: colors.textMuted };
@@ -44,6 +52,19 @@ export default function MarketplaceOrders() {
               : <Text style={{ color: colors.textMuted }}>{o.status === "refunded" ? "Refunded." : "The seller hasn't delivered yet."}</Text>}
             {o.refundPolicy && <><Text style={[styles.label, { color: colors.text, marginTop: 8 }]}>Refund policy</Text>
               <Text style={{ color: colors.textMuted }}>{o.refundPolicy}</Text></>}
+            {o.status === "paid" && (asking === o.id ? (
+              <View style={{ marginTop: 8, gap: 6 }}>
+                <TextInput value={reason} onChangeText={setReason} placeholder="Why do you want a refund?" placeholderTextColor={colors.textMuted}
+                  multiline style={[styles.input, { color: colors.text, borderColor: colors.border }]} accessibilityLabel="Refund reason" />
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <TouchableOpacity style={styles.btn} disabled={reason.trim().length < 10} onPress={() => ask(o)}><Text style={styles.btnText}>Send request</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={() => setAsking(null)} style={{ justifyContent: "center" }}><Text style={{ color: colors.textMuted }}>Cancel</Text></TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity onPress={() => { setAsking(o.id); setReason(""); setNote(null); }}><Text style={{ color: PRIMARY, fontWeight: "700", marginTop: 8 }}>Request a refund</Text></TouchableOpacity>
+            ))}
+            {!!note && open === o.id && <Text style={{ color: note.error ? "#DC2626" : "#16A34A", marginTop: 6 }}>{note.text}</Text>}
             {o.subscriptionId && (
               <TouchableOpacity onPress={() => router.push("/(screens)/subscriptions" as any)}><Text style={{ color: PRIMARY, fontWeight: "700", marginTop: 8 }}>Manage subscription</Text></TouchableOpacity>
             )}
@@ -85,5 +106,6 @@ const styles = StyleSheet.create({
   label: { fontWeight: "800", fontSize: 13 },
   empty: { alignItems: "center", gap: 12, marginTop: 50 },
   btn: { backgroundColor: PRIMARY, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 11 },
+  input: { borderWidth: 1, borderRadius: 12, padding: 10, minHeight: 60, textAlignVertical: "top" },
   btnText: { color: "#fff", fontWeight: "700" },
 });

@@ -575,7 +575,8 @@ async def fulfil(db: AsyncSession, merchant: Merchant, order_id, *, delivery: st
     return order
 
 
-async def refund_order(db: AsyncSession, merchant: Merchant, order_id, *, reason: str) -> MarketplaceOrder:
+async def refund_order(db: AsyncSession, merchant: Merchant, order_id, *, reason: str,
+                       amount=None, notify: bool = True) -> MarketplaceOrder:
     from app.merchants import webhooks_out
 
     order = await db.get(MarketplaceOrder, _uuid(order_id, "Order"))
@@ -583,17 +584,153 @@ async def refund_order(db: AsyncSession, merchant: Merchant, order_id, *, reason
         raise ApiError("Order not found", status_code=404)
     if len((reason or "").strip()) < 4:
         raise ApiError("Give a reason for the refund")
-    await payments.refund(db, order, reason=reason.strip())
+    refunded = await payments.refund(db, order, reason=reason.strip(), amount=amount)
     await webhooks_out.emit(db, merchant.id, "payment.refunded", {
-        "orderId": str(order.id), "reference": order.reference, "amount": str(order.amount), "currency": order.currency})
+        "orderId": str(order.id), "reference": order.reference, "amount": str(refunded),
+        "refundedTotal": str(order.refunded_amount), "currency": order.currency, "full": order.status == "refunded"})
+    if notify:
+        from app.models.enums import NotificationType
+        from app.services import notification_service
+
+        await notification_service.create_notification(
+            db, order.customer_id, NotificationType.SUCCESS, "Refund processed",
+            f"{order.currency} {refunded:.2f} for order {order.reference} is back in your wallet.",
+            related_id=str(order.id), related_type="marketplace_order")
+    return order
+
+
+# ─── refund requests ────────────────────────────────────────────────────────
+
+ESCALATE_AFTER_DAYS = 5
+# Abuse controls on customer refund requests (the merchant can always refund voluntarily):
+MAX_REQUESTS_PER_30_DAYS = 3      # every request counts, including cancelled ones
+MAX_REFUNDS_PER_90_DAYS = 3       # beyond this, refunds go through BukkaPay support (risk event logged)
+
+
+def refund_request_dict(r, order: MarketplaceOrder | None = None) -> dict:
+    return {"id": str(r.id), "orderId": str(r.order_id), "orderReference": order.reference if order else None,
+            "amount": str(r.amount), "currency": order.currency if order else None, "reason": r.reason,
+            "status": r.status, "withinPolicy": r.within_policy, "response": r.response,
+            "createdAt": r.created_at.isoformat() if r.created_at else None,
+            "decidedAt": r.decided_at.isoformat() if r.decided_at else None}
+
+
+async def request_refund(db: AsyncSession, user: User, order_id, *, reason: str, amount=None):
+    from datetime import timedelta
+
+    from app.models.commerce import MarketplaceRefundRequest
+
+    order = await db.get(MarketplaceOrder, _uuid(order_id, "Order"))
+    if order is None or order.customer_id != user.id:
+        raise ApiError("Order not found", status_code=404)
+    if order.status != "paid":
+        raise ApiError("This order is already refunded")
+    remaining = order.amount - (order.refunded_amount or Decimal("0.00"))
+    x = remaining if amount in (None, "") else posting.parse_amount(str(amount), field="amount")
+    if x <= 0 or x > remaining:
+        raise ApiError(f"You can ask for up to {order.currency} {remaining:.2f}")
+    text = (reason or "").strip()
+    if len(text) < 10:
+        raise ApiError("Tell the seller why (at least 10 characters)")
+    # 1. Inside the product's refund window only (shown before purchase); no window = no requests.
+    product = await db.get(MarketplaceProduct, order.product_id)
+    days = product.refund_days if product else 0
+    if days <= 0:
+        raise ApiError("This product has no refund window. Contact the seller if something is wrong.", status_code=403)
+    within = order.created_at + timedelta(days=days) >= _now()
+    if not within:
+        raise ApiError(f"The {days}-day refund window for this order has ended.", status_code=403)
+    # 2. One request per order, ever (cancelling doesn't reset it).
+    earlier = (await db.execute(select(MarketplaceRefundRequest.status).where(
+        MarketplaceRefundRequest.order_id == order.id))).scalars().first()
+    if earlier is not None:
+        raise ApiError("You've already asked for a refund on this order.", status_code=409)
+    # 3. Requests per customer.
+    recent = (await db.execute(select(func.count(MarketplaceRefundRequest.id)).where(
+        MarketplaceRefundRequest.customer_id == user.id,
+        MarketplaceRefundRequest.created_at >= _now() - timedelta(days=30)))).scalar_one()
+    if recent >= MAX_REQUESTS_PER_30_DAYS:
+        raise ApiError("You've reached the limit of refund requests for now. Contact BukkaPay support.",
+                       status_code=429)
+    # 4. Repeated refunds: route to support and flag for compliance.
+    refunds = (await db.execute(select(func.count(MarketplaceOrder.id)).where(
+        MarketplaceOrder.customer_id == user.id, MarketplaceOrder.refunded_amount > 0,
+        MarketplaceOrder.refunded_at >= _now() - timedelta(days=90)))).scalar_one()
+    if refunds >= MAX_REFUNDS_PER_90_DAYS:
+        from app.db.base import get_session_factory
+        from app.models.platform import RiskEvent
+
+        async with get_session_factory()() as risk_db:  # own transaction: the refusal below rolls back `db`
+            risk_db.add(RiskEvent(user_id=user.id, rule="marketplace_refund_frequency", severity="medium", score=40,
+                                  reference=order.reference, details={"refunds_90d": refunds}))
+            await risk_db.commit()
+        raise ApiError("Please contact BukkaPay support about this refund.", status_code=403)
+    r = MarketplaceRefundRequest(order_id=order.id, customer_id=user.id, merchant_id=order.merchant_id, amount=x,
+                                 reason=text[:2000], status="open", within_policy=within)
+    db.add(r)
+    await db.flush()
+    merchant = await db.get(Merchant, order.merchant_id)
     from app.models.enums import NotificationType
     from app.services import notification_service
 
     await notification_service.create_notification(
-        db, order.customer_id, NotificationType.SUCCESS, "Refund processed",
-        f"{order.currency} {order.amount:.2f} for order {order.reference} is back in your wallet.",
-        related_id=str(order.id), related_type="marketplace_order")
-    return order
+        db, merchant.user_id, NotificationType.WARNING, "Refund requested",
+        f"Order {order.reference}: {order.currency} {x:.2f}. Reply within {ESCALATE_AFTER_DAYS} days.",
+        related_id=str(r.id), related_type="refund_request")
+    return r
+
+
+async def own_refund_request(db: AsyncSession, merchant: Merchant, request_id):
+    from app.models.commerce import MarketplaceRefundRequest
+
+    r = await db.get(MarketplaceRefundRequest, _uuid(request_id, "Refund request"))
+    if r is None or r.merchant_id != merchant.id:
+        raise ApiError("Refund request not found", status_code=404)
+    return r
+
+
+async def decide_refund_request(db: AsyncSession, r, *, approve: bool, response: str | None, by: str,
+                                amount=None, merchant: Merchant | None = None):
+    if r.status not in ("open", "escalated"):
+        raise ApiError(f"This request is {r.status}")
+    order = await db.get(MarketplaceOrder, r.order_id)
+    merchant = merchant or await db.get(Merchant, r.merchant_id)
+    note = (response or "").strip()
+    if approve:
+        x = r.amount if amount in (None, "") else posting.parse_amount(str(amount), field="amount")
+        if x > r.amount:
+            raise ApiError("You can't refund more than was asked")
+        await refund_order(db, merchant, order.id, reason=f"Refund request: {r.reason[:100]}", amount=x, notify=False)
+        r.status = "approved"
+    else:
+        if len(note) < 10:
+            raise ApiError("Explain the decision to the customer (at least 10 characters)")
+        r.status = "declined"
+    r.response, r.decided_at, r.decided_by = note[:2000] or None, _now(), by[:60]
+    from app.models.enums import NotificationType
+    from app.services import notification_service
+
+    await notification_service.create_notification(
+        db, r.customer_id, NotificationType.SUCCESS if approve else NotificationType.INFO,
+        "Refund approved" if approve else "Refund declined",
+        (f"{order.currency} {order.refunded_amount:.2f} refunded for order {order.reference}." if approve else
+         f"Order {order.reference}: {note[:200]} You can contact BukkaPay support if you disagree."),
+        related_id=str(r.id), related_type="refund_request")
+    await db.flush()
+    return r
+
+
+async def escalate_stale_refund_requests(db: AsyncSession) -> int:
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from app.models.commerce import MarketplaceRefundRequest
+
+    result = await db.execute(update(MarketplaceRefundRequest).where(
+        MarketplaceRefundRequest.status == "open",
+        MarketplaceRefundRequest.created_at < _now() - timedelta(days=ESCALATE_AFTER_DAYS)).values(status="escalated"))
+    return result.rowcount or 0
 
 
 async def order_dict(db: AsyncSession, order: MarketplaceOrder, *, for_customer: bool) -> dict:
@@ -608,6 +745,7 @@ async def order_dict(db: AsyncSession, order: MarketplaceOrder, *, for_customer:
         "createdAt": order.created_at.isoformat() if order.created_at else None,
         "fulfilledAt": order.fulfilled_at.isoformat() if order.fulfilled_at else None,
         "refundedAt": order.refunded_at.isoformat() if order.refunded_at else None,
+        "refundedAmount": str(order.refunded_amount or 0),
         "subscriptionId": str(order.subscription_id) if order.subscription_id else None,
         "refundPolicy": product.refund_policy if product else None,
     }

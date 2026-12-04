@@ -8,10 +8,11 @@ import { money, when } from "@/lib/format"
 import { Badge, Button, Empty, Field, Input, Modal, Notice, PageHeader, Select, Table } from "@/components/ui"
 import { useMerchant } from "@/components/merchant-context"
 
+type RefundRequest = { id: string; orderId: string; orderReference: string; amount: string; currency: string; reason: string; status: string; withinPolicy: boolean; createdAt: string }
 type Order = {
   id: string; reference: string; kind: string; status: string; currency: string; amount: string; fee: string; net: string
   product: { name: string | null }; plan: { name: string } | null; fulfilmentStatus: string; createdAt: string
-  customer: { name: string | null; email: string | null }; refundReason: string | null; delivered: string | null
+  customer: { name: string | null; email: string | null }; refundReason: string | null; delivered: string | null; refundedAmount: string
 }
 const KIND: Record<string, string> = { purchase: "Purchase", subscription_start: "New subscription", subscription_renewal: "Renewal" }
 
@@ -22,6 +23,9 @@ export default function MarketplaceOrders() {
   const [page, setPage] = useState(1)
   const { data, error, reload } = useData<{ items: Order[]; total: number; pages: number }>(
     `/merchants/${id}/marketplace/orders?page=${page}${status ? `&status=${status}` : ""}`)
+  const requests = useData<RefundRequest[]>(`/merchants/${id}/marketplace/refund-requests?status=open`)
+  const [deciding, setDeciding] = useState<{ r: RefundRequest; approve: boolean } | null>(null)
+  const [amount, setAmount] = useState("")
   const [deliver, setDeliver] = useState<Order | null>(null)
   const [refund, setRefund] = useState<Order | null>(null)
   const [text, setText] = useState("")
@@ -30,7 +34,7 @@ export default function MarketplaceOrders() {
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setMsg(null)
-    try { await fn(); setMsg({ tone: "success", text: ok }); setDeliver(null); setRefund(null); setText(""); setPin(""); reload() }
+    try { await fn(); setMsg({ tone: "success", text: ok }); setDeliver(null); setRefund(null); setDeciding(null); setText(""); setPin(""); setAmount(""); reload(); requests.reload() }
     catch (e: any) { setMsg({ tone: "error", text: e.message }) }
   }
 
@@ -42,6 +46,24 @@ export default function MarketplaceOrders() {
       </div>
       {msg && <div className="mb-4"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
       {error && <Notice tone="error">{error}</Notice>}
+      {!!requests.data?.length && (
+        <div className="mb-6">
+          <h2 className="font-semibold mb-2">Refund requests waiting for you</h2>
+          <p className="text-sm text-ink-muted mb-2">Reply within 5 days; unanswered requests go to BukkaPay support, who may decide them.</p>
+          <Table head={["Asked", "Order", "Amount", "Reason", ""]}>
+            {requests.data.map((r) => (
+              <tr key={r.id}>
+                <td className="whitespace-nowrap">{when(r.createdAt)}</td>
+                <td className="font-mono text-xs">{r.orderReference}{r.withinPolicy ? "" : <div className="text-amber-700">outside your refund window</div>}</td>
+                <td>{money(r.amount, r.currency)}</td>
+                <td className="max-w-xs text-sm">{r.reason}</td>
+                <td className="text-right whitespace-nowrap">{can(merchant?.role, "refund") && <>
+                  <Button onClick={() => { setAmount(r.amount); setPin(""); setText(""); setDeciding({ r, approve: true }) }}>Refund</Button>{" "}
+                  <Button variant="ghost" onClick={() => { setText(""); setDeciding({ r, approve: false }) }}>Decline</Button></>}</td>
+              </tr>))}
+          </Table>
+        </div>
+      )}
       {!data?.items.length ? <Empty>No orders yet.</Empty> : (
         <Table head={["When", "Order", "Customer", "Amount", "Fee", "Net", "Status", "Delivery", ""]}>
           {data.items.map((o) => (
@@ -56,7 +78,7 @@ export default function MarketplaceOrders() {
                 {o.status === "paid" && o.fulfilmentStatus !== "delivered" && can(merchant?.role, "collect") &&
                   <Button variant="secondary" onClick={() => { setText(""); setDeliver(o) }}>Deliver</Button>}{" "}
                 {o.status === "paid" && can(merchant?.role, "refund") &&
-                  <Button variant="ghost" onClick={() => { setText(""); setPin(""); setRefund(o) }}>Refund</Button>}
+                  <Button variant="ghost" onClick={() => { setText(""); setPin(""); setAmount(""); setRefund(o) }}>Refund</Button>}
               </td>
             </tr>
           ))}
@@ -77,10 +99,22 @@ export default function MarketplaceOrders() {
       </Modal>
 
       <Modal open={!!refund} title={`Refund ${refund?.reference ?? ""}`} onClose={() => setRefund(null)}>
-        <p className="text-sm text-ink-muted mb-3">The buyer gets {refund && money(refund.amount, refund.currency)} back in full; {refund && money(refund.net, refund.currency)} comes from your balance and BukkaPay returns its fee.</p>
+        <p className="text-sm text-ink-muted mb-3">Refund all or part of it ({refund && money(Number(refund.amount) - Number(refund.refundedAmount), refund.currency)} left). Your balance pays your share; BukkaPay returns the matching part of its fee.</p>
+        <Field label="Amount (empty = all that's left)"><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
         <Field label="Reason (the buyer sees it)"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field>
         <Field label="Your PIN"><Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>
-        <Button variant="danger" className="mt-4" disabled={text.trim().length < 4 || pin.length < 4} onClick={() => run(() => api(`/merchants/${id}/marketplace/orders/${refund!.id}/refund`, { method: "POST", json: { reason: text, pin } }), "Refunded.")}>Refund in full</Button>
+        <Button variant="danger" className="mt-4" disabled={text.trim().length < 4 || pin.length < 4} onClick={() => run(() => api(`/merchants/${id}/marketplace/orders/${refund!.id}/refund`, { method: "POST", json: { reason: text, pin, amount: amount || undefined } }), "Refunded.")}>Refund</Button>
+      </Modal>
+      <Modal open={!!deciding} title={deciding?.approve ? `Refund ${deciding.r.orderReference}` : `Decline ${deciding?.r.orderReference ?? ""}`} onClose={() => setDeciding(null)}>
+        {deciding?.approve ? <div className="grid gap-3">
+          <Field label={`Amount (up to ${deciding.r.amount})`}><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+          <Field label="Note to the customer (optional)"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field>
+          <Field label="Your PIN"><Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>
+          <Button disabled={pin.length < 4} onClick={() => run(() => api(`/merchants/${id}/marketplace/refund-requests/${deciding.r.id}/approve`, { method: "POST", json: { pin, amount, response: text || undefined } }), "Refunded.")}>Refund</Button>
+        </div> : deciding && <div className="grid gap-3">
+          <Field label="Why (the customer sees it; at least 10 characters)"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field>
+          <Button variant="danger" disabled={text.trim().length < 10} onClick={() => run(() => api(`/merchants/${id}/marketplace/refund-requests/${deciding.r.id}/decline`, { method: "POST", json: { response: text } }), "Declined.")}>Decline</Button>
+        </div>}
       </Modal>
     </>
   )

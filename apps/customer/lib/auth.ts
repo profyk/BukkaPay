@@ -140,6 +140,8 @@ export async function getAuthHeader(): Promise<Record<string, string>> {
 }
 
 export async function isBiometricAvailable(): Promise<boolean> {
+  // Device biometrics exist only in the iPhone / Android apps (not in a web browser).
+  if (Platform.OS !== "ios" && Platform.OS !== "android") return false;
   const compatible = await LocalAuthentication.hasHardwareAsync();
   if (!compatible) return false;
   const enrolled = await LocalAuthentication.isEnrolledAsync();
@@ -170,36 +172,106 @@ export async function authenticateWithBiometric(): Promise<boolean> {
   return result.success;
 }
 
-export async function enableBiometricLogin(email: string, password: string) {
-  // Credentials are the keys to the account, so they go in the Keychain/
-  // Keystore (via SecureStore) rather than AsyncStorage, which is plain
-  // unencrypted storage on both platforms. A blank password would silently
-  // brick biometric sign-in later (login() would always be rejected), so
-  // refuse to save one — callers must confirm the real password first.
-  if (!password) throw new Error("A password is required to enable biometric login");
+/*
+ * Biometric sign-in uses a device credential, never the password: turning it on asks the server for a
+ * secret for this phone, kept in the keychain/keystore (this device only, unlocked). Signing in releases
+ * it only after Face ID / fingerprint, and the server rotates it every time. Turning it off, a password
+ * reset or "remove device" in Security settings revokes it on the server.
+ */
+type BiometricCreds = { deviceId: string; secret: string; email?: string } | { email: string; password: string };
+const SECURE_OPTS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+
+async function readCreds(): Promise<BiometricCreds | null> {
+  const raw = await SecureStore.getItemAsync(BIOMETRIC_CREDENTIALS).catch(() => null);
+  return raw ? JSON.parse(raw) : null;
+}
+
+async function saveDevice(deviceId: string, secret: string, email?: string) {
+  await SecureStore.setItemAsync(BIOMETRIC_CREDENTIALS, JSON.stringify({ deviceId, secret, email }), SECURE_OPTS);
   await AsyncStorage.setItem(BIOMETRIC_ENABLED, "true");
-  await SecureStore.setItemAsync(BIOMETRIC_CREDENTIALS, JSON.stringify({ email, password }));
+}
+
+/** Turn on biometric sign-in for this phone. Proof: the account password (or the PIN for Google/Apple accounts). */
+export async function enableBiometricLogin(proof: { password?: string; pin?: string }) {
+  if (!(await isBiometricAvailable())) throw new Error("Set up Face ID or a fingerprint on this phone first");
+  if (!(await authenticateWithBiometric())) throw new Error("Biometric authentication failed");
+  const res = await fetch(API_BASE + "/api/auth/biometric/enroll", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
+    body: JSON.stringify({ name: Platform.OS === "ios" ? "iPhone" : "Android phone", platform: Platform.OS, ...proof }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Couldn't turn on biometric sign-in");
+  const me = await getCurrentUser();
+  await saveDevice(data.deviceId, data.secret, me?.email);
 }
 
 export async function disableBiometricLogin() {
+  const creds = await readCreds();
+  if (creds && "deviceId" in creds) {
+    await fetch(API_BASE + `/api/auth/biometric/devices/${creds.deviceId}`, {
+      method: "DELETE", headers: await getAuthHeader(),
+    }).catch(() => undefined);  // signed out or offline: the server copy expires with the next password reset
+  }
   await AsyncStorage.setItem(BIOMETRIC_ENABLED, "false");
-  await SecureStore.deleteItemAsync(BIOMETRIC_CREDENTIALS);
+  await SecureStore.deleteItemAsync(BIOMETRIC_CREDENTIALS).catch(() => undefined);
 }
 
 export async function isBiometricLoginEnabled(): Promise<boolean> {
   const val = await AsyncStorage.getItem(BIOMETRIC_ENABLED);
-  return val === "true";
+  return val === "true" && !!(await readCreds());
 }
 
 export async function biometricLogin(): Promise<any> {
-  const credsStr = await SecureStore.getItemAsync(BIOMETRIC_CREDENTIALS);
-  if (!credsStr) throw new Error("No saved credentials");
+  const creds = await readCreds();
+  if (!creds) throw new Error("No saved credentials");
+  if (!(await authenticateWithBiometric())) throw new Error("Biometric authentication failed");
 
-  const authenticated = await authenticateWithBiometric();
-  if (!authenticated) throw new Error("Biometric authentication failed");
+  if ("password" in creds) {
+    // Older app versions kept the password on the phone: sign in once, move to a device credential, delete it.
+    const signedIn = await login(creds.email, creds.password);
+    await SecureStore.deleteItemAsync(BIOMETRIC_CREDENTIALS).catch(() => undefined);
+    try {
+      const res = await fetch(API_BASE + "/api/auth/biometric/enroll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
+        body: JSON.stringify({ name: Platform.OS === "ios" ? "iPhone" : "Android phone", platform: Platform.OS, password: creds.password }),
+      });
+      const data = await res.json();
+      if (res.ok) await saveDevice(data.deviceId, data.secret, creds.email);
+      else await AsyncStorage.setItem(BIOMETRIC_ENABLED, "false");
+    } catch {
+      await AsyncStorage.setItem(BIOMETRIC_ENABLED, "false");
+    }
+    return signedIn;
+  }
 
-  const { email, password } = JSON.parse(credsStr);
-  return login(email, password);
+  const res = await fetch(API_BASE + "/api/auth/biometric/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ deviceId: creds.deviceId, secret: creds.secret }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    await AsyncStorage.setItem(BIOMETRIC_ENABLED, "false");
+    await SecureStore.deleteItemAsync(BIOMETRIC_CREDENTIALS).catch(() => undefined);
+    throw new Error(data.error || "Biometric sign-in was turned off. Sign in with your password.");
+  }
+  if (!res.ok) throw new Error(data.error || "Couldn't sign in");
+  await saveDevice(creds.deviceId, data.deviceSecret, creds.email);  // rotated by the server
+  await setAuth(data.token, data.user);
+  return data;
+}
+
+export type BiometricDevice = { id: string; name: string; platform: string; createdAt: string; lastUsedAt: string | null };
+export const biometricDevices = () => authedFetch<BiometricDevice[]>("GET", "/api/auth/biometric/devices");
+export const removeBiometricDevice = (id: string) => authedFetch("DELETE", `/api/auth/biometric/devices/${id}`);
+
+async function authedFetch<T = any>(method: string, path: string): Promise<T> {
+  const res = await fetch(API_BASE + path, { method, headers: await getAuthHeader() });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Something went wrong");
+  return data as T;
 }
 
 export type SocialProvider = "google" | "apple";

@@ -248,6 +248,9 @@ async def reset_password(db: AsyncSession, *, token: str, password: str) -> None
 
     await redis.delete(f"pwreset:{token}")
     await session_service.revoke_all_sessions_for_user(db, user.id)
+    from app.services import biometric_service
+
+    await biometric_service.revoke_all(db, user.id, "password_reset")
 
 
 async def update_profile(
