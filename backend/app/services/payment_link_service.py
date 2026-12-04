@@ -130,7 +130,12 @@ async def get_payment_link(db: AsyncSession, link_id: str) -> PaymentLink | None
 
 
 async def get_links_by_user(db: AsyncSession, user_id: uuid.UUID) -> list[PaymentLink]:
-    result = await db.execute(select(PaymentLink).where(PaymentLink.sender_id == user_id))
+    from app.models.contribution import ContributionGroup
+
+    # Contribution campaign links live under Contributions, not in the payment-links list.
+    campaign_links = select(ContributionGroup.payment_link_id).where(ContributionGroup.payment_link_id.is_not(None))
+    result = await db.execute(select(PaymentLink).where(PaymentLink.sender_id == user_id,
+                                                        PaymentLink.id.not_in(campaign_links)))
     return list(result.scalars().all())
 
 
@@ -296,14 +301,24 @@ async def settle_link_payment(
         conv = await link_fx.convert(db, link.currency, recv, pay_amount,
                                      country=owner.residence_country if owner else None)
         owner_card = await get_or_create_currency_card(db, link.sender_id, recv)
-        fee = await fees.compute(db, "payment_link", conv.receive, currency=recv,
+        from app.contributions import campaigns
+
+        campaign = await campaigns.for_link(db, link.id)
+        if campaign is not None and not campaigns.is_open(campaign):
+            raise ApiError("This campaign has ended", status_code=409)
+        fee = await fees.compute(db, "contribution" if campaign else "payment_link", conv.receive, currency=recv,
                                  country=owner.residence_country if owner else None, method=method)
         net = conv.receive - fee.fee
+        revenue = (await chart.sys_account(db, "SYS_REVENUE_CONTRIBUTIONS", recv) if campaign
+                   else await ledger_accounts.fee_revenue(db, recv))
         destination_leg = [
             *(await link_fx.fx_legs(db, conv)),
             posting.credit(await ledger_accounts.wallet_account(db, owner_card), net),
-            posting.credit(await ledger_accounts.fee_revenue(db, recv), fee.fee),
+            posting.credit(revenue, fee.fee),
         ]
+        if campaign is not None:
+            await campaigns.record(db, campaign, amount=conv.receive, fee=fee.fee, method=method,
+                                   payer_name=payer_name, payer_user_id=payer_user_id, reference=reference)
         details = {"owner_card_id": str(owner_card.id), "fee_breakdown": fee.breakdown,
                    **({"fx": conv.as_dict()} if recv != link.currency else {})}
         db.add(Transaction(

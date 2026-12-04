@@ -31,6 +31,11 @@ interface PaymentLinkData {
   amountPaid: string;
   remainingBalance: string;
   allowPartialPayment: boolean;
+  campaign?: {
+    title: string; typeLabel: string; beneficiaryNote: string | null; currency: string; raised: string | null;
+    target: string | null; contributors: number; endsAt: string | null; open: boolean; suspended: boolean;
+    organiser: { name: string; verified: boolean }; destination: string; feePercent: string; minimum: string;
+  } | null;
   minimumPayment: string | null;
   type: string;
   region: string;
@@ -102,7 +107,11 @@ export default function PayLink() {
         setLinkData(data);
         // Amount chosen on pay.bukkapay.com (part-payment), if any and valid.
         const chosen = Number(chosenAmount);
-        if (data.allowPartialPayment && chosen > 0 && chosen < Number(data.remainingBalance)) {
+        if (data.campaign) {
+          // Contribution campaign: any amount, never "the full balance".
+          setIsFullPay(false);
+          setPayAmount(chosen > 0 ? chosen.toFixed(2) : "");
+        } else if (data.allowPartialPayment && chosen > 0 && chosen < Number(data.remainingBalance)) {
           setIsFullPay(false);
           setPayAmount(chosen.toFixed(2));
         } else {
@@ -406,7 +415,35 @@ export default function PayLink() {
           </View>
         </View>
 
-        {/* ── Payer card ── */}
+        {/* ── Campaign card: the cause, the organiser, where the money lands, the end date ── */}
+        {linkData.campaign ? (
+          <View style={s.merchantCard}>
+            <Text style={s.requestLabel}>{linkData.campaign.typeLabel} contribution</Text>
+            <Text style={s.merchantName}>{linkData.campaign.title}</Text>
+            {linkData.campaign.beneficiaryNote ? <Text style={s.descText}>{linkData.campaign.beneficiaryNote}</Text> : null}
+            {linkData.campaign.raised != null && (
+              <Text style={[s.muted, { marginTop: 6 }]}>
+                {sym}{Number(linkData.campaign.raised).toFixed(2)} raised
+                {linkData.campaign.target ? ` of ${sym}${Number(linkData.campaign.target).toFixed(2)}` : ""} · {linkData.campaign.contributors} contributions
+              </Text>
+            )}
+            {linkData.campaign.endsAt && (
+              <Text style={[s.muted, { marginTop: 4 }]}>
+                {linkData.campaign.open ? "Ends" : "Ended"} {new Date(linkData.campaign.endsAt).toLocaleString()}
+              </Text>
+            )}
+            <View style={{ alignSelf: "stretch", marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: "#F0FDF4", gap: 4 }}>
+              <Text style={{ fontWeight: "800", color: "#166534" }}>Where your money goes</Text>
+              <Text style={{ color: "#166534" }}>{linkData.campaign.destination}.</Text>
+              <Text style={{ color: "#166534", fontSize: 12 }}>BukkaPay keeps a {Number(linkData.campaign.feePercent)}% service fee; the rest goes to {linkData.campaign.organiser.name}.</Text>
+            </View>
+            {!linkData.campaign.open && (
+              <Text style={[s.muted, { marginTop: 10, color: RED }]}>
+                {linkData.campaign.suspended ? "BukkaPay suspended this campaign." : "This campaign has ended."} It can't take contributions.
+              </Text>
+            )}
+          </View>
+        ) : (
         <View style={s.merchantCard}>
           {isBusiness && linkData.businessLogo ? (
             <Image source={{ uri: linkData.businessLogo }} style={s.merchantLogo} />
@@ -452,6 +489,7 @@ export default function PayLink() {
             )}
           </View>
         </View>
+        )}
 
         {/* ── Invoice details ── */}
         {linkData.invoice && (
@@ -491,7 +529,20 @@ export default function PayLink() {
         )}
 
         {/* ── Partial amount selector ── */}
-        {linkData.allowPartialPayment && step === "choose" && (
+        {linkData.campaign && step === "choose" && (
+          <View style={s.card}>
+            <Text style={s.cardTitle}>How much would you like to give?</Text>
+            <TextInput
+              style={s.input}
+              value={payAmount}
+              onChangeText={setPayAmount}
+              placeholder={`Any amount from ${sym}${linkData.campaign.minimum}`}
+              keyboardType="decimal-pad"
+              placeholderTextColor="#94A3B8"
+            />
+          </View>
+        )}
+        {linkData.allowPartialPayment && !linkData.campaign && step === "choose" && (
           <View style={s.card}>
             <Text style={s.cardTitle}>Payment Amount</Text>
             <View style={s.toggleRow}>
@@ -522,7 +573,7 @@ export default function PayLink() {
         )}
 
         {/* ── STEP: Choose method ── */}
-        {step === "choose" && (
+        {step === "choose" && linkData.campaign?.open !== false && (
           <View style={s.card}>
             <Text style={s.cardTitle}>How would you like to pay?</Text>
             <Text style={[s.muted, { marginBottom: 16 }]}>Choose a secure payment method</Text>

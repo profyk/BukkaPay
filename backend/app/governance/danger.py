@@ -52,6 +52,7 @@ DANGEROUS: set[tuple[str, str]] = {
     ("POST", "/marketplace/products/{product_id}/review"),
     ("POST", "/subscriptions/{sub_id}/cancel"),
     ("POST", "/marketplace/refund-requests/{request_id}/decide"),
+    ("POST", "/contributions/{campaign_id}/suspend"),
     # Merchant global payouts: BukkaPay's release/rejection of large payouts, and the review thresholds.
     ("POST", "/global-payouts/{payout_id}/review"),
     ("PUT", "/global-payouts/thresholds"),

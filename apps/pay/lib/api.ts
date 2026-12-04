@@ -51,7 +51,17 @@ export type PaymentLink = {
   remainingBalance: string | null; allowPartialPayment: boolean; minimumPayment: string | null; status: string;
   expiresAt: string | null; destination: string; businessName: string | null; businessLogo: string | null;
   senderName: string | null; createdAt: string;
+  campaign?: Campaign | null;
   payerCountry?: string | null; receiveCurrency?: string | null; cardCheckout?: boolean; cardCheckoutMode?: string | null;
   invoice: { customerName: string; items: { description?: string; name?: string; quantity?: number; unitPrice?: string; price?: string; amount?: string }[];
              totalAmount: string; dueDate: string | null; notes: string | null } | null;
+};
+
+/** A contribution campaign (funeral, church, wedding…) paid through its payment link. */
+export type Campaign = {
+  id: string; title: string; description: string | null; type: string; typeLabel: string;
+  beneficiaryNote: string | null; currency: string; raised: string | null; target: string | null;
+  contributors: number; endsAt: string | null; open: boolean; suspended: boolean;
+  organiser: { name: string; verified: boolean }; destination: string; feePercent: string; minimum: string;
+  recent: { name: string; amount: string | null; at: string }[];
 };

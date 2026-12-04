@@ -7,6 +7,7 @@ import {
   ShieldCheck, Settings2, Globe2, PlaneTakeoff, Route as RouteIcon,
   Stamp, BookOpen, Scale, BadgeCheck, Map as MapIcon, Coins, Landmark, PlugZap, Waypoints,
   ShieldAlert, Gavel, TrendingUp, HandCoins, LifeBuoy, Building2, BookMarked, Presentation, KeyRound, MessageSquareText, UserCog, ToggleRight, ShoppingBag, RefreshCcw, Code2,
+  HeartHandshake,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
@@ -78,6 +79,7 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
       { href: "/agents",         label: "Cash Agents",        icon: HandCoins,       perm: "merchants.view" },
       { href: "/marketplace",    label: "Marketplace",        icon: ShoppingBag,     perm: "merchants.view" },
       { href: "/subscriptions",  label: "Subscriptions",      icon: RefreshCcw,      perm: "transactions.view" },
+      { href: "/contributions",  label: "Contributions",      icon: HeartHandshake,  perm: "transactions.view" },
     ],
   },
   {

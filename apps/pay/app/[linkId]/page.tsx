@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { notFound, useParams, useSearchParams } from "next/navigation";
-import { API, APP, ApiError, api, isId, money, safeRedirect, type PaymentLink } from "@/lib/api";
+import { API, APP, ApiError, api, isId, money, safeRedirect, type Campaign, type PaymentLink } from "@/lib/api";
 import { Bank, Bolt, Check, Doc, Lock, Shield, Wallet } from "@/lib/icons";
 
 type Load = { state: "loading" } | { state: "error"; message: string; gone?: boolean } | { state: "ready"; link: PaymentLink };
@@ -61,11 +61,12 @@ export default function PayLink() {
     const expired = !!l.expiresAt && new Date(l.expiresAt).getTime() < Date.now();
     const closed = l.status === "paid" || l.status === "cancelled" || expired || remaining <= 0;
     const min = l.allowPartialPayment ? Math.min(remaining, Number(l.minimumPayment || 0) || 1) : remaining;
-    return { l, total, paid, remaining, expired, closed, min, bankOk: l.currency === "ZAR",
+    const campaign = l.campaign || null;
+    return { l, total, paid, remaining, expired, closed: closed || (!!campaign && !campaign.open), min, campaign, bankOk: l.currency === "ZAR",
              walletOk: WALLET_CURRENCIES.includes(l.currency), cardOk: !!l.cardCheckout };
   }, [load]);
 
-  useEffect(() => { if (view && !amount) setAmount(view.remaining.toFixed(2)); }, [view]);
+  useEffect(() => { if (view && !amount && !view.campaign) setAmount(view.remaining.toFixed(2)); }, [view]);
 
   if (load.state === "loading") return <><div className="skeleton" aria-hidden="true" /><div className="spinner" role="status" aria-label="Loading" /></>;
   if (load.state === "error") {
@@ -77,12 +78,12 @@ export default function PayLink() {
       </div>
     );
   }
-  const { l, total, paid, remaining, expired, closed, min, bankOk, walletOk, cardOk } = view!;
+  const { l, total, paid, remaining, expired, closed, min, campaign, bankOk, walletOk, cardOk } = view!;
   // Payers abroad (GBP, EUR…) can't hold a BukkaPay wallet in that currency: card is their way to pay.
   const shown: Method = !walletOk && cardOk && method === "wallet" ? "card" : method;
   const pay = Number(amount || 0);
   const amountOk = l.allowPartialPayment ? pay >= min - 0.001 && pay <= remaining + 0.001 : Math.abs(pay - remaining) < 0.005;
-  const payee = l.businessName || l.senderName || "BukkaPay user";
+  const payee = campaign ? campaign.organiser.name : l.businessName || l.senderName || "BukkaPay user";
   const logo = l.businessLogo && /^(https:\/\/|data:image\/(png|jpe?g|webp|gif);)/.test(l.businessLogo) ? l.businessLogo : null;
   const fullyPaid = l.status === "paid" || remaining <= 0;
   const justPaid = returned === "completed" || returned === "paid";
@@ -91,7 +92,7 @@ export default function PayLink() {
     setError("");
     if (name.trim().length < 2) { setError("Please enter your name as it appears on your bank account."); return; }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError("That email address doesn't look right."); return; }
-    if (!amountOk) { setError(l.allowPartialPayment ? `Enter between ${money(l.currency, min)} and ${money(l.currency, remaining)}.` : "Enter the full amount."); return; }
+    if (!amountOk) { setError(campaign ? `Enter an amount of at least ${money(l.currency, min)}.` : l.allowPartialPayment ? `Enter between ${money(l.currency, min)} and ${money(l.currency, remaining)}.` : "Enter the full amount."); return; }
     setBusy(true);
     try {
       const r = await api<{ paymentUrl: string }>("POST", `/api/payment-links/${l.id}/pay-stitch`, {
@@ -108,7 +109,7 @@ export default function PayLink() {
     setError("");
     if (name.trim().length < 2) { setError("Please enter your name."); return; }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError("That email address doesn't look right."); return; }
-    if (!amountOk) { setError(l.allowPartialPayment ? `Enter between ${money(l.currency, min)} and ${money(l.currency, remaining)}.` : "Enter the full amount."); return; }
+    if (!amountOk) { setError(campaign ? `Enter an amount of at least ${money(l.currency, min)}.` : l.allowPartialPayment ? `Enter between ${money(l.currency, min)} and ${money(l.currency, remaining)}.` : "Enter the full amount."); return; }
     setBusy(true);
     try {
       const r = await api<{ reference: string; mode: string; redirectUrl: string | null }>("POST", `/api/payment-links/${l.id}/checkout`, {
@@ -154,6 +155,7 @@ export default function PayLink() {
     <>
       {returned && RETURN[returned] && <div className={`notice ${RETURN[returned].cls}`} role="status">{RETURN[returned].text}</div>}
 
+      {campaign ? <CampaignHero c={campaign} /> : (
       <section className="payhero" aria-label="Payment request">
         <div className="payee">
           <div className="avatar">{logo ? <img src={logo} alt="" /> : initials(payee)}</div>
@@ -174,6 +176,13 @@ export default function PayLink() {
         </div>
         {paid > 0 && !fullyPaid && <div className="progress" aria-hidden="true"><span style={{ width: `${Math.min(100, (paid / total) * 100)}%` }} /></div>}
       </section>
+      )}
+
+      {campaign && !campaign.open && (
+        <div className={`notice ${campaign.suspended ? "bad" : "warn"}`} role="status">
+          {campaign.suspended ? "BukkaPay has suspended this campaign. It can't take contributions." : "This campaign has ended and no longer takes contributions."}
+        </div>
+      )}
 
       {!closed && (
         <div className="trust" aria-label="Security">
@@ -201,7 +210,22 @@ export default function PayLink() {
 
       {!closed && (
         <section className="card" aria-label="Pay">
-          {l.allowPartialPayment && (
+          {campaign ? (
+            <>
+              <h2>How much would you like to give?</h2>
+              <div className="amountin">
+                <span>{l.currency === "ZAR" ? "R" : l.currency}</span>
+                <input id="amount" aria-label={`Amount in ${l.currency}`} inputMode="decimal" value={amount} autoComplete="off"
+                  placeholder="0.00" onChange={(e) => setAmount(cleanAmount(e.target.value))} />
+              </div>
+              <div className="quick">
+                {[10, 20, 50, 100].map((v) => (
+                  <button key={v} type="button" onClick={() => setAmount(v.toFixed(2))}>{money(l.currency, v)}</button>
+                ))}
+              </div>
+              <p className="hint">Any amount from {money(l.currency, Number(campaign.minimum))}. BukkaPay keeps a {Number(campaign.feePercent)}% service fee; the rest goes to {campaign.organiser.name}.</p>
+            </>
+          ) : l.allowPartialPayment && (
             <>
               <h2>How much are you paying?</h2>
               <div className="amountin">
@@ -220,7 +244,7 @@ export default function PayLink() {
             </>
           )}
 
-          <h2 style={{ marginTop: l.allowPartialPayment ? 18 : 0 }}>Pay with</h2>
+          <h2 style={{ marginTop: l.allowPartialPayment ? 18 : 0 }}>{campaign ? "Give with" : "Pay with"}</h2>
           <div className="methods" role="radiogroup" aria-label="Payment method">
             {walletOk && (
               <button type="button" className="method" role="radio" aria-checked={shown === "wallet"} onClick={() => setMethod("wallet")}>
@@ -268,10 +292,17 @@ export default function PayLink() {
             )
           ) : shown === "wallet" ? (
             <>
+              {campaign && !amountOk ? (
+                <button className="btn primary" type="button" onClick={() => setError(`Enter an amount of at least ${money(l.currency, min)}.`)}>
+                  <Wallet size={18} /> Give with BukkaPay
+                </button>
+              ) : (
               <a className="btn primary" rel="noopener"
                 href={`${APP}/pay-link?linkId=${encodeURIComponent(l.id)}${l.allowPartialPayment && amountOk ? `&amount=${pay.toFixed(2)}` : ""}`}>
-                <Wallet size={18} /> Pay {money(l.currency, l.allowPartialPayment ? pay : remaining)} with BukkaPay
+                <Wallet size={18} /> {campaign ? "Give" : "Pay"} {money(l.currency, l.allowPartialPayment ? pay : remaining)} with BukkaPay
               </a>
+              )}
+              {campaign && error && <div className="notice bad" role="alert" style={{ marginTop: 10 }}>{error}</div>}
               <p className="hint center">No account yet? You can create one in a minute. Sending between BukkaPay wallets is always free.</p>
             </>
           ) : (
@@ -294,6 +325,66 @@ export default function PayLink() {
         <a className="report" rel="noopener"
           href={`https://bukkapay.com/contact?topic=report-link&ref=${encodeURIComponent(l.id)}`}>Don't recognise this request? Report it</a>
       </p>
+    </>
+  );
+}
+
+function timeLeft(iso: string): string {
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms <= 0) return "Ended";
+  const h = Math.floor(ms / 3_600_000);
+  if (h < 1) return "Ends in under an hour";
+  if (h < 48) return `Ends in ${h} hour${h === 1 ? "" : "s"}`;
+  return `Ends in ${Math.floor(h / 24)} days`;
+}
+
+/** Campaign header: the cause, who organises it, where the money lands, progress and the end date. */
+function CampaignHero({ c }: { c: Campaign }) {
+  const raised = c.raised != null ? Number(c.raised) : null;
+  const target = c.target != null ? Number(c.target) : null;
+  return (
+    <>
+      <section className="payhero" aria-label="Contribution campaign">
+        <div className="chips" style={{ marginTop: 0 }}><span className="chip">{c.typeLabel}</span></div>
+        <h1 style={{ margin: "10px 0 4px", fontSize: 24, lineHeight: 1.2 }}>{c.title}</h1>
+        {c.beneficiaryNote && <p className="for" style={{ marginTop: 0 }}>{c.beneficiaryNote}</p>}
+        {raised != null && (
+          <p className="big" style={{ marginTop: 12 }}>{money(c.currency, raised)} <small>raised{target ? ` of ${money(c.currency, target)}` : ""}</small></p>
+        )}
+        {raised != null && target ? (
+          <div className="progress" aria-hidden="true"><span style={{ width: `${Math.min(100, (raised / target) * 100)}%` }} /></div>
+        ) : null}
+        <div className="chips">
+          <span className="chip">{c.contributors} contribution{c.contributors === 1 ? "" : "s"}</span>
+          {c.endsAt && (
+            <span className="chip" title={new Date(c.endsAt).toLocaleString()}>
+              {timeLeft(c.endsAt)} · {new Date(c.endsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+            </span>
+          )}
+        </div>
+        {c.description && <p style={{ whiteSpace: "pre-wrap", marginBottom: 0 }}>{c.description}</p>}
+      </section>
+
+      <section className="card" aria-label="Where your money goes">
+        <h2>Where your money goes</h2>
+        <div className="row"><span className="k">Organiser</span><span className="v">{c.organiser.name}{c.organiser.verified ? " ✓" : ""}</span></div>
+        <div className="row"><span className="k">Lands in</span><span className="v">Their BukkaPay wallet ({c.currency})</span></div>
+        <div className="row"><span className="k">Identity</span><span className="v">{c.organiser.verified ? "Verified by BukkaPay" : "Not yet verified"}</span></div>
+        <div className="row"><span className="k">BukkaPay fee</span><span className="v">{Number(c.feePercent)}% of each contribution</span></div>
+        <p className="hint">{c.destination}. Only give if you know the organiser or the cause. Contributions can't be reversed by BukkaPay once paid.</p>
+      </section>
+
+      {c.recent.length > 0 && (
+        <section className="card" aria-label="Recent supporters">
+          <h2>Recent supporters</h2>
+          {c.recent.map((r, i) => (
+            <div className="row" key={i}>
+              <span className="k">{r.name}</span>
+              <span className="v">{r.amount != null ? money(c.currency, Number(r.amount)) : new Date(r.at).toLocaleDateString()}</span>
+            </div>
+          ))}
+        </section>
+      )}
     </>
   );
 }

@@ -56,6 +56,8 @@ SYSTEM_ACCOUNTS: tuple[SystemAccount, ...] = (
                   purpose="BukkaPay's commission on digital marketplace purchases (the rest is the merchant's)"),
     SystemAccount("SYS_REVENUE_SUBSCRIPTION_FEES", "revenue:subscription_fees:{ccy}", "Subscription fee revenue",
                   "revenue", purpose="BukkaPay's fee on customers' subscription payments to merchants"),
+    SystemAccount("SYS_REVENUE_CONTRIBUTIONS", "revenue:contributions:{ccy}", "Contribution fee revenue", "revenue",
+                  purpose="BukkaPay's fee on crowdfunding contributions (the rest goes to the organiser's wallet)"),
     SystemAccount("SYS_AGENT_CASHOUT_HOLD", "agent:cashout_hold:{ccy}", "Agent cash-out holds", "liability",
                   purpose="Customer money held against an issued cash-out code until an agent pays it out"),
     SystemAccount("SYS_EXPENSE_AGENT_COMMISSION", "expense:agent_commission:{ccy}", "Agent commissions", "expense",

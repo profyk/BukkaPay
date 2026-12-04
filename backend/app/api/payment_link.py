@@ -186,6 +186,10 @@ async def delete_payment_link(
         raise ApiError("Payment link not found", status_code=404)
     if link.sender_id != user_id:
         raise ApiError("You can only delete your own payment links", status_code=403)
+    from app.contributions import campaigns
+
+    if await campaigns.for_link(db, link.id) is not None:
+        raise ApiError("This is a contribution link: end it from Contributions instead", status_code=409)
     await payment_link_service.delete_payment_link(db, link)
     return {"success": True}
 
@@ -220,6 +224,11 @@ async def get_payment_link(link_id: str, user_id=Depends(get_optional_user_id),
         return _to_response(link, invoice=invoice, payments=payments,
                             sender_name=sender.name if sender else "BukkaPay User")
     public = _to_response(link, invoice=invoice, sender_name=sender.name if sender else "BukkaPay User")
+    from app.contributions import campaigns
+
+    group = await campaigns.for_link(db, link.id)
+    if group is not None:  # a campaign: who the money goes to, where it lands, the fee and the end date
+        public.campaign = await campaigns.public_view(db, group)
     public.sender_id = None
     public.bank_details = None
     public.payments = None

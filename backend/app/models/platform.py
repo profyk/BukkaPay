@@ -292,6 +292,7 @@ FEE_PRODUCTS = (
     "cash_in",  # customer fee for depositing cash at an agent (split with the agent)
     # digital marketplace (charged to the merchant, out of the sale): one-time sales and subscription payments
     "marketplace_sale", "subscription_charge",
+    "contribution",  # crowdfunding campaigns: kept from each contribution before it reaches the organiser
     # "account_monthly" is retired: customers have no billing plan (merchants subscribe to plans).
 )
 

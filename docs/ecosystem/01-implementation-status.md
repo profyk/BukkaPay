@@ -31,8 +31,11 @@ provider/partner approval · ⚖️ awaiting legal/regulatory or app-store decis
 | Developer platform: scoped live/test keys, rotation with 24 h grace, request logs (90 days) + usage, webhook delivery history, dead letters, merchant + admin replay, test events | ✅ | Migration 0062 |
 | Merchant API: orders, fulfil, refund, subscriptions, cancel, invoices, transactions, subscription sessions | ✅ | Per-route scopes; existing checkout-link API unchanged (old keys keep checkout scope) |
 | Sandbox environment for test keys | ⏳ | Test keys refused in production by design |
-| Website pages (Marketplace, Subscriptions, Global Payments, Developers, For Businesses) | ⏳ | |
-| Fees | ✅ | Admin fee rules `marketplace_sale`, `subscription_charge` (no rule = no fee); merchant pays the fee out of the sale |
+| Website pages (Marketplace, Subscriptions, Global Payments, Developers, For Businesses) | ✅ | 9eef549 |
+| Fees | ✅ | Admin fee rules `marketplace_sale` (default 7%), `subscription_charge` (5%), `contribution` (3%), seeded only where no rule existed; editable in Fees |
+| Marketplace refunds: partial (fee returned in proportion), customer requests → merchant → BukkaPay after 5 days, abuse limits | ✅ | Migration 0063 |
+| Biometric sign-in with per-device credentials (no password on the phone), device list + revoke | ✅ | Migration 0064 |
+| Contribution campaigns (funeral, church, wedding, event…): shareable pay-page link, any amount, wallet/card/bank, straight to the organiser's wallet less fee, end date shown, admin report + suspend | ✅ | Migration 0065 |
 
 ## Money flow (existing ledger only)
 
@@ -83,7 +86,8 @@ Webhook events added: `order.paid`, `order.completed`, `payment.refunded`, `subs
 ## Migrations
 
 0059 `feature_flags` (seeded), 0060 marketplace & subscriptions (11 tables, categories seeded), 0061 merchant
-global payouts (columns/statuses on payouts), 0062 developer platform. All additive,
+global payouts (columns/statuses on payouts), 0062 developer platform, 0063 refunds + fee defaults, 0064 biometric
+devices, 0065 contribution campaigns. All additive,
 RLS on, rehearsed (upgrade → downgrade → upgrade) and diffed against the models (identical).
 
 ## Environment variables

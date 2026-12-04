@@ -69,6 +69,8 @@ class InvoicePaymentResponse(CamelModel):
 
 
 class PaymentLinkResponse(CamelModel):
+    # Set when the link is a contribution campaign (app.contributions.campaigns.public_view).
+    campaign: dict | None = None
     id: UUID
     sender_id: UUID | None
     amount: MoneyStr

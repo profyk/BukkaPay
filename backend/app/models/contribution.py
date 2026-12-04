@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, Text
+from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -38,6 +38,14 @@ class ContributionGroup(Base, TimestampMixin):
     paid_out_amount: Mapped[Money] = mapped_column(default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     end_date: Mapped[OptionalTimestamp]
+    # Campaigns (app.contributions.campaigns): paid through this payment link, straight to the creator's wallet.
+    payment_link_id: Mapped[UUIDFk | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("payment_links.id", ondelete="SET NULL"), unique=True)
+    campaign_type: Mapped[str | None] = mapped_column(String(20))  # funeral, church, wedding, event…
+    beneficiary_note: Mapped[str | None] = mapped_column(Text)  # who the money is for
+    show_total: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    suspended_at: Mapped[OptionalTimestamp]
+    suspended_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class Contribution(Base, CreatedOnlyMixin):
@@ -60,3 +68,8 @@ class Contribution(Base, CreatedOnlyMixin):
     # contributions moved real money (0017) and never backed by funds.
     status: Mapped[str] = mapped_column(Text, default="paid")
     journal_entry_id: Mapped[UUIDFk | None] = mapped_column(UUID(as_uuid=True), ForeignKey("journal_entries.id"))
+    # Campaign contributions: how it was paid, BukkaPay's fee and what reached the organiser.
+    method: Mapped[str | None] = mapped_column(String(10))  # wallet | card | bank
+    fee: Mapped[Money | None]
+    net: Mapped[Money | None]
+    reference: Mapped[str | None] = mapped_column(Text)

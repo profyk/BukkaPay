@@ -71,6 +71,7 @@ import SmsPage from "@/pages/sms"
 import ContactChangesPage from "@/pages/contact-changes"
 import FeaturesPage from "@/pages/features"
 import MarketplaceAdminPage from "@/pages/marketplace"
+import ContributionsAdminPage from "@/pages/contributions"
 import SubscriptionsAdminPage from "@/pages/subscriptions"
 import GlobalPayoutsAdminPage from "@/pages/global-payouts"
 import DeveloperAdminPage from "@/pages/developer"
@@ -158,6 +159,7 @@ function Router() {
       <Route path="/contact-changes"  component={ContactChangesPage} />
       <Route path="/features"         component={FeaturesPage} />
       <Route path="/marketplace"      component={MarketplaceAdminPage} />
+      <Route path="/contributions"    component={ContributionsAdminPage} />
       <Route path="/subscriptions"    component={SubscriptionsAdminPage} />
       <Route path="/global-payouts"   component={GlobalPayoutsAdminPage} />
       <Route path="/developer"        component={DeveloperAdminPage} />
