@@ -107,7 +107,7 @@ async def account_fees(period: str | None = Query(default=None, pattern=r"^\d{4}
                        status: Literal["charged", "due", "waived"] | None = None,
                        limit: int = Query(default=100, le=500),
                        _=Depends(require("fees.view")), db: AsyncSession = Depends(get_db)):
-    period = period or pricing.period_of(datetime.now(UTC))
+    period = period or datetime.now(UTC).strftime("%Y-%m")  # pricing.period_of never existed: was a 500
     summary = (await db.execute(
         select(AccountFeeCharge.status, AccountFeeCharge.reason, AccountFeeCharge.currency, func.count(),
                func.coalesce(func.sum(AccountFeeCharge.amount), 0))

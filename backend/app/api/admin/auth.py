@@ -67,7 +67,7 @@ async def login(body: AdminLoginRequest, request: Request, db: AsyncSession = De
     return AdminLoginResponse.model_validate({"token": token, "expiresAt": expires_at, "admin": admin})
 
 
-@router.post("/auth/mfa/setup")
+@router.post("/auth/mfa/setup", dependencies=[Depends(rate_limit("admin-mfa", 10, 900))])
 async def setup_mfa(
     ctx: AdminContext = Depends(admin_auth), db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -80,7 +80,7 @@ class MfaConfirmRequest(CamelModel):
     otp: str
 
 
-@router.post("/auth/mfa/confirm")
+@router.post("/auth/mfa/confirm", dependencies=[Depends(rate_limit("admin-mfa", 10, 900))])
 async def confirm_mfa(
     body: MfaConfirmRequest, ctx: AdminContext = Depends(admin_auth), db: AsyncSession = Depends(get_db)
 ) -> dict:

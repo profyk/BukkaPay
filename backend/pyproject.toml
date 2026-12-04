@@ -34,7 +34,7 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "fakeredis>=2.26.0",
     "ruff>=0.7.0",
-    "mypy>=1.13.0",
+    "mypy==2.4.1",  # pinned: scripts/mypy_ratchet.py compares error counts
 ]
 
 [tool.ruff]

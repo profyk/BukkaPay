@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { notFound, useParams, useSearchParams } from "next/navigation";
-import { API, APP, ApiError, api, isId, money, safeRedirect, type Campaign, type PaymentLink } from "@/lib/api";
+import { API, APP, ApiError, api, isId, money, newAttemptKey, safeRedirect, type Campaign, type PaymentLink } from "@/lib/api";
 import { Bank, Bolt, Check, Doc, Lock, Shield, Wallet } from "@/lib/icons";
 
 type Load = { state: "loading" } | { state: "error"; message: string; gone?: boolean } | { state: "ready"; link: PaymentLink };
@@ -36,6 +36,9 @@ export default function PayLink() {
   const [error, setError] = useState("");
   const [checkout, setCheckout] = useState<{ reference: string; mode: string } | null>(null);
   const [cardPaid, setCardPaid] = useState(false);
+  // Same key for repeats of one payment attempt (double tap / retry); a new one after an error.
+  const attempt = useRef<string | null>(null);
+  const attemptKey = () => (attempt.current ??= newAttemptKey());
   // Paynow (Zimbabwe): EcoCash / OneMoney / InnBucks / O'mari on the payer's phone, or Paynow's card page.
   const [pnMethod, setPnMethod] = useState("ecocash");
   const [phone, setPhone] = useState("");
@@ -124,9 +127,10 @@ export default function PayLink() {
     try {
       const r = await api<{ paymentUrl: string }>("POST", `/api/payment-links/${l.id}/pay-stitch`, {
         payerName: name.trim().slice(0, 120), payerEmail: email.trim() || undefined, amount: pay.toFixed(2),
-      });
+      }, attemptKey());
       safeRedirect(r.paymentUrl);
     } catch (e) {
+      attempt.current = null;
       setError((e as Error).message);
       setBusy(false);
     }
@@ -141,10 +145,10 @@ export default function PayLink() {
     try {
       const r = await api<{ reference: string; mode: string; redirectUrl: string | null }>("POST", `/api/payment-links/${l.id}/checkout`, {
         payerName: name.trim().slice(0, 120), payerEmail: email.trim() || undefined, amount: pay.toFixed(2),
-      });
+      }, attemptKey());
       if (r.redirectUrl) { safeRedirect(r.redirectUrl); return; }
       setCheckout({ reference: r.reference, mode: r.mode });
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { attempt.current = null; setError((e as Error).message); }
     setBusy(false);
   };
   const payByPaynow = async () => {
@@ -159,11 +163,12 @@ export default function PayLink() {
       const r = await api<PaynowStart>("POST", `/api/payment-links/${l.id}/pay-paynow`, {
         method: pnMethod, amount: (l.allowPartialPayment ? pay : remaining).toFixed(2), phone: mobile ? phone : undefined,
         payerName: name.trim().slice(0, 120), payerEmail: email.trim() || undefined,
-      });
+      }, attemptKey());
       if (r.redirectUrl) { safeRedirect(r.redirectUrl); return; }
       setPnStatus("pending");
       setPn(r);
     } catch (e) {
+      attempt.current = null;
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -361,7 +366,7 @@ export default function PayLink() {
                   )}
                 {error && <div className="notice bad" role="alert" style={{ marginTop: 10 }}>{error}</div>}
                 {(pnStatus === "pending" || !pnStatus) && <p className="hint" style={{ marginBottom: 0 }}>Waiting for Paynow to confirm…</p>}
-                {pnStatus === "failed" && <button className="btn" style={{ marginTop: 8 }} onClick={() => { setPn(null); setPnStatus(""); }}>Try again</button>}
+                {pnStatus === "failed" && <button className="btn" style={{ marginTop: 8 }} onClick={() => { attempt.current = null; setPn(null); setPnStatus(""); }}>Try again</button>}
               </div>
             ) : (
             <>

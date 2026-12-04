@@ -241,6 +241,15 @@ async def test_forged_webhook_rejected(client: AsyncClient):
     body = json.dumps({"id": "x", "type": "transfer.settled", "data": {"transfer_reference": "XB-NOPE"}}).encode()
     r = await client.post("/api/webhooks/sandbox", content=body, headers={"X-BukkaPay-Signature": "t=1,v1=bad"})
     assert r.status_code == 401
+    # The forged attempt stays on record for monitoring (it used to vanish with the request's rollback).
+    from sqlalchemy import select
+
+    from app.models.platform import ProviderWebhook
+
+    async with get_session_factory()() as db:
+        rows = (await db.execute(select(ProviderWebhook).where(ProviderWebhook.provider == "sandbox",
+                                                               ProviderWebhook.event_id.like("rejected:x:%")))).scalars().all()
+    assert rows and all(not w.signature_valid and w.status == "rejected" for w in rows)
 
 
 async def test_stale_rate_and_expired_quote_refused(client: AsyncClient):

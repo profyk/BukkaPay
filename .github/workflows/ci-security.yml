@@ -68,13 +68,16 @@ jobs:
         run: ruff check .
         working-directory: backend
 
-      - name: Type-check backend
-        run: mypy app
+      - name: "Type-check backend (ratchet: errors may only go down)"
+        run: python scripts/mypy_ratchet.py
         working-directory: backend
-        continue-on-error: true
 
       - name: Run backend tests
         run: pytest -q
+        working-directory: backend
+
+      - name: Frontend/backend API contract (every API path the apps call must exist)
+        run: python scripts/check_frontend_contract.py
         working-directory: backend
 
   app-build-checks:

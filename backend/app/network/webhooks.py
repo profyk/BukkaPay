@@ -67,9 +67,14 @@ async def receive(db: AsyncSession, provider: str, body: bytes, header: str | No
     if not valid:
         # Recorded for monitoring under a distinct id so a forged event can't
         # block the genuine one with the same id.
-        db.add(ProviderWebhook(provider=provider, event_id=f"rejected:{event_id}:{time.time_ns()}",
-                               event_type=event_type, signature_valid=False, payload=payload, status="rejected"))
-        await db.flush()
+        # Its own session: the 401 below rolls back the request's session, which used to discard this record.
+        from app.db.base import get_session_factory
+
+        async with get_session_factory()() as audit:
+            audit.add(ProviderWebhook(provider=provider, event_id=f"rejected:{event_id}:{time.time_ns()}",
+                                      event_type=event_type, signature_valid=False, payload=payload,
+                                      status="rejected"))
+            await audit.commit()
         raise ApiError("Invalid webhook signature", status_code=401)
 
     inserted = (

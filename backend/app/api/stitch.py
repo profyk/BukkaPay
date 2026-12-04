@@ -3,6 +3,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
+from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.schemas.stitch import (
     BanksResponse,
@@ -90,7 +91,7 @@ async def withdraw(
     return WithdrawResponse.model_validate(result)
 
 
-@router.post("/api/payment-links/{link_id}/pay-stitch")
+@router.post("/api/payment-links/{link_id}/pay-stitch", dependencies=[Depends(rate_limit("link-bank", 20, 600))])
 async def pay_stitch(
     link_id: str, body: PayStitchRequest, db: AsyncSession = Depends(get_db)
 ) -> PayStitchResponse:
@@ -109,7 +110,7 @@ async def payment_link_callback(
     return RedirectResponse(url)
 
 
-@router.post("/api/payment-links/{link_id}/pay-stitch/verify")
+@router.post("/api/payment-links/{link_id}/pay-stitch/verify", dependencies=[Depends(rate_limit("link-bank", 60, 600))])
 async def pay_stitch_verify(
     link_id: str, body: PayStitchVerifyRequest, db: AsyncSession = Depends(get_db)
 ) -> PayStitchVerifyResponse:

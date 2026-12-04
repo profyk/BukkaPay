@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends
 from app.api.deps import get_current_user_id
 from app.core.config import get_settings
 from app.core.errors import ApiError
+from app.core.rate_limit import rate_limit
 from app.integrations import supabase_client
 from app.schemas.notification import UploadRequest, UploadResponse
 
@@ -26,7 +27,20 @@ MAX_BYTES = 10 * 1024 * 1024
 BUCKET = "documents"
 
 
-@router.post("/upload")
+def _matches(mime: str, data: bytes) -> bool:
+    """The bytes really are the declared type (magic numbers): a script or HTML page renamed .png is refused."""
+    if mime == "image/jpeg":
+        return data[:3] == bytes.fromhex("ffd8ff")
+    if mime == "image/png":
+        return data[:8] == bytes.fromhex("89504e470d0a1a0a")
+    if mime == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if mime == "application/pdf":
+        return data[:5] == b"%PDF-"
+    return False
+
+
+@router.post("/upload", dependencies=[Depends(rate_limit("upload", 30, 3600))])
 async def upload(body: UploadRequest, user_id=Depends(get_current_user_id)) -> UploadResponse:
     if not body.base64 or not body.mime_type:
         raise ApiError("base64 and mimeType are required")
@@ -39,6 +53,8 @@ async def upload(body: UploadRequest, user_id=Depends(get_current_user_id)) -> U
         raise ApiError("File is not valid base64") from e
     if len(data) > MAX_BYTES:
         raise ApiError("Files must be 10 MB or smaller")
+    if not _matches(body.mime_type, data):
+        raise ApiError("The file's contents don't match its type. Upload a real JPEG, PNG, WebP or PDF.")
 
     purpose = (body.purpose or "other").lower()
     if purpose not in ("kyc", "kyb", "avatar", "invoice", "other"):

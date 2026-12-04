@@ -59,6 +59,23 @@ async def test_kyb_submission_is_cleaned_and_goes_to_review(client: AsyncClient,
     assert next(m for m in mine.json() if m["id"] == mid)["kybStatus"] == "approved"
 
 
+async def test_kyb_rejection_needs_a_reason(client: AsyncClient, admin: dict):
+    owner, mid = await _business(client)
+    await client.post(f"/api/merchants/{mid}/kyb", json=kyb(), headers=owner["headers"])
+    # Used to crash with a 500 (the notice did "str" + None) and leave the business unnotified.
+    r = await client.post(f"/api/admin/merchants/{mid}/kyb", json={"approve": False}, headers=admin["headers"])
+    assert r.status_code == 400, r.text
+    r = await client.post(f"/api/admin/merchants/{mid}/kyb", json={"approve": False, "reason": "Registration number doesn't match"},
+                          headers=admin["headers"])
+    assert r.status_code == 200, r.text
+
+
+async def test_admin_account_fees_defaults_to_this_month(client: AsyncClient, admin: dict):
+    # Called a function that never existed (pricing.period_of): a 500 whenever no period was given.
+    r = await client.get("/api/admin/account-fees", headers=admin["headers"])
+    assert r.status_code == 200, r.text
+
+
 async def test_kyb_refuses_bad_fields_with_a_clear_message(client: AsyncClient):
     owner, mid = await _business(client)
     cases = {

@@ -220,3 +220,5 @@ __all__ = [
     "WalletCard",
     "WebauthnCredential",
 ]
+
+from app.models import perf_indexes as _perf_indexes  # noqa: E402,F401  (attaches lookup indexes)

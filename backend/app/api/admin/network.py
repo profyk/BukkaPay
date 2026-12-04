@@ -1100,6 +1100,9 @@ async def kyb_decide(merchant_id: str, body: KybDecision, _=Depends(require("mer
     from app.models.enums import NotificationType
     from app.services import notification_service
 
+    if not body.approve and len((body.reason or "").strip()) < 5:
+        # The business is told why; a rejection without a reason used to crash (str + None) after the change.
+        raise ApiError("Give the reason for rejecting (the business sees it)")
     merchant = await _get(db, Merchant, _uuid(merchant_id))
     if merchant.kyb_status != "pending":
         raise ApiError(f"Merchant KYB is {merchant.kyb_status}", status_code=409)

@@ -1,31 +1,78 @@
 name: Deploy backend to Railway
 
+# Production deploys only what CI approved: this runs after "CI and security hardening" finishes on main and
+# deploys exactly that commit, and only if CI passed (tests, ledger invariants, API contract, type ratchet,
+# secret + dependency scans). It skips when nothing under backend/ changed since the last successful deploy.
+# Manual runs (workflow_dispatch) deploy the chosen ref directly, for emergencies.
+
 on:
-  push:
+  workflow_run:
+    workflows: ["CI and security hardening"]
+    types: [completed]
     branches: [main]
-    paths:
-      - "backend/**"
-      - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
 
 jobs:
   deploy:
     name: Deploy API and worker
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Anything to deploy?
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          last=$(gh run list --workflow deploy-backend.yml --branch main --status success --limit 1 \
+                   --json headSha -q '.[0].headSha' 2>/dev/null || true)
+          if [ -z "$last" ] || ! git cat-file -e "$last" 2>/dev/null; then
+            echo "No previous successful deploy found: deploying."; echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --quiet "$last" "$HEAD_SHA" -- backend .github/workflows/deploy-backend.yml; then
+            echo "No backend changes since $last: skipping."; echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Backend changed since $last: deploying."; echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install Railway CLI
+        if: steps.changes.outputs.deploy == 'true'
         run: npm i -g @railway/cli
 
       - name: Deploy API service
+        if: steps.changes.outputs.deploy == 'true'
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         # The Railway services' root directory is `backend`, so upload the repo root.
         run: railway up --service="${{ secrets.RAILWAY_API_SERVICE_NAME || 'BukkaPay-Backend' }}" --ci
 
       - name: Deploy worker service
+        if: steps.changes.outputs.deploy == 'true'
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: railway up --service="${{ secrets.RAILWAY_WORKER_SERVICE_NAME || 'worker' }}" --ci
+
+      - name: Health check
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" https://api.bukkapay.com/healthz || true)
+            [ "$code" = "200" ] && echo "healthz 200" && exit 0
+            sleep 10
+          done
+          echo "API not healthy after deploy"; exit 1

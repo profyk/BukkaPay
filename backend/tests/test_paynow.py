@@ -13,7 +13,7 @@ from tests.test_commerce import _balance, _card, _enable, _sql
 
 pytestmark = pytest.mark.asyncio
 
-KEY = "3e9fed89-60e1-4ce5-ab6e-6b1eb2d4f977"
+KEY = "3e9fed89-60e1-4ce5-ab6e-6b1eb2d4f977"  # gitleaks:allow (Paynow's public docs example key, used as a test vector; not a credential)
 
 
 def test_hash_matches_paynow_docs_vector():
@@ -216,3 +216,21 @@ async def test_contribution_paid_by_ecocash_reaches_organiser(client: AsyncClien
     await client.post(f"/api/campaigns/{c['id']}/close", headers=organiser["headers"])
     paynow.set(r.json()["reference"], "Paid")
     assert (await client.get(f"/api/paynow/{r.json()['reference']}")).json()["status"] == "review"
+
+
+async def test_double_tap_on_the_pay_page_starts_one_payment(client: AsyncClient, paynow: FakePaynow):
+    organiser = await _zw_user(client)
+    from datetime import UTC, datetime, timedelta
+
+    c = (await client.post("/api/campaigns", json={
+        "title": "Church roof fund", "campaignType": "church", "currency": "USD",
+        "endDate": (datetime.now(UTC) + timedelta(days=7)).isoformat()}, headers=organiser["headers"])).json()
+    body = {"method": "ecocash", "amount": "10.00", "phone": "0771111111", "payerName": "Rudo", "payerEmail": "r@example.com"}
+    key = {"Idempotency-Key": "attempt-123"}
+    first = await client.post(f"/api/payment-links/{c['linkId']}/pay-paynow", json=body, headers=key)
+    second = await client.post(f"/api/payment-links/{c['linkId']}/pay-paynow", json=body, headers=key)
+    assert first.status_code == 201 and second.status_code == 201
+    assert second.headers.get("Idempotent-Replayed") == "true"
+    assert first.json()["reference"] == second.json()["reference"]
+    started = [u for u, d in paynow.requests if u == pn.REMOTE_URL]
+    assert len(started) == 1  # Paynow asked once: the payer gets one prompt

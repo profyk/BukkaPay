@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
 from app.core.errors import ApiError
+from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.schemas.contribution import (
     ContributionGroupDetailResponse,
@@ -91,7 +92,7 @@ async def contribute(
     return ContributionResponse.model_validate(contribution)
 
 
-@router.post("/{group_id}/contribute/eft")
+@router.post("/{group_id}/contribute/eft", dependencies=[Depends(rate_limit("contribute-eft", 20, 600))])
 async def contribute_eft(group_id: str, body: GuestContributionRequest, db: AsyncSession = Depends(get_db)):
     """Guest contribution by instant EFT; recorded only when Stitch confirms."""
     from app.services import stitch_service
