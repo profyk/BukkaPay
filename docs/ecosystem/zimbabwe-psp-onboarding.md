@@ -1,44 +1,48 @@
-# Zimbabwe PSP — onboarding checklist
+# Zimbabwe: Paynow collections
 
-**Status: provider not selected. Nothing is live. Nothing in the code pretends otherwise.**
+**Status: built and tested, switched off.** Nothing routes to Paynow until the owner completes the steps below.
 
-## Where it plugs in
+## What it does
 
-The Zimbabwe slot already exists: `app/payouts/africa_rails.py::ZimMomoRail` (code `zim_momo`), env vars
-`ZIM_MOMO_ENV` (`mock` | `sandbox` | `production`), `ZIM_MOMO_BASE_URL`, `ZIM_MOMO_INTEGRATION_ID`,
-`ZIM_MOMO_INTEGRATION_KEY`, `ZIM_MOMO_WEBHOOK_SECRET`.
-
-- `mock` works only outside production; in production the rail refuses with an honest "not connected" error.
-- `sandbox`/`production` currently refuse too: the real calls are written only from the PSP's own documentation.
-- The capability registry (`app/orchestration/registry.py`) lists it as: payouts to mobile money **mock only**,
-  collections **not implemented**.
-- Feature flag `provider.zimbabwe_psp` is **disabled** (Admin → Features).
-
-When the PSP is chosen, its adapter replaces the body of `ZimMomoRail` (payouts) and adds a collection
-(deposit) adapter. The env-var names may be renamed to the PSP's own terms in the same change; no other
-module needs to know the provider.
-
-## What we need from the PSP before writing a single request
-
-| # | Item | Why |
+| Use | Methods | Code |
 |---|---|---|
-| 1 | Signed contract naming the **permitted activities** (collections, payouts, refunds; USD and/or ZiG; customer vs merchant funds; who holds the funds) | Only approved transaction types are routed (registry + coverage) |
-| 2 | Proof of the PSP's licence / RBZ authorisation and BukkaPay's role under it | Regulatory record (docs/compliance) |
-| 3 | API documentation: base URLs (sandbox + production), authentication method, request/response schemas, error codes, idempotency rules, rate limits | No invented endpoints, payloads or auth |
-| 4 | Webhook documentation: event types, **signature algorithm**, timestamp/replay rules, retry policy, source IPs | Signature check before any status change |
-| 5 | Sandbox credentials and test numbers/accounts | Automated tests against the sandbox |
-| 6 | Settlement model: prefunded float or net settlement, settlement currency, cut-off times, statement/report format | Ledger clearing accounts + reconciliation (`reconciliation_runs`) |
-| 7 | Fees and FX (USD↔ZiG) with who sets the rate | Fee rules (`fee_schedules`) and FX quotes; disclosed before confirmation |
-| 8 | Limits per transaction / day / KYC tier, and their KYC requirements | `transaction_limits` per KYC level |
-| 9 | Refund and reversal process, dispute timelines | Refund states and customer notices |
-| 10 | Production go-live checklist from the PSP | Mode switch `sandbox` → `production` |
+| Wallet top-ups (customers living in Zimbabwe, into their USD wallet) | EcoCash, OneMoney, InnBucks, O'mari (approve on phone); card / Zimswitch on Paynow's page | `POST /api/wallet/topup/paynow` |
+| Payment links and contribution campaigns (USD) on pay.bukkapay.com | same | `POST /api/payment-links/{id}/pay-paynow` |
+| Payouts / withdrawals | **Not available**: Paynow documents no payout API. Zimbabwe payouts stay on the `zim_momo` slot (mock). | — |
 
-## Turning it on (after 1–10)
+- Client: `backend/app/integrations/paynow.py`, written from Paynow's developer docs (initiate transaction,
+  express checkout, status update, polling, generating/validating hash, test mode). The hash rule is checked
+  against the docs' own example in `tests/test_paynow.py`.
+- Service: `backend/app/payments/paynow_service.py`. A payment is recorded before Paynow is called; money is
+  credited only after Paynow's signed status says **Paid**, confirmed by polling the pollurl stored at the start,
+  with the amount recorded at the start (a different amount → review). "Awaiting Delivery"/"Delivered"
+  (money held by Paynow) → review, never credited automatically. Payments that arrive for a link that has
+  closed meanwhile → review (refund through Paynow). A worker polls pending payments every 2 minutes; no
+  answer within 24 hours → failed.
+- Ledger: `Dr clearing:paynow:USD` → wallet (less the `deposit` fee rule) or the link's normal settlement
+  (contribution fee, merchant fee…). Reconcile the clearing account against Paynow's settlement report.
+- Webhook (result URL): `https://api.bukkapay.com/api/webhooks/paynow`.
 
-1. Implement and test the adapter against the sandbox; update `IMPLEMENTATIONS["zim_momo"]` to `implemented`
-   for exactly the capabilities that work.
-2. Admin → Network → Providers: set the provider `active`, mode, `credentials_ref` (env-var **names** only) and
-   its Zimbabwe coverage (capabilities + currencies) to `sandbox`, later `live`.
-3. Set the env vars on Railway (API + worker).
-4. Admin → Features: `provider.zimbabwe_psp` → live (danger code + reason).
-5. Reconcile the first day's statement before raising limits.
+## Switching it on (owner)
+
+1. In Paynow, create an integration (Settings → Integrations) for the BukkaPay merchant account and enable
+   the methods you want (EcoCash, OneMoney, InnBucks, O'mari, Visa/Mastercard, Zimswitch). Confirm with Paynow
+   that the integration is **USD** (Paynow's docs don't say how currency is chosen).
+2. On Railway (API **and** worker) set: `PAYNOW_MODE=test` (only outside production) or `live`,
+   `PAYNOW_INTEGRATION_ID`, `PAYNOW_INTEGRATION_KEY`, and for test mode `PAYNOW_AUTH_EMAIL` (the Paynow
+   login email: Paynow requires it in test mode). Production refuses `test` mode on purpose.
+   Never paste the key anywhere else.
+3. Test on staging with Paynow's test numbers: 0771111111 (success), 0772222222 (delayed success),
+   0773333333 (cancelled), 0774444444 (insufficient balance). Then "Request to be Set Live" in Paynow
+   (they check for a successful test payment).
+4. Admin → Network → Providers → **Paynow (Zimbabwe)**: status `active`; Zimbabwe coverage `live`
+   (capabilities `collect_mobile_money`, `collect_card`; currency USD).
+5. Admin → Features → `provider.zimbabwe_psp` → live (danger code + reason).
+6. Optional: Admin → Fees → `deposit` rule for Zimbabwe (none = free top-ups).
+7. Reconcile the first day's Paynow settlement against `clearing:paynow:USD` before raising limits.
+
+## Still to confirm with Paynow
+
+- Currency per integration (USD vs ZiG) and settlement account/timing.
+- Refund process for payments that land in review.
+- Whether a payout / disbursement product exists for BukkaPay's licence category.

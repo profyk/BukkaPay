@@ -6,7 +6,9 @@ import { API, APP, ApiError, api, isId, money, safeRedirect, type Campaign, type
 import { Bank, Bolt, Check, Doc, Lock, Shield, Wallet } from "@/lib/icons";
 
 type Load = { state: "loading" } | { state: "error"; message: string; gone?: boolean } | { state: "ready"; link: PaymentLink };
-type Method = "wallet" | "bank" | "card";
+type Method = "wallet" | "bank" | "card" | "paynow";
+type PaynowStart = { reference: string; redirectUrl: string | null; instructions?: string | null; needsOtp?: boolean;
+  innbucks?: { code: string; expires: string | null; deepLink: string } };
 const WALLET_CURRENCIES = ["ZAR", "BWP", "USD"];
 
 const RETURN: Record<string, { cls: string; text: string }> = {
@@ -34,6 +36,13 @@ export default function PayLink() {
   const [error, setError] = useState("");
   const [checkout, setCheckout] = useState<{ reference: string; mode: string } | null>(null);
   const [cardPaid, setCardPaid] = useState(false);
+  // Paynow (Zimbabwe): EcoCash / OneMoney / InnBucks / O'mari on the payer's phone, or Paynow's card page.
+  const [pnMethod, setPnMethod] = useState("ecocash");
+  const [phone, setPhone] = useState("");
+  const [pn, setPn] = useState<PaynowStart | null>(null);
+  const [pnStatus, setPnStatus] = useState<string>("");
+  const [otp, setOtp] = useState("");
+  const pnReturn = search.get("paynow");
   const returned = search.get("status");
   const returnRef = search.get("ref");
 
@@ -46,6 +55,20 @@ export default function PayLink() {
     }
   }, [linkId]);
   useEffect(() => { fetchLink(); }, [fetchLink]);
+  useEffect(() => { if (pnReturn && /^PNL-[0-9A-F]{12}$/.test(pnReturn)) setPn({ reference: pnReturn, redirectUrl: null }); }, [pnReturn]);
+  useEffect(() => {
+    if (!pn || (pnStatus && pnStatus !== "pending")) return;
+    const check = async () => {
+      try {
+        const r = await api<{ status: string }>("GET", `/api/paynow/${pn.reference}`);
+        setPnStatus(r.status);
+        if (r.status === "completed") { setCardPaid(true); fetchLink(); }
+      } catch { /* keep waiting */ }
+    };
+    check();
+    const t = setInterval(check, 4000);
+    return () => clearInterval(t);
+  }, [pn, pnStatus, fetchLink]);
   useEffect(() => {
     if (returned !== "pending") return;
     const t = setInterval(fetchLink, 5000);
@@ -67,6 +90,10 @@ export default function PayLink() {
   }, [load]);
 
   useEffect(() => { if (view && !amount && !view.campaign) setAmount(view.remaining.toFixed(2)); }, [view]);
+  useEffect(() => {
+    const ms = view?.l.paynow?.methods;
+    if (ms?.length && !ms.some((m) => m.value === pnMethod)) setPnMethod(ms[0].value);
+  }, [view, pnMethod]);
 
   if (load.state === "loading") return <><div className="skeleton" aria-hidden="true" /><div className="spinner" role="status" aria-label="Loading" /></>;
   if (load.state === "error") {
@@ -120,6 +147,42 @@ export default function PayLink() {
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
   };
+  const payByPaynow = async () => {
+    setError("");
+    const mobile = pnMethod !== "web";
+    if (name.trim().length < 2) { setError("Please enter your name."); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError("That email address doesn't look right."); return; }
+    if (mobile && phone.replace(/\D/g, "").length < 9) { setError("Enter the mobile number you'll pay from, e.g. 0771234567."); return; }
+    if (!amountOk) { setError(campaign ? `Enter an amount of at least ${money(l.currency, min)}.` : l.allowPartialPayment ? `Enter between ${money(l.currency, min)} and ${money(l.currency, remaining)}.` : "Enter the full amount."); return; }
+    setBusy(true);
+    try {
+      const r = await api<PaynowStart>("POST", `/api/payment-links/${l.id}/pay-paynow`, {
+        method: pnMethod, amount: (l.allowPartialPayment ? pay : remaining).toFixed(2), phone: mobile ? phone : undefined,
+        payerName: name.trim().slice(0, 120), payerEmail: email.trim() || undefined,
+      });
+      if (r.redirectUrl) { safeRedirect(r.redirectUrl); return; }
+      setPnStatus("pending");
+      setPn(r);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendOtp = async () => {
+    if (!pn) return;
+    setError("");
+    setBusy(true);
+    try {
+      await api("POST", `/api/paynow/${pn.reference}/otp`, { otp });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const simulateCard = async (paidOk: boolean) => {
     if (!checkout) return;
     setBusy(true); setError("");
@@ -259,6 +322,12 @@ export default function PayLink() {
                 <span><b>Debit or credit card</b><span>Visa or Mastercard · pay in {l.currency}</span></span>
               </button>
             )}
+            {l.paynow && (
+              <button type="button" className="method" role="radio" aria-checked={shown === "paynow"} onClick={() => setMethod("paynow")}>
+                <span className="ic"><Bolt size={20} /></span>
+                <span><b>EcoCash, OneMoney, InnBucks, O&apos;mari or card</b><span>Zimbabwe · through Paynow</span></span>
+              </button>
+            )}
             {bankOk && (
               <button type="button" className="method" role="radio" aria-checked={shown === "bank"} onClick={() => setMethod("bank")}>
                 <span className="ic"><Bank size={20} /></span>
@@ -267,10 +336,62 @@ export default function PayLink() {
             )}
           </div>
 
-          {!walletOk && !cardOk && !bankOk && (
+          {!walletOk && !cardOk && !bankOk && !l.paynow && (
             <div className="notice warn" role="status">Paying in {l.currency} by card is switching on soon. Ask {payee} for another way to pay for now.</div>
           )}
-          {shown === "card" ? (
+          {shown === "paynow" && l.paynow ? (
+            pn ? (
+              <div className={`notice ${pnStatus === "failed" ? "bad" : "warn"}`} role="status" style={{ marginTop: 6 }}>
+                {pnStatus === "failed" ? <p style={{ margin: 0 }}>The payment wasn&apos;t completed. No money was taken by BukkaPay. You can try again.</p>
+                  : pnStatus === "review" ? <p style={{ margin: 0 }}>We received a payment and are checking it. You don&apos;t need to pay again; we&apos;ll be in touch if anything is needed.</p>
+                  : pn.innbucks ? (
+                    <>
+                      <p style={{ margin: "0 0 8px" }}><b>Pay in your InnBucks app</b> with this code{pn.innbucks.expires ? ` (valid until ${pn.innbucks.expires})` : ""}:</p>
+                      <p style={{ fontSize: 28, fontWeight: 800, letterSpacing: 3, margin: "0 0 10px", fontFamily: "ui-monospace, monospace" }}>{pn.innbucks.code}</p>
+                      <a className="btn primary" href={pn.innbucks.deepLink}>Open InnBucks</a>
+                    </>
+                  ) : pn.needsOtp ? (
+                    <>
+                      <p style={{ margin: "0 0 8px" }}><b>Enter the code O&apos;mari sent you</b> to approve the payment.</p>
+                      <input aria-label="O'mari code" inputMode="numeric" value={otp} maxLength={8} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} />
+                      <button className="btn primary" onClick={sendOtp} disabled={busy || otp.length < 4}>{busy ? "Sending…" : "Approve payment"}</button>
+                    </>
+                  ) : (
+                    <p style={{ margin: 0 }}><b>Check your phone.</b> {pn.instructions || "Approve the payment request with your mobile money PIN."} This page updates by itself.</p>
+                  )}
+                {error && <div className="notice bad" role="alert" style={{ marginTop: 10 }}>{error}</div>}
+                {(pnStatus === "pending" || !pnStatus) && <p className="hint" style={{ marginBottom: 0 }}>Waiting for Paynow to confirm…</p>}
+                {pnStatus === "failed" && <button className="btn" style={{ marginTop: 8 }} onClick={() => { setPn(null); setPnStatus(""); }}>Try again</button>}
+              </div>
+            ) : (
+            <>
+              <label>Pay with</label>
+              <div className="quick" role="radiogroup" aria-label="Paynow method">
+                {l.paynow.methods.map((m) => (
+                  <button key={m.value} type="button" role="radio" aria-checked={pnMethod === m.value}
+                    style={pnMethod === m.value ? { borderColor: "#7C3AED", color: "#7C3AED", fontWeight: 700 } : undefined}
+                    onClick={() => setPnMethod(m.value)}>{m.label}</button>
+                ))}
+              </div>
+              {pnMethod !== "web" && (
+                <>
+                  <label htmlFor="pphone">Mobile number you&apos;ll pay from</label>
+                  <input id="pphone" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0771234567" autoComplete="tel" maxLength={16} />
+                </>
+              )}
+              <label htmlFor="pname">Your name</label>
+              <input id="pname" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={120} />
+              <label htmlFor="pemail">Email {pnMethod !== "web" ? "" : <span style={{ fontWeight: 500 }}>(optional)</span>}</label>
+              <input id="pemail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={200} />
+              {l.paynow.test && <div className="notice warn" role="status" style={{ marginTop: 10 }}>Paynow test mode: no real money moves.</div>}
+              {error && <div className="notice bad" role="alert" style={{ marginTop: 14 }}>{error}</div>}
+              <button className="btn primary" onClick={payByPaynow} disabled={busy}>
+                <Lock size={18} /> {busy ? "Contacting Paynow…" : `${campaign ? "Give" : "Pay"} ${money(l.currency, l.allowPartialPayment ? pay : remaining)}${pnMethod === "web" ? " by card" : ""}`}
+              </button>
+              <p className="hint center">Processed by Paynow, a licensed Zimbabwe payment service provider. BukkaPay never sees your PIN or card number.</p>
+            </>
+            )
+          ) : shown === "card" ? (
             checkout ? (
               <div className="notice warn" role="status" style={{ marginTop: 6 }}>
                 <p style={{ margin: "0 0 10px" }}><b>Test mode.</b> No real card is charged on this environment. Choose the result to simulate:</p>

@@ -108,6 +108,12 @@ class Settings(BaseSettings):
     zim_momo_integration_id: str | None = Field(default=None, alias="ZIM_MOMO_INTEGRATION_ID")
     zim_momo_integration_key: str | None = Field(default=None, alias="ZIM_MOMO_INTEGRATION_KEY")
     zim_momo_webhook_secret: str | None = Field(default=None, alias="ZIM_MOMO_WEBHOOK_SECRET")
+    # Paynow (Zimbabwe collections: EcoCash, OneMoney, InnBucks, O'mari, cards/Zimswitch on Paynow's page).
+    paynow_mode: str = Field(default="off", alias="PAYNOW_MODE")  # off | test | live (test refused in production)
+    paynow_integration_id: str | None = Field(default=None, alias="PAYNOW_INTEGRATION_ID")
+    paynow_integration_key: str | None = Field(default=None, alias="PAYNOW_INTEGRATION_KEY")
+    paynow_auth_email: str | None = Field(default=None, alias="PAYNOW_AUTH_EMAIL")  # test mode: merchant login email
+    paynow_currency: str = Field(default="USD", alias="PAYNOW_CURRENCY")  # the integration's currency
 
     # Rain (Visa card issuing, USDC collateral). mode: sandbox (simulated cards, refused in
     # production) | production. The live API needs Rain's partner docs and an API key.

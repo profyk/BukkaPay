@@ -28,6 +28,7 @@ ADAPTERS: dict[str, dict[str, str]] = {
     "yellowcard": {"collect_bank": "/api/wallet/topup/yellowcard", "collect_mobile_money": "/api/wallet/topup/yellowcard",
                    "payout_bank": "/api/wallet/withdraw/yellowcard",
                    "payout_mobile_money": "/api/wallet/withdraw/yellowcard"},
+    "paynow": {"collect_mobile_money": "/api/wallet/topup/paynow", "collect_card": "/api/wallet/topup/paynow"},
 }
 
 # Providers no longer offered for wallet top-ups/withdrawals (Stitch: replaced by Yellow Card).
@@ -65,6 +66,10 @@ async def options(db: AsyncSession, country: str | None, currency: str | None = 
                 continue
             route = ADAPTERS.get(provider.code, {}).get(capability)
             available = bool(route) and coverage.status == "live" and provider.status == "active"
+            if provider.code == "paynow":  # also needs its keys on this server
+                from app.integrations import paynow
+
+                available = available and paynow.mode() != "off"
             out[bucket].append({
                 "provider": provider.code, "name": _short_name(provider.name), "capability": capability,
                 "method": _METHOD[capability], "currencies": currencies,

@@ -27,6 +27,7 @@ from app.api import (
     misc,
     notification,
     payment_link,
+    paynow,
     public,
     purchase_transaction,
     stitch,
@@ -47,6 +48,7 @@ api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(wallet.router)
 api_router.include_router(yellowcard.router)
+api_router.include_router(paynow.router)
 api_router.include_router(wallet_move.router)
 api_router.include_router(cards.router)
 api_router.include_router(misc.router)

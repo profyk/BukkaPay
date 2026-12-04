@@ -121,3 +121,18 @@ export const moveQuote = (fromCurrency: string, toCurrency: string, amount: stri
 export const moveCurrency = (fromCurrency: string, toCurrency: string, amount: string, expectedReceive: string, pin: string) =>
   call<MoveQuote & { reference: string }>("POST", "/api/wallets/move-currency",
     { fromCurrency, toCurrency, amount, expectedReceive, pin }, { "Idempotency-Key": newIdempotencyKey() });
+
+// ─── Paynow (Zimbabwe): EcoCash, OneMoney, InnBucks, O'mari, or card on Paynow's page ───
+export type PaynowMethod = "ecocash" | "onemoney" | "innbucks" | "omari" | "web";
+export type PaynowStart = {
+  reference: string; status: string; amount: string; currency: string; method: PaynowMethod;
+  redirectUrl: string | null; instructions?: string | null; needsOtp?: boolean;
+  innbucks?: { code: string; expires: string | null; deepLink: string };
+};
+export const startPaynowTopUp = (amount: string, method: PaynowMethod, phone?: string) =>
+  call<PaynowStart>("POST", "/api/wallet/topup/paynow", { amount, method, phone });
+export const paynowTopUpStatus = (reference: string) =>
+  call<{ reference: string; status: string; amount: string; currency: string; credited: string | null }>(
+    "GET", `/api/wallet/topup/paynow/${encodeURIComponent(reference)}`);
+export const sendPaynowOtp = (reference: string, otp: string) =>
+  call<{ status: string }>("POST", `/api/paynow/${encodeURIComponent(reference)}/otp`, { otp });

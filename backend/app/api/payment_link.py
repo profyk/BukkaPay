@@ -229,6 +229,9 @@ async def get_payment_link(link_id: str, user_id=Depends(get_optional_user_id),
     group = await campaigns.for_link(db, link.id)
     if group is not None:  # a campaign: who the money goes to, where it lands, the fee and the end date
         public.campaign = await campaigns.public_view(db, group)
+    from app.payments import paynow_service
+
+    public.paynow = await paynow_service.link_options(db, link)
     public.sender_id = None
     public.bank_details = None
     public.payments = None

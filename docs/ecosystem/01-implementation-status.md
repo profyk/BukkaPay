@@ -35,6 +35,7 @@ provider/partner approval · ⚖️ awaiting legal/regulatory or app-store decis
 | Fees | ✅ | Admin fee rules `marketplace_sale` (default 7%), `subscription_charge` (5%), `contribution` (3%), seeded only where no rule existed; editable in Fees |
 | Marketplace refunds: partial (fee returned in proportion), customer requests → merchant → BukkaPay after 5 days, abuse limits | ✅ | Migration 0063 |
 | Biometric sign-in with per-device credentials (no password on the phone), device list + revoke | ✅ | Migration 0064 |
+| Paynow (Zimbabwe) collections: wallet top-ups + USD payment links/contributions via EcoCash, OneMoney, InnBucks, O'mari, card/Zimswitch | 🔑 | Built + tested, off until keys/provider/flag (docs/ecosystem/zimbabwe-psp-onboarding.md); migration 0066 |
 | Contribution campaigns (funeral, church, wedding, event…): shareable pay-page link, any amount, wallet/card/bank, straight to the organiser's wallet less fee, end date shown, admin report + suspend | ✅ | Migration 0065 |
 
 ## Money flow (existing ledger only)
@@ -87,12 +88,12 @@ Webhook events added: `order.paid`, `order.completed`, `payment.refunded`, `subs
 
 0059 `feature_flags` (seeded), 0060 marketplace & subscriptions (11 tables, categories seeded), 0061 merchant
 global payouts (columns/statuses on payouts), 0062 developer platform, 0063 refunds + fee defaults, 0064 biometric
-devices, 0065 contribution campaigns. All additive,
+devices, 0065 contribution campaigns, 0066 Paynow provider (inactive) + `paynow` payment method. All additive,
 RLS on, rehearsed (upgrade → downgrade → upgrade) and diffed against the models (identical).
 
 ## Environment variables
 
-None new for these phases. (Zimbabwe PSP: `ZIM_MOMO_*`, see the onboarding checklist.)
+Paynow: `PAYNOW_MODE` (off|test|live), `PAYNOW_INTEGRATION_ID`, `PAYNOW_INTEGRATION_KEY`, `PAYNOW_AUTH_EMAIL` (test mode), `PAYNOW_CURRENCY` (USD). See the Zimbabwe onboarding doc.
 
 ## Known limitations
 

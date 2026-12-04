@@ -445,3 +445,17 @@ async def escalate_refund_requests(ctx: dict) -> dict:
         n = await marketplace.escalate_stale_refund_requests(db)
         await db.commit()
     return {"escalated": n}
+
+
+async def poll_paynow_payments(ctx: dict) -> dict:
+    """Confirm pending Paynow payments whose status update may have been lost (no-op while Paynow is off)."""
+    from app.integrations import paynow
+
+    if paynow.mode() == "off":
+        return {"polled": 0}
+    from app.payments import paynow_service
+
+    async with get_session_factory()() as db:
+        n = await paynow_service.poll_pending(db)
+        await db.commit()
+    return {"polled": n}

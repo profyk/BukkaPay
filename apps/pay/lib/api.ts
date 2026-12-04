@@ -52,6 +52,7 @@ export type PaymentLink = {
   expiresAt: string | null; destination: string; businessName: string | null; businessLogo: string | null;
   senderName: string | null; createdAt: string;
   campaign?: Campaign | null;
+  paynow?: { methods: { value: string; label: string }[]; test: boolean } | null;
   payerCountry?: string | null; receiveCurrency?: string | null; cardCheckout?: boolean; cardCheckoutMode?: string | null;
   invoice: { customerName: string; items: { description?: string; name?: string; quantity?: number; unitPrice?: string; price?: string; amount?: string }[];
              totalAmount: string; dueDate: string | null; notes: string | null } | null;

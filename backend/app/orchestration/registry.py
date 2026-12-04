@@ -17,6 +17,8 @@ Adapters (existing modules, not re-written):
   rain         app/cards/rain.py (card issuer; live calls wait for Rain's API documentation access)
   paymentology app/cards/paymentology.py (stub: no contract)
   onafriq      app/payouts/onafriq.py
+  paynow       app/integrations/paynow.py + app/payments/paynow_service.py — Zimbabwe collections (EcoCash,
+               OneMoney, InnBucks, O'mari; cards/Zimswitch on Paynow's page). Paynow has no payout API.
   zim_momo     app/payouts/africa_rails.ZimMomoRail — the Zimbabwe PSP slot (see
                docs/ecosystem/zimbabwe-psp-onboarding.md); mock until a PSP is contracted
   sandbox      simulated rail for development
@@ -50,6 +52,8 @@ IMPLEMENTATIONS: dict[str, dict[str, str]] = {
                 "webhook": IMPLEMENTED, "reconcile": IMPLEMENTED},
     "zim_momo": {"payout_mobile_money": MOCK_ONLY, "collect_mobile_money": NOT_IMPLEMENTED,
                  "status": MOCK_ONLY, "webhook": MOCK_ONLY},
+    "paynow": {"collect_mobile_money": IMPLEMENTED, "collect_card": IMPLEMENTED, "status": IMPLEMENTED,
+               "webhook": IMPLEMENTED},
     "sandbox": {c: MOCK_ONLY for c in ("collect_bank", "payout_bank", "status", "webhook")},
     "stitch": {},  # retired: replaced by Yellow Card (2026-11-30)
 }

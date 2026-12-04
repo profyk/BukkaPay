@@ -13,7 +13,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_BASE } from "../lib/config";
 import { getAuthHeader } from "../lib/auth";
-import { startYcTopUp, ycOptions, ycTopUpStatus, type YcTopUp } from "../lib/money";
+import { bankingOptions, startYcTopUp, ycOptions, ycTopUpStatus, type YcTopUp } from "../lib/money";
+import PaynowTopUp from "../components/PaynowTopUp";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 import { useToast } from "../hooks/use-toast";
@@ -29,6 +30,12 @@ export default function TopUp() {
   const { toast } = useToast();
   const params = useLocalSearchParams<{ section?: string }>();
   const options = useQuery({ queryKey: ["yc-options"], queryFn: ycOptions, staleTime: 60_000 });
+  // Zimbabwe: Paynow (EcoCash, OneMoney, InnBucks, O'mari, card) when it's live in the customer's country.
+  const banking = useQuery({ queryKey: ["banking-options"], queryFn: bankingOptions, staleTime: 60_000 });
+  const paynowMethods = (banking.data?.topUp ?? [])
+    .filter((x) => x.provider === "paynow" && x.status === "available")
+    .map((x) => x.method)
+    .filter((m): m is "mobile_money" | "card" => m === "mobile_money" || m === "card");
   const [amount, setAmount] = useState("");
   const [channel, setChannel] = useState<"bank" | "momo">("bank");
   const [momoNumber, setMomoNumber] = useState("");
@@ -131,6 +138,16 @@ export default function TopUp() {
         onPress={() => router.push({ pathname: "/(tabs)/transfer", params: { section: "withdraw" } } as any)} colors={colors} />
     </View>
   );
+
+  if (paynowMethods.length) {
+    return (
+      <ScrollView style={[st.container, { backgroundColor: colors.background }]} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
+        {header}
+        <PaynowTopUp methods={paynowMethods} />
+        {other}
+      </ScrollView>
+    );
+  }
 
   if (!o?.available) {
     return (

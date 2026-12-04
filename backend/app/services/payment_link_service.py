@@ -341,7 +341,8 @@ async def settle_link_payment(
         await stitch.create_disbursement(**payout)
 
     db.add(InvoicePayment(
-        payment_link_id=link.id, amount=pay_amount, currency=link.currency, method=method,
+        payment_link_id=link.id, amount=pay_amount, currency=link.currency,
+        method=method if method in ("card", "wallet", "stitch") else "paynow",
         payer_name=payer_name, payer_email=payer_email, payer_user_id=payer_user_id, reference=reference,
     ))
     new_amount_paid = link.amount_paid + pay_amount

@@ -197,6 +197,7 @@ class InvoicePaymentMethod(StrEnum):
     CARD = "card"
     WALLET = "wallet"
     STITCH = "stitch"
+    PAYNOW = "paynow"  # Zimbabwe: EcoCash, OneMoney, InnBucks, O'mari, cards via Paynow
 
 
 class LinkType(StrEnum):
