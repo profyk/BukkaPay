@@ -122,7 +122,8 @@ and secret detection.
 - [ ] Contracts: Access Bank trust accounts (start with SA or BW); DPO Pay merchant account; Stitch card acquiring.
 - [ ] Stitch card API adapter (`StitchCardAcquirer`, TODO(vendor-docs)); Access Bank statement API.
 - [x] Admin console: **Card Top-ups & Banks** (review queue, chargebacks, settlements, bank statements); every admin action sends an Idempotency-Key (gap E5).
-- [x] **Ecobank** as safeguarding bank (migration 0069): primary in Zimbabwe and Malawi, backup in Zambia and Mozambique. Custody checks count all safeguarding banks.
+- [x] **Ecobank** as safeguarding bank for **West and East Africa** (migration 0069: NG, GH, CFA countries, GN, SL, LR, GM, CV; KE, UG, TZ, RW, BI, SS); **Access Bank** for Southern Africa. Custody checks count all safeguarding banks.
+- [ ] Zimbabwe and Malawi: no Access Bank there; choose their safeguarding bank.
 - [x] **Card payments on payment links and invoices** through the same acquirers (`ACQUIRER_ENV=live`), personal and merchant links; pay page returns and confirms.
 - [x] **Southern Africa currencies** (migration 0070): swap pairs and local ⇄ USD move fees for NAD, ZMW, MZN, LSL, SZL, MWK, AOA; Yellow Card and local wallets follow `LOCAL_WALLET_COUNTRIES`.
 - [x] **Failover**: when Yellow Card is down, top-up / withdrawal errors list the other live providers in the customer's country (`code: provider_unavailable`).

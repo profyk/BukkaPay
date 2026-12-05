@@ -41,7 +41,7 @@ export default function CardTopUpsPage() {
 
   return (
     <Page title="Card top-ups & safeguarding"
-      subtitle="Card money in across Southern Africa (Stitch in South Africa, DPO Pay in Botswana and the region), and the trust accounts at Access Bank and Ecobank that hold customer money 1:1.">
+      subtitle="Card money in across Southern Africa (Stitch in South Africa, DPO Pay in Botswana and the region), and the trust accounts that hold customer money 1:1: Access Bank in Southern Africa, Ecobank in West and East Africa.">
       <Section title="Card top-ups" actions={
         <div className="flex flex-wrap gap-2">
           {STATUSES.map((s) => (

@@ -137,7 +137,7 @@ class Settings(BaseSettings):
     card_topup_hold_hours_new_card: int = Field(default=72, alias="CARD_TOPUP_HOLD_HOURS_NEW_CARD")
     card_topup_hold_hours: int = Field(default=24, alias="CARD_TOPUP_HOLD_HOURS")
     # Local-currency sub-wallets per country, "CC:CCY,…". Add a country only once its safeguarding
-    # (trust) account is open at the custodian bank (Access Bank, or Ecobank in Zimbabwe and Malawi).
+    # (trust) account is open at the custodian bank (Access Bank in Southern Africa, Ecobank in West/East Africa).
     local_wallet_countries: str = Field(default="ZA:ZAR,BW:BWP", alias="LOCAL_WALLET_COUNTRIES")
 
     # Rain (Visa card issuing, USDC collateral). mode: sandbox (simulated cards, refused in

@@ -1,10 +1,11 @@
-"""Safeguarding banks across Southern Africa: Access Bank and Ecobank.
+"""Safeguarding banks: Access Bank for Southern Africa, Ecobank for West and East Africa.
 
 Role
   Each country's customer money sits 1:1 in a segregated trust account at a licensed bank, registered as
   that country's custodian (Admin → Network → Custodians):
     Access Bank   South Africa, Botswana, Namibia, Zambia, Mozambique, Angola  (migration 0068, primary)
-    Ecobank       Zimbabwe, Malawi (primary); Zambia, Mozambique (backup)       (migration 0069)
+    Ecobank       West Africa (NG, GH, CFA countries, GN, SL, LR, GM, CV) and
+                  East Africa (KE, UG, TZ, RW, BI, SS)                         (migration 0069, primary)
   Both start as `prospect` / `pending` and are activated country by country once the trust account is open.
   Card and bank top-ups settle from the acquirer (Stitch, DPO Pay) into the trust account;
   app.payments.card_topup.record_settlement moves them from the acquirer clearing account into

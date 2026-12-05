@@ -1,7 +1,7 @@
 # Card top-ups and safeguarding across Southern Africa
 
-Owner's decision (2026-12-05): **Access Bank** and **Ecobank** are the safeguarding banks (trust accounts)
-across Southern Africa (Ecobank primary in Zimbabwe and Malawi, backup in Zambia and Mozambique); **Stitch** is the South African PSP (Instant EFT and cards); **DPO Pay** takes card top-ups in
+Owner's decision (2026-12-05): **Access Bank** is the safeguarding bank (trust accounts) for Southern Africa
+and **Ecobank** for West and East Africa (each where it's strongest); **Stitch** is the South African PSP (Instant EFT and cards); **DPO Pay** takes card top-ups in
 Botswana and the rest of the region; **Yellow Card** stays for USD custody, FX and cross-border;
 **Rain** stays the card issuer.
 
@@ -12,11 +12,15 @@ Botswana and the rest of the region; **Yellow Card** stays for USD custody, FX a
 | South Africa | Access Bank South Africa | Stitch Instant EFT | Stitch | ZAR |
 | Botswana | Access Bank Botswana | Yellow Card (bank / mobile money) | DPO Pay | BWP |
 | Namibia | Access Bank Namibia | (PSP to sign) | DPO Pay | USD until NAD wallets open |
-| Zambia | Access Bank Zambia (Ecobank backup) | (Onafriq / Cellulant to sign) | DPO Pay | USD until ZMW wallets open |
-| Mozambique | Access Bank Mozambique (Ecobank backup) | (PSP to sign) | DPO Pay | USD until MZN wallets open |
-| Malawi | Ecobank Malawi | (PSP to sign) | DPO Pay | USD until MWK wallets open |
+| Zambia | Access Bank Zambia | (Onafriq / Cellulant to sign) | DPO Pay | USD until ZMW wallets open |
+| Mozambique | Access Bank Mozambique | (PSP to sign) | DPO Pay | USD until MZN wallets open |
+| Malawi | (bank to sign: no Access Bank) | (PSP to sign) | DPO Pay | USD until MWK wallets open |
 | Lesotho, Eswatini, Angola | (bank to sign; Access in Angola) | (PSP to sign) | DPO Pay | USD |
-| Zimbabwe | Ecobank Zimbabwe | Paynow | Paynow (card on Paynow's page) | USD |
+| Zimbabwe | (bank to sign: no Access Bank) | Paynow | Paynow (card on Paynow's page) | USD |
+
+**West and East Africa (Ecobank):** Nigeria, Ghana, Côte d'Ivoire, Senegal, Benin, Togo, Burkina Faso, Mali,
+Niger, Guinea-Bissau, Guinea, Sierra Leone, Liberia, Gambia, Cabo Verde; Kenya, Uganda, Tanzania, Rwanda,
+Burundi, South Sudan (migration 0069, `prospect` until each trust account is open and the country unlocked).
 
 A country gets a local-currency wallet only when its trust account is open:
 `LOCAL_WALLET_COUNTRIES=ZA:ZAR,BW:BWP` today; add `NA:NAD`, `ZM:ZMW`, `MZ:MZN` as each opens. Until then

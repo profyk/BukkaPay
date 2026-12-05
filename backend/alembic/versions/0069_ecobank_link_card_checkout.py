@@ -1,8 +1,10 @@
-"""Ecobank as a safeguarding bank, and live card checkout on payment links.
+"""Ecobank as the safeguarding bank for West and East Africa, and live card checkout on payment links.
 
-* Ecobank custodians (`prospect`, country link `pending`): primary in Zimbabwe and Malawi (no Access Bank
-  there), backup next to Access Bank in Zambia and Mozambique. Confirm each country with Ecobank before
-  activating.
+* Ecobank custodians (`prospect`, country link `pending` primary): West Africa (Nigeria, Ghana, the
+  West African CFA countries, Guinea, Sierra Leone, Liberia, Gambia, Cabo Verde) and East Africa (Kenya,
+  Uganda, Tanzania, Rwanda, Burundi, South Sudan). Access Bank stays the safeguarding bank for Southern
+  Africa (migration 0068). Confirm each country with Ecobank before activating; activation also needs the
+  country unlocked (Africa rollout readiness).
 * link_checkouts.redirect_url: the acquirer's hosted card page for payment-link card payments.
 
 Revision ID: 0069_ecobank_link_card_checkout
@@ -22,10 +24,19 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 ECOBANK = {  # country: (name, local currency, role)
-    "ZW": ("Ecobank Zimbabwe", "USD", "primary"),
-    "MW": ("Ecobank Malawi", "MWK", "primary"),
-    "ZM": ("Ecobank Zambia", "ZMW", "backup"),
-    "MZ": ("Ecobank Mozambique", "MZN", "backup"),
+    # West Africa
+    "NG": ("Ecobank Nigeria", "NGN", "primary"), "GH": ("Ecobank Ghana", "GHS", "primary"),
+    "CI": ("Ecobank Côte d'Ivoire", "XOF", "primary"), "SN": ("Ecobank Senegal", "XOF", "primary"),
+    "BJ": ("Ecobank Benin", "XOF", "primary"), "TG": ("Ecobank Togo", "XOF", "primary"),
+    "BF": ("Ecobank Burkina Faso", "XOF", "primary"), "ML": ("Ecobank Mali", "XOF", "primary"),
+    "NE": ("Ecobank Niger", "XOF", "primary"), "GW": ("Ecobank Guinea-Bissau", "XOF", "primary"),
+    "GN": ("Ecobank Guinea", "GNF", "primary"), "SL": ("Ecobank Sierra Leone", "SLE", "primary"),
+    "LR": ("Ecobank Liberia", "LRD", "primary"), "GM": ("Ecobank Gambia", "GMD", "primary"),
+    "CV": ("Ecobank Cabo Verde", "CVE", "primary"),
+    # East Africa
+    "KE": ("Ecobank Kenya", "KES", "primary"), "UG": ("Ecobank Uganda", "UGX", "primary"),
+    "TZ": ("Ecobank Tanzania", "TZS", "primary"), "RW": ("Ecobank Rwanda", "RWF", "primary"),
+    "BI": ("Ecobank Burundi", "BIF", "primary"), "SS": ("Ecobank South Sudan", "SSP", "primary"),
 }
 
 
