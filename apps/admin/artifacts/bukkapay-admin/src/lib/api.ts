@@ -18,6 +18,12 @@ api.interceptors.request.use(
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    // One idempotency key per admin action, so a double click or a network retry can't do it twice.
+    // A danger-code retry sends a fresh key (the first attempt was refused, so nothing happened).
+    const method = (config.method ?? "get").toLowerCase();
+    if (config.headers && method !== "get" && !config.headers["Idempotency-Key"]) {
+      config.headers["Idempotency-Key"] = (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
+    }
     return config;
   },
   (error) => Promise.reject(error)
@@ -42,6 +48,7 @@ api.interceptors.response.use(
           ...error.config,
           headers: {
             ...error.config.headers,
+            "Idempotency-Key": globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`,
             "X-Danger-Code": answer.code,
             // Headers are Latin-1 only; the API decodes this.
             "X-Danger-Reason": encodeURIComponent(answer.reason),

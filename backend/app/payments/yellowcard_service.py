@@ -61,9 +61,16 @@ async def _notify(db: AsyncSession, user_id, ok: bool, title: str, message: str,
 
 PROVIDER = "yellowcard"
 CENT = Decimal("0.01")
-# Country → payout / deposit currency on Yellow Card.
+# Country → payout / deposit currency on Yellow Card: the customer's local wallet currency
+# (LOCAL_WALLET_COUNTRIES). Whether Yellow Card is usable there is decided by its country coverage
+# (Admin → Network → Providers), so new Southern African countries switch on without code changes.
 LOCAL = {"ZA": "ZAR", "BW": "BWP"}
 CHANNELS = {"ZA": ("bank",), "BW": ("bank", "momo")}
+DEFAULT_CHANNELS = ("bank", "momo")  # elsewhere in the region mobile money is the main rail
+
+
+def _channels(country: str) -> tuple[str, ...]:
+    return CHANNELS.get(country, DEFAULT_CHANNELS)
 
 
 def _q(x: Decimal) -> Decimal:
@@ -71,8 +78,10 @@ def _q(x: Decimal) -> Decimal:
 
 
 def _local_currency(user: User) -> tuple[str, str]:
+    from app.wallets import provisioning
+
     country = (user.residence_country or "").upper()
-    ccy = LOCAL.get(country)
+    ccy = provisioning.local_currency_for(country)
     if not ccy:
         raise ApiError("Bank top-ups and withdrawals aren't available in your country yet", status_code=403)
     return country, ccy
@@ -100,7 +109,7 @@ async def start_topup(db: AsyncSession, user_id, *, amount: str, channel: str = 
                       momo_number: str | None = None, network_id: str | None = None) -> dict:
     user = await _user(db, user_id)
     country, local = _local_currency(user)
-    if channel not in CHANNELS[country]:
+    if channel not in _channels(country):
         raise ApiError(f"{channel} top-ups aren't available in your country")
     capability = "collect_mobile_money" if channel == "momo" else "collect_bank"
     await banking.require_live(db, provider=PROVIDER, country=country, capability=capability, currency=local)
@@ -125,7 +134,9 @@ async def start_topup(db: AsyncSession, user_id, *, amount: str, channel: str = 
             channel_id=None, customer_uid=str(user.id), source=source,
             redirect_url=get_settings().yellowcard_redirect_url if country == "ZA" else None)
     except yc.YellowCardUnavailable as e:
-        raise ApiError(str(e), status_code=503) from e
+        # Failover: point the customer at the other live top-up options in their country (card, Stitch, Paynow).
+        raise await banking.unavailable(db, country=country, failed_provider=PROVIDER, bucket="topUp",
+                                        message=f"Yellow Card is unavailable right now ({e}).") from e
     except yc.YellowCardError as e:
         raise ApiError(f"Yellow Card couldn't start the top-up: {e}", status_code=502) from e
 
@@ -220,7 +231,7 @@ async def start_withdrawal(db: AsyncSession, user_id, *, wallet_id: str, amount:
 
     user = await _user(db, user_id)
     country, local = _local_currency(user)
-    if channel not in CHANNELS[country]:
+    if channel not in _channels(country):
         raise ApiError(f"{channel} withdrawals aren't available in your country")
     capability = "payout_mobile_money" if channel == "momo" else "payout_bank"
     await banking.require_live(db, provider=PROVIDER, country=country, capability=capability, currency=local)
@@ -242,7 +253,8 @@ async def start_withdrawal(db: AsyncSession, user_id, *, wallet_id: str, amount:
     try:
         q = await quote_withdrawal(db, user, wallet, payout_amount)
     except yc.YellowCardUnavailable as e:
-        raise ApiError(str(e), status_code=503) from e
+        raise await banking.unavailable(db, country=country, failed_provider=PROVIDER, bucket="withdraw",
+                                        message=f"Yellow Card withdrawals are unavailable right now ({e}).") from e
     total = q["debit"] + q["fee"]
     if wallet.balance < total:
         raise ApiError(f"Insufficient balance: you need {wallet.currency} {total}", status_code=409)

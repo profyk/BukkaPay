@@ -131,3 +131,19 @@ async def require_live(db: AsyncSession, *, provider: str, country: str | None, 
     if (coverage.status != "live" or prov.status != "active" or capability not in (coverage.capabilities or [])
             or (currencies and currency.upper() not in currencies)):
         raise ApiError(f"{what} through this bank aren't available in your country yet", status_code=403)
+
+
+async def unavailable(db: AsyncSession, *, country: str | None, failed_provider: str, bucket: str,
+                      message: str) -> ApiError:
+    """Failover answer when a provider is down: a 503 that lists the other providers live in the customer's
+    country for the same job (bucket "topUp" or "withdraw"), so the app offers them instead of a dead end."""
+    alternatives = []
+    if country:
+        opts = await options(db, country)
+        alternatives = [{"provider": o["provider"], "name": o["name"], "method": o["method"], "route": o["route"]}
+                        for o in opts.get(bucket, []) if o["status"] == "available" and o["provider"] != failed_provider]
+    err = ApiError(message + (" You can use " + ", ".join(sorted({a["name"] for a in alternatives})) + " instead."
+                              if alternatives else ""), status_code=503)
+    err.code = "provider_unavailable"
+    err.extra = {"alternatives": alternatives}
+    return err

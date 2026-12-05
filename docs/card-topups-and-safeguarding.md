@@ -1,7 +1,7 @@
 # Card top-ups and safeguarding across Southern Africa
 
-Owner's decision (2026-12-05): **Access Bank** is the safeguarding bank (trust accounts) across Southern
-Africa; **Stitch** is the South African PSP (Instant EFT and cards); **DPO Pay** takes card top-ups in
+Owner's decision (2026-12-05): **Access Bank** and **Ecobank** are the safeguarding banks (trust accounts)
+across Southern Africa (Ecobank primary in Zimbabwe and Malawi, backup in Zambia and Mozambique); **Stitch** is the South African PSP (Instant EFT and cards); **DPO Pay** takes card top-ups in
 Botswana and the rest of the region; **Yellow Card** stays for USD custody, FX and cross-border;
 **Rain** stays the card issuer.
 
@@ -12,14 +12,24 @@ Botswana and the rest of the region; **Yellow Card** stays for USD custody, FX a
 | South Africa | Access Bank South Africa | Stitch Instant EFT | Stitch | ZAR |
 | Botswana | Access Bank Botswana | Yellow Card (bank / mobile money) | DPO Pay | BWP |
 | Namibia | Access Bank Namibia | (PSP to sign) | DPO Pay | USD until NAD wallets open |
-| Zambia | Access Bank Zambia | (Onafriq / Cellulant to sign) | DPO Pay | USD until ZMW wallets open |
-| Mozambique | Access Bank Mozambique | (PSP to sign) | DPO Pay | USD until MZN wallets open |
-| Lesotho, Eswatini, Malawi, Angola | (bank to sign; Access in Angola) | (PSP to sign) | DPO Pay | USD |
-| Zimbabwe | (bank to sign) | Paynow | Paynow (card on Paynow's page) | USD |
+| Zambia | Access Bank Zambia (Ecobank backup) | (Onafriq / Cellulant to sign) | DPO Pay | USD until ZMW wallets open |
+| Mozambique | Access Bank Mozambique (Ecobank backup) | (PSP to sign) | DPO Pay | USD until MZN wallets open |
+| Malawi | Ecobank Malawi | (PSP to sign) | DPO Pay | USD until MWK wallets open |
+| Lesotho, Eswatini, Angola | (bank to sign; Access in Angola) | (PSP to sign) | DPO Pay | USD |
+| Zimbabwe | Ecobank Zimbabwe | Paynow | Paynow (card on Paynow's page) | USD |
 
 A country gets a local-currency wallet only when its trust account is open:
 `LOCAL_WALLET_COUNTRIES=ZA:ZAR,BW:BWP` today; add `NA:NAD`, `ZM:ZMW`, `MZ:MZN` as each opens. Until then
 card top-ups there go to the USD core wallet.
+
+## Card payments on payment links and invoices
+
+The same acquirers take card payments on the public pay page (pay.bukkapay.com) for personal and merchant
+links. `ACQUIRER_ENV=live` (with `CARD_TOPUP_MODE=live`): the link owner's country picks the acquirer, the
+link's currency must be one it takes, and its coverage must be live. The payer goes to the acquirer's page,
+comes back to `pay.bukkapay.com/<link>?checkout=CHK-…`, and the payment is booked only after we confirm it
+with the acquirer (`/api/webhooks/acquirer/{acquirer}` only triggers that check). The money waits in the same
+`clearing:<acquirer>:<CCY>` account as card top-ups, so one settlement statement clears both.
 
 ## Card top-up flow
 
@@ -82,9 +92,13 @@ custodian without a statement in 36 hours.
 4. Admin → Network → Providers: provider `active`, the country's coverage `live`.
 5. Set the card fee: an admin fee rule for product `deposit`, method `card` (acquirer cost is usually 2.5–3.5%).
 
+## Admin console
+
+Treasury & Finance → **Card Top-ups & Banks**: the review queue (credit / refund), chargebacks, recording
+acquirer settlements, and each safeguarding bank's daily statement balance.
+
 ## Not built yet
 
 - Stitch card API (vendor docs needed). Stitch Instant EFT works (`STITCH_WALLET_RAILS=true`).
-- Access Bank statement API (host-to-host): statements are recorded by hand until then.
+- Access Bank / Ecobank statement APIs (host-to-host): statements are recorded by hand until then.
 - Saved cards / one-tap repeat top-ups (needs acquirer tokenisation).
-- Admin console screens for card top-up review and settlements (the API is there).

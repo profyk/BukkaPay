@@ -1,7 +1,8 @@
 import hashlib
 from decimal import Decimal
 
-SUPPORTED_CURRENCIES = ("USD", "ZAR", "BWP")
+# USD everywhere, plus Southern Africa's local currencies (wallets open per country: LOCAL_WALLET_COUNTRIES).
+SUPPORTED_CURRENCIES = ("USD", "ZAR", "BWP", "NAD", "ZMW", "MZN", "LSL", "SZL", "MWK", "AOA")
 
 
 def is_supported_currency(code: str | None) -> bool:

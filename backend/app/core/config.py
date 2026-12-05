@@ -121,6 +121,8 @@ class Settings(BaseSettings):
     # Stitch, Botswana and the rest of Southern Africa through DPO Pay. mode: off | sandbox (refused in
     # production) | live. Each provider also needs its country coverage `live` in Admin → Network → Providers.
     card_topup_mode: str = Field(default="off", alias="CARD_TOPUP_MODE")
+    # true: money routes refuse requests without an Idempotency-Key (428). Off until old app versions are gone.
+    idempotency_required: bool = Field(default=False, alias="IDEMPOTENCY_REQUIRED")
     dpo_company_token: str | None = Field(default=None, alias="DPO_COMPANY_TOKEN")
     dpo_service_type: str | None = Field(default=None, alias="DPO_SERVICE_TYPE")  # DPO service id for wallet top-ups
     dpo_api_base: str = Field(default="https://secure.3gdirectpay.com", alias="DPO_API_BASE")
@@ -135,7 +137,7 @@ class Settings(BaseSettings):
     card_topup_hold_hours_new_card: int = Field(default=72, alias="CARD_TOPUP_HOLD_HOURS_NEW_CARD")
     card_topup_hold_hours: int = Field(default=24, alias="CARD_TOPUP_HOLD_HOURS")
     # Local-currency sub-wallets per country, "CC:CCY,…". Add a country only once its safeguarding
-    # (trust) account is open at the custodian bank (Access Bank across Southern Africa).
+    # (trust) account is open at the custodian bank (Access Bank, or Ecobank in Zimbabwe and Malawi).
     local_wallet_countries: str = Field(default="ZA:ZAR,BW:BWP", alias="LOCAL_WALLET_COUNTRIES")
 
     # Rain (Visa card issuing, USDC collateral). mode: sandbox (simulated cards, refused in

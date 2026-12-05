@@ -32,7 +32,9 @@ def _to_response(link, *, invoice=None, payments=None, sender_name=None, directi
     payload.payment_url = payment_link_service.payment_url(link.id)
     from app.payments import acquiring
 
-    payload.card_checkout = acquiring.available() and link.destination != "bank" and link.merchant_id is None
+    # Cards for personal and merchant links alike (merchant links settle to the merchant, less its fee).
+    payload.card_checkout = (acquiring.available() and link.destination != "bank"
+                             and acquiring.currency_supported(link.currency))
     payload.card_checkout_mode = acquiring.mode() if payload.card_checkout else None
     return payload
 
@@ -98,23 +100,40 @@ async def start_card_checkout(link_id: str, body: CheckoutIn, db: AsyncSession =
     link = await payment_link_service.get_payment_link(db, link_id)
     if link is None:
         raise ApiError("Payment link not found", status_code=404)
-    if link.destination == "bank" or link.merchant_id is not None:
+    if link.destination == "bank":
         raise ApiError("This link can't be paid by card", status_code=409)
     link = await payment_link_service.lock_link(db, link.id)
     amount = payment_link_service.validate_link_amount(link, body.amount)
     co = await acquiring.start(db, link, amount, payer_name=body.payer_name, payer_email=body.payer_email)
-    return {"reference": co.reference, "amount": str(co.amount), "currency": co.currency, "mode": co.provider,
-            "redirectUrl": None, "status": co.status}
+    return {"reference": co.reference, "amount": str(co.amount), "currency": co.currency,
+            "mode": "live" if co.redirect_url else co.provider, "redirectUrl": co.redirect_url, "status": co.status}
 
 
 @router.get("/payment-links/{link_id}/checkout/{reference}")
 async def card_checkout_status(link_id: str, reference: str, db: AsyncSession = Depends(get_db)) -> dict:
     from app.models.payment_link import LinkCheckout
+    from app.payments import acquiring
 
     co = (await db.execute(select(LinkCheckout).where(LinkCheckout.reference == reference))).scalar_one_or_none()
     if co is None or str(co.payment_link_id) != link_id:
         raise ApiError("Checkout not found", status_code=404)
+    if co.status == "pending" and co.redirect_url:
+        await acquiring.refresh_live(db, reference)  # the payer is back from the card page: ask the acquirer
+        await db.refresh(co)
     return {"reference": co.reference, "status": co.status, "amount": str(co.amount), "currency": co.currency}
+
+
+@router.post("/webhooks/acquirer/{acquirer}", dependencies=[Depends(rate_limit("acquirer-hook", 600, 60))])
+async def acquirer_notification(acquirer: str, ref: str = "", db: AsyncSession = Depends(get_db)) -> dict:
+    """Live acquirers (Stitch, DPO Pay): a notification only triggers a server-side check of our own checkout."""
+    from app.integrations import card_acquirers
+    from app.payments import acquiring
+
+    if acquirer not in set(card_acquirers.COUNTRY_ACQUIRER.values()):
+        raise ApiError("Not found", status_code=404)
+    if not ref.startswith("CHK-"):
+        return {"status": "ignored"}
+    return {"status": await acquiring.refresh_live(db, ref)}
 
 
 @router.post("/dev/payment-links/checkout/{reference}/simulate")

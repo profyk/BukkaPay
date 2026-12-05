@@ -118,10 +118,16 @@ and secret detection.
 - [x] **Access Bank as safeguarding bank**: custodians + country links seeded (ZA, BW, NA, ZM, MZ, AO); proof of reserve and treasury check count the trust accounts; overdue-statement alert; acquirer settlements post into `treasury:local_bank`.
 - [x] Stitch Instant EFT can come back for South Africa (`STITCH_WALLET_RAILS=true`); local-wallet countries configurable (`LOCAL_WALLET_COUNTRIES`).
 - [x] App: card option on Add money (KYC prompt, limits, fee, hold explained, sandbox simulate).
-- [ ] **Run the backend tests** (`pytest tests/test_card_topup.py`) — written but not run (no Postgres/Python deps in the build environment).
+- [ ] **Run the backend tests** (full suite, incl. `tests/test_card_topup.py`) — written but not run (no Postgres/Python deps in the build environment).
 - [ ] Contracts: Access Bank trust accounts (start with SA or BW); DPO Pay merchant account; Stitch card acquiring.
 - [ ] Stitch card API adapter (`StitchCardAcquirer`, TODO(vendor-docs)); Access Bank statement API.
-- [ ] Admin console screens for card top-up review, chargebacks and settlements (API ready).
+- [x] Admin console: **Card Top-ups & Banks** (review queue, chargebacks, settlements, bank statements); every admin action sends an Idempotency-Key (gap E5).
+- [x] **Ecobank** as safeguarding bank (migration 0069): primary in Zimbabwe and Malawi, backup in Zambia and Mozambique. Custody checks count all safeguarding banks.
+- [x] **Card payments on payment links and invoices** through the same acquirers (`ACQUIRER_ENV=live`), personal and merchant links; pay page returns and confirms.
+- [x] **Southern Africa currencies** (migration 0070): swap pairs and local ⇄ USD move fees for NAD, ZMW, MZN, LSL, SZL, MWK, AOA; Yellow Card and local wallets follow `LOCAL_WALLET_COUNTRIES`.
+- [x] **Failover**: when Yellow Card is down, top-up / withdrawal errors list the other live providers in the customer's country (`code: provider_unavailable`).
+- [x] **Idempotency**: the customer app sends a key on every money request; `IDEMPOTENCY_REQUIRED=true` makes money routes refuse requests without one (switch on once old app versions are gone).
+- [x] **Load test**: `loadtest/money-paths.k6.js` (staging only).
 - [ ] Set the card fee rule (`deposit`, method `card`).
 
 ## To do

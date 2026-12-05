@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 LAUNCH_CURRENCIES = ("ZAR", "USD", "BWP")
+# Southern Africa next, as each country's trust account opens (SYS_* accounts are created on first use).
+REGION_CURRENCIES = ("NAD", "ZMW", "MZN", "LSL", "SZL", "MWK", "AOA")
 
 
 @dataclass(frozen=True)

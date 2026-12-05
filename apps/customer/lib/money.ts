@@ -7,15 +7,17 @@
  */
 import { API_BASE } from "./config";
 import { getAuthHeader } from "./auth";
-import { newIdempotencyKey } from "./api";
+import { newIdempotencyKey, requestKey } from "./api";
 
 export type Bank = { id: string; name: string };
 export type MoneyError = Error & { code?: string; balance?: string; needed?: string; currency?: string };
 
 async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  // Every money request carries an Idempotency-Key, so a double tap or a retried request runs once.
+  const key = headers["Idempotency-Key"] ? {} : requestKey(method, path, body);
   const res = await fetch(API_BASE + path, {
     method,
-    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers, ...(await getAuthHeader()) },
+    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...key, ...headers, ...(await getAuthHeader()) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));

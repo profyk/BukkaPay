@@ -149,7 +149,9 @@ async def snapshot(db: AsyncSession) -> Snapshot:
         yellowcard[ccy] = bal if bal is not None else await _book(db, "SYS_TREASURY_YELLOWCARD_FLOAT", ccy)
     bank: dict[str, Decimal] = {}
     for ccy in sorted(c for c in liabilities if c != "USD"):
-        bal = await _snapshot_balance(db, "%access bank%", ccy)  # the trust account's statement balance
+        from app.integrations import access_bank
+
+        bal = await access_bank.bank_balance(db, ccy)  # trust accounts' statements (Access Bank, Ecobank)
         sources[f"bank:{ccy}"] = "provider" if bal is not None else "ledger"
         bank[ccy] = bal if bal is not None else await _book(db, "SYS_TREASURY_LOCAL_BANK", ccy)
     source = "provider" if all(v == "provider" for v in sources.values()) else "ledger"

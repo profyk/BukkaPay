@@ -28,8 +28,22 @@ FEES = [
     ("withdrawal", "ZA", "ZAR", "0", "10.00"), ("withdrawal", "ZA", "USD", "0", "0.60"),
     ("withdrawal", "BW", "BWP", "0", "8.00"), ("withdrawal", "BW", "USD", "0", "0.60"),
     ("withdrawal", "ZW", "USD", "0", "1.00"),
+    # Southern Africa: moving between the local and USD wallets, same 2% as South Africa / Botswana.
+    ("move_lb_to_ib", "NA", "NAD", "2.0", "0"), ("move_ib_to_lb", "NA", "USD", "2.0", "0"),
+    ("move_lb_to_ib", "ZM", "ZMW", "2.0", "0"), ("move_ib_to_lb", "ZM", "USD", "2.0", "0"),
+    ("move_lb_to_ib", "MZ", "MZN", "2.0", "0"), ("move_ib_to_lb", "MZ", "USD", "2.0", "0"),
+    ("move_lb_to_ib", "LS", "LSL", "2.0", "0"), ("move_ib_to_lb", "LS", "USD", "2.0", "0"),
+    ("move_lb_to_ib", "SZ", "SZL", "2.0", "0"), ("move_ib_to_lb", "SZ", "USD", "2.0", "0"),
+    ("move_lb_to_ib", "MW", "MWK", "2.0", "0"), ("move_ib_to_lb", "MW", "USD", "2.0", "0"),
+    ("move_lb_to_ib", "AO", "AOA", "2.0", "0"), ("move_ib_to_lb", "AO", "USD", "2.0", "0"),
 ]
 PAIRS = [("ZAR", "USD"), ("USD", "ZAR"), ("BWP", "USD"), ("USD", "BWP"), ("ZAR", "BWP"), ("BWP", "ZAR")]
+# Southern Africa: every local currency both ways with USD, and the rand-linked currencies (NAD, LSL, SZL,
+# pegged 1:1) with ZAR, so local wallets can swap, move to USD and receive from South Africa.
+REGION = ["NAD", "ZMW", "MZN", "LSL", "SZL", "MWK", "AOA"]
+PAIRS += [(c, "USD") for c in REGION] + [("USD", c) for c in ("LSL", "SZL", "AOA")]
+PAIRS += [(c, "ZAR") for c in ("NAD", "LSL", "SZL")] + [("ZAR", c) for c in ("LSL", "SZL")]
+PAIRS += [("BWP", c) for c in ("NAD", "ZMW")] + [(c, "BWP") for c in ("NAD", "ZMW")]
 PAYOUT_CCYS = ["ZMW", "NAD", "MZN", "MWK", "KES", "UGX", "TZS", "GHS", "NGN"]
 COVERAGE = [
     ("ZA", '["collect_bank", "payout_bank"]', '["ZAR"]'),

@@ -38,6 +38,22 @@ SKIP_PREFIXES = (
 )
 
 
+# Money routes that must carry an Idempotency-Key once IDEMPOTENCY_REQUIRED=true (switch it on after the app
+# versions that send keys on every request are the only ones in use; older apps get a clear "update" answer).
+REQUIRED_PREFIXES = (
+    "/api/transfer", "/api/transfers/", "/api/wallets/move", "/api/wallet/withdraw", "/api/wallet/topup",
+    "/api/swap", "/api/payouts/", "/api/claim-payments", "/api/agents/", "/api/merchants/", "/api/trade/",
+    "/api/payment-links/", "/api/payment-requests/", "/api/admin/",
+)
+
+
+def _key_required(path: str) -> bool:
+    from app.core.config import get_settings
+
+    return (get_settings().idempotency_required and path.startswith(REQUIRED_PREFIXES)
+            and not path.startswith(SKIP_PREFIXES))
+
+
 def _h(*parts: bytes) -> str:
     d = hashlib.sha256()
     for p in parts:
@@ -64,6 +80,9 @@ class IdempotencyMiddleware:
         path = scope.get("path", "")
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         key = headers.get(b"idempotency-key", b"").strip()
+        if not key and _key_required(path):
+            return await _send_json(send, 428, {"error": "Please update the app: this payment needs an Idempotency-Key",
+                                                "code": "idempotency_key_required"})
         if not key or not path.startswith(("/api/", "/webhooks/")) or path.startswith(SKIP_PREFIXES):
             return await self.app(scope, receive, send)
         if len(key) > 200:

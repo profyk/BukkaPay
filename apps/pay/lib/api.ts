@@ -45,7 +45,9 @@ export const money = (ccy: string, v: string | number | null | undefined) => {
 export function safeRedirect(url: string) {
   try {
     const u = new URL(url);
-    const ok = u.protocol === "https:" && (/(^|\.)stitch\.money$/.test(u.hostname) || /(^|\.)bukkapay\.com$/.test(u.hostname));
+    // Allow-listed payment pages only: Stitch (South Africa), DPO Pay (Southern Africa card acquirer), BukkaPay.
+    const ok = u.protocol === "https:" && (/(^|\.)stitch\.money$/.test(u.hostname) || /(^|\.)bukkapay\.com$/.test(u.hostname)
+      || /(^|\.)3gdirectpay\.com$/.test(u.hostname) || /(^|\.)dpopay\.com$/.test(u.hostname));
     if (ok) window.location.assign(u.toString());
     else throw new Error("unexpected redirect");
   } catch {

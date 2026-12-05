@@ -213,3 +213,30 @@ def test_country_routing():
     assert all(acq.acquirer_for(c) == "dpo" for c in ("BW", "NA", "ZM", "MZ", "LS", "SZ", "MW", "AO"))
     assert acq.acquirer_for("KE") is None
 
+
+
+async def test_payment_link_paid_by_card_through_the_live_acquirer(client: AsyncClient, card_rails, monkeypatch):
+    """ACQUIRER_ENV=live: the link owner's country picks the acquirer (DPO Pay for Botswana); the payer goes to
+    the acquirer's page and the payment is booked only after we confirm it with the acquirer."""
+    monkeypatch.setattr(get_settings(), "acquirer_env", "live")
+    monkeypatch.setattr(acq, "mode", lambda: "live")
+    monkeypatch.setattr(acq, "client", lambda code: acq.SandboxAcquirer())
+    owner = await _bw_user(client)
+    r = await client.post("/api/payment-links", json={"amount": "150.00", "currency": "BWP", "description": "Catering"},
+                          headers=owner["headers"])
+    assert r.status_code == 201, r.text
+    link = r.json()
+    assert link["cardCheckout"] is True
+    r = await client.post(f"/api/payment-links/{link['id']}/checkout",
+                          json={"payerName": "Neo Dube", "payerEmail": "neo@example.com"})
+    assert r.status_code == 201, r.text
+    ref = r.json()["reference"]
+    assert r.json()["redirectUrl"] and r.json()["mode"] == "live"
+    # Not paid yet.
+    assert (await client.get(f"/api/payment-links/{link['id']}/checkout/{ref}")).json()["status"] == "pending"
+    await acq.SandboxAcquirer.set_result(ref, status="paid", amount="150.00", currency="BWP", holderName="Neo Dube",
+                                         last4="1111")
+    # The notification only triggers our own check; then the status call sees it booked once.
+    assert (await client.post(f"/api/webhooks/acquirer/dpo?ref={ref}")).json()["status"] == "completed"
+    assert (await client.get(f"/api/payment-links/{link['id']}/checkout/{ref}")).json()["status"] == "completed"
+    assert (await _wallet(owner["id"], "BWP")).balance == Decimal("150.00")

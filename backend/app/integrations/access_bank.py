@@ -1,44 +1,57 @@
-"""Access Bank: the safeguarding (trust account) bank across Southern Africa.
+"""Safeguarding banks across Southern Africa: Access Bank and Ecobank.
 
 Role
-  Each country's customer money sits 1:1 in a segregated trust account at the local Access Bank
-  subsidiary (South Africa, Botswana, Namibia, Zambia, Mozambique, Angola), registered as that country's
-  primary custodian (Admin → Network → Custodians; seeded by migration 0068 as `prospect` / `pending`).
-  Card and bank top-ups settle from the acquirer (Stitch, DPO Pay) straight into that trust account;
+  Each country's customer money sits 1:1 in a segregated trust account at a licensed bank, registered as
+  that country's custodian (Admin → Network → Custodians):
+    Access Bank   South Africa, Botswana, Namibia, Zambia, Mozambique, Angola  (migration 0068, primary)
+    Ecobank       Zimbabwe, Malawi (primary); Zambia, Mozambique (backup)       (migration 0069)
+  Both start as `prospect` / `pending` and are activated country by country once the trust account is open.
+  Card and bank top-ups settle from the acquirer (Stitch, DPO Pay) into the trust account;
   app.payments.card_topup.record_settlement moves them from the acquirer clearing account into
   treasury:local_bank:<CCY>.
 
 Proof of reserve
-  The trust account's balance comes from the bank: today a daily statement recorded in
-  Admin → Treasury (POST /api/admin/treasury/custodian-balances, source "statement"); later Access Bank's
-  host-to-host / API statement feed (ACCESS_BANK_MODE=api, TODO(vendor-docs): Access Bank's corporate
-  API docs and credentials come with the account agreement). app.ledger.reserves and
-  app.services.treasury_sync compare it with what customers are owed in that currency.
-
-This module flags trust accounts whose statement is overdue, so proof of reserve never silently relies
-on an old number.
+  The trust account balance comes from the bank: today a daily statement recorded in Admin → Treasury
+  (POST /api/admin/treasury/custodian-balances, source "statement"); later each bank's host-to-host /
+  API statement feed (TODO(vendor-docs): Access Bank and Ecobank corporate API docs come with the account
+  agreement; Ecobank publishes a developer portal). app.ledger.reserves and app.services.treasury_sync
+  compare it with what customers are owed in that currency.
 """
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ledger import CustodianBalanceSnapshot
 from app.models.platform import Custodian
 
-NAME_LIKE = "access bank%"
-STATEMENT_MAX_AGE = timedelta(hours=36)  # a daily statement, with a day's slack for weekends' first day
+BANK_NAMES = ("access bank%", "ecobank%")
+NAME_LIKE = BANK_NAMES[0]  # kept for callers of the first version
+STATEMENT_MAX_AGE = timedelta(hours=36)  # a daily statement, with a day's slack
 
 
 async def custodians(db: AsyncSession) -> list[Custodian]:
-    return list((await db.execute(select(Custodian).where(Custodian.name.ilike(NAME_LIKE))
-                                  .order_by(Custodian.country_code))).scalars())
+    return list((await db.execute(select(Custodian).where(or_(*[Custodian.name.ilike(n) for n in BANK_NAMES]))
+                                  .order_by(Custodian.country_code, Custodian.name))).scalars())
+
+
+async def bank_balance(db: AsyncSession, currency: str) -> Decimal | None:
+    """Sum of the latest statement balance of every safeguarding bank holding `currency`; None if none."""
+    total, found = Decimal(0), False
+    for c in await custodians(db):
+        bal = (await db.execute(select(CustodianBalanceSnapshot.balance).where(
+            CustodianBalanceSnapshot.custodian_id == c.id, CustodianBalanceSnapshot.currency == currency)
+            .order_by(CustodianBalanceSnapshot.as_of.desc()).limit(1))).scalar_one_or_none()
+        if bal is not None:
+            total, found = total + Decimal(bal), True
+    return total if found else None
 
 
 async def overdue_statements(db: AsyncSession) -> list[dict]:
-    """Active Access Bank custodians with no statement balance in the last STATEMENT_MAX_AGE."""
+    """Active safeguarding banks with no statement balance in the last STATEMENT_MAX_AGE."""
     now = datetime.now(UTC)
     out = []
     for c in await custodians(db):
