@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.business.mfa import current_totp
 from app.db.base import get_session_factory
+from app.governance.owner import OWNER_EMAIL
 from tests.conftest import SUPER_ADMIN_EMAIL
 
 pytestmark = pytest.mark.asyncio
@@ -127,10 +128,10 @@ async def test_owner_cannot_be_demoted_suspended_renamed_or_deleted(client: Asyn
 @pytest.mark.parametrize("sql", [
     ("INSERT INTO admin_users (id, email, name, password, role, is_active, mfa_enabled, created_at) "
      "VALUES (gen_random_uuid(), 'sneaky@example.com', 'S', 'x', 'super_admin', true, false, now())"),
-    "UPDATE admin_users SET role = 'auditor' WHERE lower(email) = 'profykersha18@gmail.com'",
-    "UPDATE admin_users SET is_active = false WHERE lower(email) = 'profykersha18@gmail.com'",
-    "UPDATE admin_users SET email = 'x@example.com' WHERE lower(email) = 'profykersha18@gmail.com'",
-    "DELETE FROM admin_users WHERE lower(email) = 'profykersha18@gmail.com'",
+    "UPDATE admin_users SET role = 'auditor' WHERE lower(email) = '" + OWNER_EMAIL + "'",
+    "UPDATE admin_users SET is_active = false WHERE lower(email) = '" + OWNER_EMAIL + "'",
+    "UPDATE admin_users SET email = 'x@example.com' WHERE lower(email) = '" + OWNER_EMAIL + "'",
+    "DELETE FROM admin_users WHERE lower(email) = '" + OWNER_EMAIL + "'",
 ])
 async def test_database_refuses_bypassing_the_api(client: AsyncClient, admin: dict, sql: str):
     async with get_session_factory()() as db:

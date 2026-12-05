@@ -15,7 +15,7 @@ below comes from a command that was run; anything not executed is listed as such
 | Database | 159 tables, 67 migrations, 18 triggers, 280 FKs, 174 checks |
 | Automated tests executed | **515 backend tests — 515 passed, 0 failed** (fresh DB) + 112 money tests re-run with new indexes — all passed |
 | Bugs identified / fixed | **10 / 10** (1 P1 product, 1 P1 CI, 1 P1 deploy-blocker, 4 P2, 3 P3) — [BUGS_AND_FIXES](BUKKAPAY_BUGS_AND_FIXES.md) |
-| Security weaknesses identified / resolved | 7 / 7 (double-submit payments, upload type spoofing, missing CSP ×2, missing rate limits, lost forged-webhook audit, deploy not gated on CI) — [SECURITY_AUDIT](BUKKAPAY_SECURITY_AUDIT.md) |
+| Security weaknesses identified / resolved | 7 / 7 (double-submit payments, upload type spoofing, missing CSP ×2, missing rate limits, lost forged-webhook audit, deploy not gated on CI) — security audit (kept privately, not in the public repo) |
 | Performance findings | 10 unindexed lookup FKs → indexed (migration 0067) |
 | New quality gates | ledger invariants, API contract, mypy ratchet, CI-gated backend deploy + health check |
 | Production build status | all five frontends build (CI); backend deployed and healthy |

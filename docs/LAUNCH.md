@@ -18,7 +18,7 @@ readiness*, `GET /api/admin/launch/readiness`, or `railway run python -m app.lau
 
 | Group | Secrets | Switches on |
 |---|---|---|
-| Core (already set) | `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `ADMIN_API_KEY`, `CARD_DATA_KEY`, `LEDGER_SEAL_KEY`, `ALLOWED_ORIGINS`, `API_BASE_URL`, `APP_URL`, `ENV=production` | the API |
+| Core (already set) | `OWNER_EMAIL` (**new, required**: your owner admin login), `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `ADMIN_API_KEY`, `CARD_DATA_KEY`, `LEDGER_SEAL_KEY`, `ALLOWED_ORIGINS`, `API_BASE_URL`, `APP_URL`, `ENV=production` | the API |
 | Yellow Card | `YELLOWCARD_API_KEY`, `YELLOWCARD_API_SECRET`, `YELLOWCARD_WEBHOOK_SECRET` | USD custody, FX, bank / mobile-money top-ups and withdrawals |
 | Stitch | `STITCH_CLIENT_ID`, `STITCH_CLIENT_SECRET`, `BUKKAPAY_ACCOUNT_NUMBER`, `BUKKAPAY_BANK_ID`, `BUKKAPAY_BRANCH_CODE` (the Access Bank SA trust account) | South African Instant EFT top-ups and withdrawals |
 | DPO Pay | `DPO_COMPANY_TOKEN`, `DPO_SERVICE_TYPE` | card top-ups and payment-link cards in ZA (until Stitch cards), BW, NA, ZM, MW, ZW, KE, UG, TZ, RW, GH, NG, CI, ET, MU |

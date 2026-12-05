@@ -39,7 +39,7 @@ and secret detection.
 - [x] **Branded emails everywhere:** the API's sender wraps every email in the BukkaPay layout; invite and password-reset redesigned; all six Supabase auth templates branded; Supabase redirect allow-list fixed (old Firebase URL removed).
 
 ### Admin & security
-- [x] **Sole super admin** = the owner (profykersha18@gmail.com), enforced by DB trigger + unique index (0024): no one else can be made super admin; the owner can't be demoted, suspended, renamed or deleted.
+- [x] **Sole super admin** = the owner (email in the `OWNER_EMAIL` secret), enforced by DB trigger + unique index (0024): no one else can be made super admin; the owner can't be demoted, suspended, renamed or deleted.
 - [x] **Admin invites:** emailed one-time link; the invitee sets a password and enrols an authenticator app (MFA) before the account exists; resend/cancel in the panel. Owner recovery invite via master key only.
 - [x] **MFA fixed:** authenticator codes now match real apps (RFC 6238 test vectors); the code is asked for in a pop-up only after the password is accepted; admin MFA columns added in production (0026).
 - [x] **Master key locked down:** in production it can only send the owner's recovery invite; first-time setup is closed.
@@ -137,8 +137,8 @@ and secret detection.
 
 ### Needs the owner
 - [ ] **Merge PR #34** (security upgrades), then **PR #35** (Milestone 1) and **PR #36** (website).
-- [ ] **Rotate the Supabase database password** (part of it appeared in an error message), then update `DATABASE_URL` on Railway (API + worker) and `Documents\BukkaPay-backups\supabase-db-url.txt`.
-- [ ] **Revoke the Supabase access token** used for the config script, and delete `Documents\BukkaPay-backups\supabase-access-token.txt`.
+- [ ] **Rotate the Supabase database password**, then update `DATABASE_URL` on Railway (API + worker) and your private backup copy.
+- [ ] **Revoke the Supabase access token** used for the config script, and delete your local copy of it.
 - [ ] **Duffel access token** (test first) → Railway `DUFFEL_ACCESS_TOKEN`; fund the Duffel balance before live bookings.
 - [ ] **Apple Sign In:** Apple Developer account, Services ID for `app.` and `merchant.bukkapay.com`.
 - [ ] **Company details** in Admin → Legal Documents (legal name, registration number, address, Information Officer) so legal pages lose their placeholders; publish reviewed versions.

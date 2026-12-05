@@ -1,8 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-/** The platform owner — the one and only super admin (enforced by the API and database). */
-export const OWNER_EMAIL = "profykersha18@gmail.com";
+/** The platform owner is the one and only super admin (enforced by the API and database), so the owner is
+ *  recognised by role; the email itself is a server secret (OWNER_EMAIL), not shipped in the console. */
+export const isOwnerAdmin = (a?: { role?: string | null } | null) => a?.role === "super_admin";
 
 export interface AdminUser {
   id: string;

@@ -301,7 +301,9 @@ async def other_user(client: AsyncClient) -> dict:
     return {"token": body["token"], "user": body["user"], "headers": headers}
 
 
-SUPER_ADMIN_EMAIL = "profykersha18@gmail.com"  # the platform owner (sole super admin)
+from app.governance import owner as _owner  # noqa: E402
+
+SUPER_ADMIN_EMAIL = _owner.OWNER_EMAIL  # the platform owner (sole super admin)
 SUPER_ADMIN_PASSWORD = "password123"
 
 

@@ -15,7 +15,7 @@ last checkpoint. Status words: **done** (executed, evidence recorded), **partial
 | 5 Admin | partial | All admin routes behind `admin_auth` + permission; danger-code list; 2 admin 500s fixed; no E2E |
 | 6 Ledger | done | 13 whole-ledger invariants now a permanent test ([PAYMENT_AND_LEDGER](BUKKAPAY_PAYMENT_AND_LEDGER_AUDIT.md)) |
 | 7 Providers & webhooks | partial | Every webhook verified to check signatures; fakes/sandboxes only — **real provider sandboxes blocked on credentials** |
-| 8 Security | partial | See [SECURITY_AUDIT](BUKKAPAY_SECURITY_AUDIT.md); production Supabase not inspected directly (no access) |
+| 8 Security | partial | See security audit (kept privately, not in the public repo); production Supabase not inspected directly (no access) |
 | 9 API | partial | 725 endpoint-methods inventoried and auth-classified; 108 public ones reviewed one by one |
 | 10 Database | partial | 159 tables; migrations rehearsed 0063–0066; RLS deny-by-default test; prod DB not accessed |
 | 11 Frontend UX/perf | todo | Not started beyond CSP/headers |

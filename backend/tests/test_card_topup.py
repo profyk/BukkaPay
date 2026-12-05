@@ -255,8 +255,10 @@ async def test_default_card_fee_when_no_admin_rule(client: AsyncClient, card_rai
     assert (await _wallet(u["id"], "BWP")).balance == Decimal("97.00")
 
 
-def test_auto_modes_follow_secrets():
+def test_auto_modes_follow_secrets(monkeypatch):
     from app.core.config import Settings
+
+    monkeypatch.setenv("OWNER_EMAIL", "owner@bukkapay.example")  # production requires it
 
     base = {"ENV": "production", "DATABASE_URL": "postgresql://x/y", "SECRET_KEY": "k" * 40, "REDIS_URL": "redis://r",
             "ADMIN_API_KEY": "a" * 40, "ALLOWED_ORIGINS": "https://app.bukkapay.com", "CARD_DATA_KEY": "c" * 44}

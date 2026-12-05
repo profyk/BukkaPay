@@ -306,6 +306,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_security_profile(self):
         if self.is_production:
+            import os
+
+            if not os.environ.get("OWNER_EMAIL"):
+                raise ValueError("Production requires OWNER_EMAIL (the platform owner's admin email, the sole super "
+                                 "admin; see app/governance/owner.py)")
             required = [
                 "database_url",
                 "secret_key",
