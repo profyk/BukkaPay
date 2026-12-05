@@ -34,7 +34,7 @@ ACCOUNT_GROUPS: list[tuple[str, str, str]] = [
     ("payout:holds:", "in_flight", "Withdrawals pending"),
     ("treasury:yellowcard:", "custody", "Yellow Card custody"),
     ("treasury:rain_usdc:", "custody", "Rain USDC float"),
-    ("treasury:local_bank:", "custody", "Local bank"),
+    ("treasury:local_bank:", "custody", "Safeguarding trust account (Access Bank)"),
     ("treasury:zim_momo:", "custody", "Zimbabwe mobile money"),
     ("payable:card_issuer:", "payables", "Owed to the card issuer (Visa settlement)"),
     ("payable:", "payables", "Owed to partners"),
@@ -42,7 +42,7 @@ ACCOUNT_GROUPS: list[tuple[str, str, str]] = [
 ]
 
 FLOW_KINDS: dict[str, tuple[str, ...]] = {
-    "deposits": ("wallet_topup", "yellowcard_topup", "cash_in", "agent_cash_in"),
+    "deposits": ("wallet_topup", "yellowcard_topup", "cash_in", "agent_cash_in", "card_topup"),
     "withdrawals": ("withdrawal", "yellowcard_withdrawal_hold", "agent_cash_out_hold", "agent_cash_out", "cash_out",
                     "merchant_withdrawal"),
     "withdrawals_returned": ("yellowcard_withdrawal_reversed",),

@@ -172,7 +172,7 @@ class FundingRequest(Base):
         UniqueConstraint("provider", "provider_reference", name="uq_funding_provider_ref"),
         CheckConstraint("amount > 0", name="ck_funding_requests_amount_positive"),
         CheckConstraint(
-            "status IN ('pending','completed','failed','review')",
+            "status IN ('pending','completed','failed','review','refunded','charged_back')",
             name="ck_funding_requests_status",
         ),
         CheckConstraint(
@@ -212,6 +212,13 @@ class FundingRequest(Base):
     channel: Mapped[str | None] = mapped_column(String(20))
     credit_currency: Mapped[str | None] = mapped_column(String(3))
     credit_amount: Mapped[Decimal | None] = mapped_column(LedgerAmount)
+    # Card top-ups (app.payments.card_topup): what the acquirer reported about the card, never the number.
+    card_last4: Mapped[str | None] = mapped_column(String(4))
+    card_brand: Mapped[str | None] = mapped_column(String(20))
+    cardholder_name: Mapped[str | None] = mapped_column(String(200))
+    card_fingerprint: Mapped[str | None] = mapped_column(String(120), index=True)
+    # Card-funded money can't leave BukkaPay before this (stolen-card cash-out window).
+    funds_available_at: Mapped[OptionalTimestamp]
     journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("journal_entries.id", ondelete="RESTRICT")
     )

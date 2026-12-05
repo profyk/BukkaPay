@@ -39,6 +39,7 @@ from app.api import (
     yellowcard,
 )
 from app.api import board as board_api  # noqa: E402
+from app.api import card_topup as card_topup_api
 from app.api import payouts as payouts_api
 from app.api import push as push_api
 from app.api import support as support_api
@@ -49,6 +50,7 @@ api_router.include_router(auth.router)
 api_router.include_router(wallet.router)
 api_router.include_router(yellowcard.router)
 api_router.include_router(paynow.router)
+api_router.include_router(card_topup_api.router)
 api_router.include_router(wallet_move.router)
 api_router.include_router(cards.router)
 api_router.include_router(misc.router)

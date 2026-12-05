@@ -24,11 +24,25 @@ CORE = "core_usd"
 LOCAL = "local_sub"
 CORE_CURRENCY = "USD"
 # Countries with a local-currency sub-wallet. Everyone else (Zimbabwe included) is USD-only.
+# Set by LOCAL_WALLET_COUNTRIES (default "ZA:ZAR,BW:BWP"); add Namibia, Zambia, Mozambique… there once the
+# country's safeguarding trust account is open (docs/card-topups-and-safeguarding.md).
 LOCAL_SUB_CURRENCY: dict[str, str] = {"ZA": "ZAR", "BW": "BWP"}
 
 
+def local_wallet_map() -> dict[str, str]:
+    from app.core.config import get_settings
+
+    raw = (get_settings().local_wallet_countries or "").strip()
+    out: dict[str, str] = {}
+    for part in raw.split(","):
+        cc, _, ccy = part.strip().partition(":")
+        if len(cc.strip()) == 2 and len(ccy.strip()) == 3:
+            out[cc.strip().upper()] = ccy.strip().upper()
+    return out or dict(LOCAL_SUB_CURRENCY)
+
+
 def local_currency_for(country: str | None) -> str | None:
-    return LOCAL_SUB_CURRENCY.get((country or "").upper())
+    return local_wallet_map().get((country or "").upper())
 
 
 @dataclass

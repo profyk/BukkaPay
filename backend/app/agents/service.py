@@ -257,7 +257,7 @@ async def request_cash_out(db: AsyncSession, user: User, wallet: WalletCard, amo
                         policy=await get_setting(db, "agents"))
     await limits.check(db, user, "withdrawal", amount, currency=wallet.currency, country=user.residence_country)
     fee = await quote_cash_out(db, user, wallet, amount)
-    await funds.require(db, wallet, amount + fee, what="withdraw cash")
+    await funds.require(db, wallet, amount + fee, what="withdraw cash", outbound=True)
     policy = await get_setting(db, "agents")
     entry = await posting.post(
         db, kind="agent_cash_out_hold", description="Cash-out code issued",

@@ -167,7 +167,8 @@ async def confirm(db: AsyncSession, user: User, payout_id: str) -> Payout:
     total = payout.send_amount + payout.fee_amount
     await limits.check(db, user, "cross_border", _dec(total, payout.send_currency), currency=payout.send_currency,
                        country=user.residence_country)
-    await funds.require(db, wallet, _dec(total, payout.send_currency), what="send this payment")
+    await funds.require(db, wallet, _dec(total, payout.send_currency), what="send this payment",
+                        outbound=True)
     entry = await posting.post(
         db, kind="payout_debit", description=f"Payout {payout.reference} to {recipient.first_name} {recipient.last_name}",
         legs=[posting.debit(await ledger_accounts.wallet_account(db, wallet), _dec(total, payout.send_currency)),

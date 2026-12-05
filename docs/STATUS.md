@@ -1,6 +1,6 @@
 # BukkaPay — status, done & to do
 
-Last updated: 2026-11-22. Living document: update it with every pull request.
+Last updated: 2026-12-05. Living document: update it with every pull request.
 
 **Vision:** a pan-African cash-replacement and AfCFTA cross-border trade
 super-app — ZAR, BWP and USD first — keeping everyday money and SME trade
@@ -111,6 +111,18 @@ and secret detection.
 - [x] CI and deploy workflows all repaired (Trivy version, pinned ruff rules, admin TypeScript, Railway service names, scan permissions); customer web deploy is manual-only (Vercel builds production).
 
 ---
+
+### Card top-ups + Access Bank safeguarding *(2026-12-05)*: [card-topups-and-safeguarding.md](card-topups-and-safeguarding.md)
+- [x] **Card top-ups across Southern Africa**: Stitch (South Africa), DPO Pay (Botswana, Namibia, Zambia, Mozambique, Lesotho, Eswatini, Malawi, Angola). Hosted 3-D Secure page, server-side result check, credit once, worker polling. Migration `0068_card_topups_access_bank`.
+- [x] **Fraud controls**: KYC required, daily caps (new vs known card), cardholder name match, max cards per 30 days, hold before card money can leave BukkaPay (`funds_on_hold`), review queue (credit / refund), chargebacks with clawback and loss booking.
+- [x] **Access Bank as safeguarding bank**: custodians + country links seeded (ZA, BW, NA, ZM, MZ, AO); proof of reserve and treasury check count the trust accounts; overdue-statement alert; acquirer settlements post into `treasury:local_bank`.
+- [x] Stitch Instant EFT can come back for South Africa (`STITCH_WALLET_RAILS=true`); local-wallet countries configurable (`LOCAL_WALLET_COUNTRIES`).
+- [x] App: card option on Add money (KYC prompt, limits, fee, hold explained, sandbox simulate).
+- [ ] **Run the backend tests** (`pytest tests/test_card_topup.py`) — written but not run (no Postgres/Python deps in the build environment).
+- [ ] Contracts: Access Bank trust accounts (start with SA or BW); DPO Pay merchant account; Stitch card acquiring.
+- [ ] Stitch card API adapter (`StitchCardAcquirer`, TODO(vendor-docs)); Access Bank statement API.
+- [ ] Admin console screens for card top-up review, chargebacks and settlements (API ready).
+- [ ] Set the card fee rule (`deposit`, method `card`).
 
 ## To do
 

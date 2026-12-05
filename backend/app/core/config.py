@@ -117,6 +117,27 @@ class Settings(BaseSettings):
     # E2E / local only: point the Paynow client at a fake server. Ignored in production.
     paynow_api_base: str | None = Field(default=None, alias="PAYNOW_API_BASE")
 
+    # Card top-ups (app.payments.card_topup): a hosted card checkout per country. South Africa through
+    # Stitch, Botswana and the rest of Southern Africa through DPO Pay. mode: off | sandbox (refused in
+    # production) | live. Each provider also needs its country coverage `live` in Admin → Network → Providers.
+    card_topup_mode: str = Field(default="off", alias="CARD_TOPUP_MODE")
+    dpo_company_token: str | None = Field(default=None, alias="DPO_COMPANY_TOKEN")
+    dpo_service_type: str | None = Field(default=None, alias="DPO_SERVICE_TYPE")  # DPO service id for wallet top-ups
+    dpo_api_base: str = Field(default="https://secure.3gdirectpay.com", alias="DPO_API_BASE")
+    stitch_card_webhook_secret: str | None = Field(default=None, alias="STITCH_CARD_WEBHOOK_SECRET")
+    # Fraud controls. A card is "new" until it has a completed top-up older than CARD_TOPUP_NEW_CARD_DAYS.
+    card_topup_new_card_days: int = Field(default=7, alias="CARD_TOPUP_NEW_CARD_DAYS")
+    card_topup_new_card_daily_usd: Decimal = Field(default=Decimal("100"), alias="CARD_TOPUP_NEW_CARD_DAILY_USD")
+    card_topup_daily_usd: Decimal = Field(default=Decimal("1000"), alias="CARD_TOPUP_DAILY_USD")
+    card_topup_max_cards_30d: int = Field(default=3, alias="CARD_TOPUP_MAX_CARDS_30D")
+    # Card-funded money can be spent (card, QR, merchants) at once, but can't leave BukkaPay
+    # (withdraw, cash-out, send, send abroad, claim links) until the hold ends: the stolen-card cash-out window.
+    card_topup_hold_hours_new_card: int = Field(default=72, alias="CARD_TOPUP_HOLD_HOURS_NEW_CARD")
+    card_topup_hold_hours: int = Field(default=24, alias="CARD_TOPUP_HOLD_HOURS")
+    # Local-currency sub-wallets per country, "CC:CCY,…". Add a country only once its safeguarding
+    # (trust) account is open at the custodian bank (Access Bank across Southern Africa).
+    local_wallet_countries: str = Field(default="ZA:ZAR,BW:BWP", alias="LOCAL_WALLET_COUNTRIES")
+
     # Rain (Visa card issuing, USDC collateral). mode: sandbox (simulated cards, refused in
     # production) | production. The live API needs Rain's partner docs and an API key.
     rain_env: Literal["sandbox", "production"] = Field(default="sandbox", alias="RAIN_ENV")
@@ -137,6 +158,8 @@ class Settings(BaseSettings):
     # calls this endpoint so the site refreshes immediately.
     website_revalidate_url: str | None = Field(default=None, alias="WEBSITE_REVALIDATE_URL")
     website_revalidate_secret: str | None = Field(default=None, alias="WEBSITE_REVALIDATE_SECRET")
+    # The account Stitch Instant EFT top-ups are paid into: the South African safeguarding trust account
+    # at Access Bank South Africa once it's open (confirm Stitch's bankId for Access Bank with Stitch).
     bukkapay_account_name: str = Field(default="BukkaPay (Pty) Ltd", alias="BUKKAPAY_ACCOUNT_NAME")
     bukkapay_bank_id: str = Field(default="fnb", alias="BUKKAPAY_BANK_ID")
     bukkapay_account_number: str | None = Field(default=None, alias="BUKKAPAY_ACCOUNT_NUMBER")

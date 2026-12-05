@@ -256,7 +256,8 @@ async def withdraw(
     total_debit = parsed_amount + fee.fee
     from app.ledger import funds
 
-    await funds.require(db, card, total_debit, what=f"withdraw (amount {parsed_amount:.2f} + fee {fee.fee:.2f})")
+    await funds.require(db, card, total_debit, what=f"withdraw (amount {parsed_amount:.2f} + fee {fee.fee:.2f})",
+                        outbound=True)
 
     reference = f"WITHDRAW-{secrets.token_hex(5).upper()}"
     request = WithdrawalRequest(

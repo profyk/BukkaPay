@@ -137,7 +137,12 @@ async def execute(db: AsyncSession, user_id, *, from_currency: str, to_currency:
     if src.balance < q.total:
         raise ApiError(f"Insufficient balance: you need {q.from_currency} {q.total} (including the "
                        f"{q.from_currency} {q.fee} fee)", status_code=409)
-    # Own money between own wallets: not spending, so no spending limits apply.
+    # Own money between own wallets: not spending, so no spending limits apply. Card top-ups still on hold
+    # stay in the wallet they landed in (the card spends from both wallets anyway), so the hold can't be
+    # side-stepped by converting and withdrawing from the other wallet.
+    from app.ledger import funds
+
+    await funds.require(db, src, q.total, what="convert", outbound=True)
 
     legs = [posting.debit(await ledger_accounts.wallet_account(db, src), q.total),
             posting.credit(await chart.sys_account(db, "SYS_FX_POOL", q.from_currency), q.amount),

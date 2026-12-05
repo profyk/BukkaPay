@@ -59,6 +59,8 @@ class Snapshot:
     yellowcard: dict[str, Decimal]            # Yellow Card custody per currency
     source: str                               # provider | ledger
     sources: dict[str, str] = field(default_factory=dict)
+    # Safeguarding trust accounts at the custodian bank (Access Bank) per local currency.
+    bank: dict[str, Decimal] = field(default_factory=dict)
 
     @property
     def ratio(self) -> Decimal:
@@ -76,14 +78,20 @@ class Snapshot:
         return max(ZERO, self.usd_liabilities - self.yellowcard_usd - self.rain_balance)
 
     def local_gaps(self) -> dict[str, Decimal]:
-        return {c: amt - self.yellowcard.get(c, ZERO) for c, amt in self.liabilities.items()
-                if c != "USD" and amt - self.yellowcard.get(c, ZERO) > 0}
+        """Local-currency liabilities not covered by the safeguarding bank + Yellow Card together."""
+        out = {}
+        for c, amt in self.liabilities.items():
+            gap = amt - self.yellowcard.get(c, ZERO) - self.bank.get(c, ZERO)
+            if c != "USD" and gap > 0:
+                out[c] = gap
+        return out
 
     def as_dict(self) -> dict:
         return {
             "liabilities": {c: str(v) for c, v in sorted(self.liabilities.items())},
             "usdLiabilities": str(self.usd_liabilities), "targetCollateral": str(self.target_collateral),
             "rainBalance": str(self.rain_balance), "yellowcard": {c: str(v) for c, v in sorted(self.yellowcard.items())},
+            "safeguardingBank": {c: str(v) for c, v in sorted(self.bank.items())},
             "collateralRatio": str(self.ratio), "minRatio": str(get_settings().rain_collateral_min_ratio),
             "targetPct": str(get_settings().rain_collateral_target_pct),
             "usdCoverageGap": str(self.usd_coverage_gap), "localGaps": {c: str(v) for c, v in self.local_gaps().items()},
@@ -139,8 +147,13 @@ async def snapshot(db: AsyncSession) -> Snapshot:
         bal = await _snapshot_balance(db, "%yellow%card%", ccy)
         sources[f"yellowcard:{ccy}"] = "provider" if bal is not None else "ledger"
         yellowcard[ccy] = bal if bal is not None else await _book(db, "SYS_TREASURY_YELLOWCARD_FLOAT", ccy)
+    bank: dict[str, Decimal] = {}
+    for ccy in sorted(c for c in liabilities if c != "USD"):
+        bal = await _snapshot_balance(db, "%access bank%", ccy)  # the trust account's statement balance
+        sources[f"bank:{ccy}"] = "provider" if bal is not None else "ledger"
+        bank[ccy] = bal if bal is not None else await _book(db, "SYS_TREASURY_LOCAL_BANK", ccy)
     source = "provider" if all(v == "provider" for v in sources.values()) else "ledger"
-    return Snapshot(liabilities, usd, target, rain, yellowcard, source, sources)
+    return Snapshot(liabilities, usd, target, rain, yellowcard, source, sources, bank)
 
 
 async def _alert(message: str, **details) -> None:

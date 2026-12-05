@@ -33,9 +33,20 @@ async def available(db: AsyncSession, card) -> Decimal:
     return Decimal(locked.balance or 0)
 
 
-async def require(db: AsyncSession, card, amount: Decimal, *, what: str = "pay") -> Decimal:
+async def require(db: AsyncSession, card, amount: Decimal, *, what: str = "pay", outbound: bool = False) -> Decimal:
+    """`outbound=True` for money leaving BukkaPay or the customer (withdraw, cash-out, send, send abroad,
+    claim links): card top-ups still inside their hold can't be used for it (app.payments.card_topup)."""
     balance = await available(db, card)
     amount = Decimal(amount)
+    if outbound and balance >= amount > 0:
+        from app.payments import card_topup
+
+        held = min(balance, await card_topup.held_amount(db, card))
+        if held > 0 and balance - held < amount:
+            raise NoFunds(f"{card.currency} {held:.2f} of your balance came from a card top-up and can be spent "
+                          f"with your card or at shops now, but can't be sent out yet. You can {what} up to "
+                          f"{card.currency} {balance - held:.2f} today.", code="funds_on_hold",
+                          balance=balance - held, needed=amount, currency=card.currency)
     if balance <= 0:
         raise NoFunds(f"Your {card.currency} wallet is empty. Top up to {what}.", code="no_funds",
                       balance=balance, needed=amount, currency=card.currency)

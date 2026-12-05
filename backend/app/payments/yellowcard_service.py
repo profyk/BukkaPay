@@ -246,6 +246,9 @@ async def start_withdrawal(db: AsyncSession, user_id, *, wallet_id: str, amount:
     total = q["debit"] + q["fee"]
     if wallet.balance < total:
         raise ApiError(f"Insufficient balance: you need {wallet.currency} {total}", status_code=409)
+    from app.ledger import funds
+
+    await funds.require(db, wallet, total, what="withdraw", outbound=True)  # card top-ups still on hold stay
     await limits.check(db, user, "withdrawal", q["debit"], currency=wallet.currency, country=country)
 
     reference = "WDL-" + secrets.token_hex(6).upper()
