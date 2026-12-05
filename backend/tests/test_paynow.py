@@ -234,3 +234,13 @@ async def test_double_tap_on_the_pay_page_starts_one_payment(client: AsyncClient
     assert first.json()["reference"] == second.json()["reference"]
     started = [u for u, d in paynow.requests if u == pn.REMOTE_URL]
     assert len(started) == 1  # Paynow asked once: the payer gets one prompt
+
+
+def test_fake_paynow_base_is_ignored_in_production(monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "paynow_api_base", "http://localhost:4010")
+    assert pn.initiate_url() == "http://localhost:4010/interface/initiatetransaction"
+    assert pn._is_paynow_url("http://localhost:4010/Interface/CheckPayment/?guid=x")
+    monkeypatch.setattr(s, "env", "production")
+    assert pn.initiate_url() == "https://www.paynow.co.zw/interface/initiatetransaction"
+    assert not pn._is_paynow_url("http://localhost:4010/Interface/CheckPayment/?guid=x")

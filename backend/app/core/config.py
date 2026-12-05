@@ -114,6 +114,8 @@ class Settings(BaseSettings):
     paynow_integration_key: str | None = Field(default=None, alias="PAYNOW_INTEGRATION_KEY")
     paynow_auth_email: str | None = Field(default=None, alias="PAYNOW_AUTH_EMAIL")  # test mode: merchant login email
     paynow_currency: str = Field(default="USD", alias="PAYNOW_CURRENCY")  # the integration's currency
+    # E2E / local only: point the Paynow client at a fake server. Ignored in production.
+    paynow_api_base: str | None = Field(default=None, alias="PAYNOW_API_BASE")
 
     # Rain (Visa card issuing, USDC collateral). mode: sandbox (simulated cards, refused in
     # production) | production. The live API needs Rain's partner docs and an API key.

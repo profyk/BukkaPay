@@ -19,6 +19,14 @@ P3 minor. Each fix has a regression test or gate unless stated.
 | 11 | P1 (process) | Backend deploy pipeline | `3f7a323` deployed to production while CI was red — the deploy workflow didn't wait for CI | Separate `push` trigger | `deploy-backend.yml` now runs on `workflow_run` of CI, only on success, deploys that exact commit, skips when `backend/` is unchanged, then health-checks `/healthz` | YAML validated; first gated run on this push |
 | 12 | P2 (perf) | Database | 10 foreign keys used for lookups (a wallet's transfers, card holds, payouts, top-ups, withdrawals, orders, disputes) had no index | Not declared | Migration `0067_fk_lookup_indexes` + `app/models/perf_indexes.py` | Rehearsed up → down → up; 112 money tests with the indexes |
 
+### Checkpoint 2 (2026-12-05): E2E suite and provider scenarios
+
+| # | P | Area | Defect (how found) | Root cause | Fix | Verified by |
+|---|---|---|---|---|---|---|
+| 13 | **P0** | Yellow Card withdrawals (customer and merchant) | A network failure while sending a withdrawal (connection refused, timeout) raised a raw `httpx` error: the request rolled back, **dropping the hold and the withdrawal record even when Yellow Card may already have paid** (timeout after sending) → money out without a debit; otherwise a 500 | The Yellow Card client caught only its own errors | `app/integrations/yellowcard.py` classifies network failures: not delivered → `YellowCardUnavailable` (release/refuse cleanly); sent without answer → `YellowCardUncertain` (money stays held, withdrawal stays pending until Yellow Card's signed webhook settles it). Customer and merchant withdrawals handle both | `tests/test_yellowcard.py`: unreachable → money returned; no answer → held, then a signed failure webhook returns it; top-up while unreachable → clean 503 |
+| 14 | P2 | Paynow status polling | Pending Paynow payments were never confirmed against a non-HTTPS poll URL (found by the E2E suite against the fake Paynow) | `refresh()` checked `startswith("https://")` instead of the Paynow URL rule | Uses `_is_paynow_url()` (Paynow's HTTPS domain; the local fake only outside production) | E2E `payments.spec.ts` (paid / cancelled / double tap) + `test_paynow.py` |
+| 15 | P2 | Provider registry | Onafriq listed as `implemented` for payouts/webhooks/reconcile, but its adapter is a stub that refuses every call | Registry not updated with the adapter | Marked `not_implemented` (routing can't pick it as working) | `tests/test_payouts.py::test_zimbabwe_through_onafriq_fails_closed_until_onafriq_is_integrated` |
+
 ## Quality gates added (prevent regressions)
 
 | Gate | What it stops | File |

@@ -1,8 +1,9 @@
 # Production readiness (checkpoint 1, 2026-12-05)
 
-Verdict: **the platform's core is in good shape to run in production for the flows that are switched on, with
-two gaps to close before calling it fully production-ready: (1) no automated frontend/E2E tests and (2) no runs
-against real provider sandboxes.** Both are listed with owners' actions in
+Verdict: **the platform's core is in good shape to run in production for the flows that are switched on. The web
+apps now have an E2E suite in CI. Before calling it fully production-ready: (1) runs against real provider
+sandboxes, (2) E2E for the Expo app and the admin console, (3) the owner's decision on a fallback PSP / bank
+partner if Yellow Card is unreachable (R9).** They are listed with the actions needed in
 [REMAINING_ISSUES](BUKKAPAY_REMAINING_ISSUES.md).
 
 ## Checklist
@@ -20,12 +21,20 @@ against real provider sandboxes.** Both are listed with owners' actions in
 | CORS | ✅ | Foreign origins refused (verified on production) |
 | Frontend builds | ✅ | All five build in CI; merchant production build rendered with 0 CSP violations |
 | Frontend ↔ API contract | ✅ | 477 call sites, 0 broken; CI gate |
-| Frontend automated tests | ❌ | None yet (E1) |
-| Provider integrations against real sandboxes | ⚠️ | Fakes only (R1); Paynow, Rain card features off until providers confirm |
+| Frontend automated tests | ✅ (web) / ❌ (mobile, admin UI) | 44 Playwright E2E tests — pay, merchant, website — against the real API + DB, in CI on every PR/push (`e2e/README.md`); Expo app and admin UI still open (E1) |
+| Provider integrations against real sandboxes | ⚠️ | Rain (sandbox issuer), Yellow Card (mock + network failures), Paynow (fake, E2E), corridor failover, ZW-via-Onafriq (fails closed) tested with signed fakes; real sandboxes need credentials (R1); Onafriq is a stub (R8); no wallet PSP failover yet (R9) |
 | CI gating of production deploys | ✅ (new) | Backend deploys only after CI passes; confirm Railway has no separate Git auto-deploy (R6) |
 | Observability | ⚠️ | `/healthz`, structured logs, provider-webhook records; no alerting reviewed in this audit |
 | Load / performance | ⚠️ | Lookup indexes added (0067); no load tests (E11) |
 | Backups / DR | ⚠️ | Supabase-managed; restore not tested in this audit |
+
+## How to run the E2E suite
+
+```bash
+cd e2e && npm ci && npx playwright install chromium
+npm run build:apps && npm run test:e2e
+```
+Details, safety rails and coverage: `e2e/README.md`. CI: `.github/workflows/e2e.yml` (no secrets needed).
 
 ## Production checks performed (read-only)
 

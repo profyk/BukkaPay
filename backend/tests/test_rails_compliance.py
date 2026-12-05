@@ -128,6 +128,57 @@ async def test_rail_failover_uses_the_backup_when_the_main_rail_is_down(client: 
             await db.commit()
 
 
+async def test_yellow_card_unusable_as_main_rail_falls_back_to_the_ordinary_psp(client: AsyncClient):
+    """Yellow Card as a corridor's main rail can't take the instruction (no transfer-rail adapter: as good as
+    unreachable for this corridor) → the backup PSP carries it."""
+    sender, recipient = await _setup(client)
+    yc, sandbox = await _provider_id("yellowcard"), await _provider_id("sandbox")
+    async with get_session_factory()() as db:
+        p = await db.get(PaymentProvider, yc)
+        was = p.status
+        p.status = "active"
+        await db.commit()
+    before = await _corridor(rail_provider_id=yc, fallback_provider_ids=[str(sandbox)], settlement_model="prefunded")
+    try:
+        r = await _send(client, sender, recipient)
+        assert r.status_code == 200, r.text
+        async with get_session_factory()() as db:
+            rail = (await db.execute(text("SELECT rail FROM transfers WHERE reference=:r"),
+                                     {"r": r.json()["reference"]})).scalar_one()
+        assert rail == "sandbox"
+        await assert_ledger_consistent()
+    finally:
+        await _corridor(**before)
+        async with get_session_factory()() as db:
+            (await db.get(PaymentProvider, yc)).status = was
+            await db.commit()
+
+
+async def test_when_no_rail_can_carry_it_the_sender_keeps_their_money(client: AsyncClient):
+    sender, recipient = await _setup(client)
+    yc, papss = await _provider_id("yellowcard"), await _provider_id("papss")
+    async with get_session_factory()() as db:
+        saved = {}
+        for pid in (yc, papss):
+            p = await db.get(PaymentProvider, pid)
+            saved[pid] = p.status
+            p.status = "active"
+        await db.commit()
+    before = await _corridor(rail_provider_id=yc, fallback_provider_ids=[str(papss)], settlement_model="prefunded")
+    start = await card_balance(sender["card_id"])
+    try:
+        r = await _send(client, sender, recipient)
+        assert r.status_code >= 400, r.text  # refused: no rail could take the instruction
+        assert await card_balance(sender["card_id"]) == start
+        await assert_ledger_consistent()
+    finally:
+        await _corridor(**before)
+        async with get_session_factory()() as db:
+            for pid, st in saved.items():
+                (await db.get(PaymentProvider, pid)).status = st
+            await db.commit()
+
+
 # ─── funds gate ─────────────────────────────────────────────────────────────
 
 

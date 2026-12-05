@@ -27,10 +27,20 @@ last checkpoint. Status words: **done** (executed, evidence recorded), **partial
 | 17 Final verification | partial | Full backend suite on a fresh DB + gates; UI re-test todo |
 | 18 Deliverables | done (this checkpoint) | the 10 reports in this folder |
 
+## Checkpoint 2 — 2026-12-05
+
+- **E2E (Playwright)**: `e2e/` — 44 tests (smoke 27, merchant auth 5, merchant business 5, payments 7) against the
+  real API + Postgres with a fake Paynow/Supabase; all passing in one run (12.8 min locally); CI workflow
+  `.github/workflows/e2e.yml`.
+- **Provider scenarios** (backend, 80 tests across the provider suites, all passing): Rain sandbox cards;
+  Yellow Card incl. new unreachable/no-answer tests; corridor failover from Yellow Card to an ordinary PSP and
+  "no rail can carry it" → sender keeps the money; Zimbabwe via Onafriq fails closed; bank custodian proof of reserve.
+- Fixes #13 (P0 Yellow Card network failures), #14, #15 — see BUGS_AND_FIXES.
+
 ## Next session — start here
 
-1. Add Playwright E2E for pay (link → Paynow fake → success), merchant (sign-in, payment link, refund) and admin
-   (sign-in with MFA, KYB approve/reject) against a local API; wire into CI.
+1. ~~Playwright E2E for pay and merchant~~ done (checkpoint 2). Next: admin console E2E (needs a test-only
+   owner identity), merchant settings/staff/payouts screens.
 2. Maestro (or Detox) flows for the Expo app: sign-up → OTP → top-up → send → receipt.
 3. Burn down the mypy baseline in money paths first (`app/payments`, `app/ledger`, `app/commerce`).
 4. Provider sandboxes once credentials exist: Yellow Card, Rain, Paynow (test mode), BulkSMS.

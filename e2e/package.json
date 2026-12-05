@@ -1,0 +1,19 @@
+{
+  "name": "bukkapay-e2e",
+  "private": true,
+  "description": "End-to-end tests (Playwright) for the BukkaPay web apps against a real local API and database",
+  "type": "module",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:report": "playwright show-report",
+    "fake-providers": "node fake-providers.mjs",
+    "typecheck": "tsc --noEmit",
+    "build:apps": "node build-apps.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

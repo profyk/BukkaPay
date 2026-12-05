@@ -272,6 +272,15 @@ async def start_withdrawal(db: AsyncSession, user_id, *, wallet_id: str, amount:
             channel_id=None, destination=destination,
             sender={"name": user.kyc_full_name or user.name, "country": country, "phone": user.phone or "",
                     "email": user.email}, reason="other")
+    except yc.YellowCardUncertain as e:
+        # Yellow Card may have accepted it: the money stays held and the withdrawal stays "submitted" until its
+        # signed webhook (matched by our reference) completes or fails it. Never refund on an unknown outcome.
+        request.failure_reason = f"Awaiting Yellow Card's confirmation: {e}"[:500]
+        await _notify(db, user.id, True, "Withdrawal processing",
+                      f"We're waiting for confirmation of your {local} {payout_amount} withdrawal. "
+                      "If it doesn't go through, the money comes back to your wallet automatically.", reference)
+        await db.flush()
+        return request
     except (yc.YellowCardError, yc.YellowCardUnavailable) as e:
         await _release(db, request, f"Yellow Card refused the withdrawal: {e}")
         return request

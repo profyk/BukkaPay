@@ -295,7 +295,8 @@ def _money(raw: str | None) -> Decimal | None:
 
 async def refresh(db: AsyncSession, funding: FundingRequest) -> str:
     """Poll Paynow for one pending request (stored pollurl only)."""
-    if funding.status != "pending" or not funding.provider_reference.startswith("https://"):
+    # Only a poll URL Paynow gave us (HTTPS on paynow.co.zw; the local fake outside production in E2E tests).
+    if funding.status != "pending" or not pn._is_paynow_url(funding.provider_reference):
         return funding.status
     try:
         polled = await pn.poll(funding.provider_reference)

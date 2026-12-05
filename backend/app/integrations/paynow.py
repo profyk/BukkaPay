@@ -46,6 +46,22 @@ class PaynowError(Exception):
     """Paynow refused or answered with something we can't trust."""
 
 
+def _base() -> str:
+    """Paynow's API, or (outside production only) a fake server for end-to-end tests: PAYNOW_API_BASE."""
+    s = get_settings()
+    if s.paynow_api_base and not s.is_production:
+        return s.paynow_api_base.rstrip("/")
+    return "https://www.paynow.co.zw"
+
+
+def initiate_url() -> str:
+    return _base() + "/interface/initiatetransaction"
+
+
+def remote_url() -> str:
+    return _base() + "/interface/remotetransaction"
+
+
 def mode() -> str:
     s = get_settings()
     m = (s.paynow_mode or "off").lower()
@@ -87,6 +103,8 @@ def _amount(amount: Decimal) -> str:
 
 
 def _is_paynow_url(url: str) -> bool:
+    if _base() != "https://www.paynow.co.zw":  # E2E fake server (never in production)
+        return url.startswith(_base() + "/")
     host = (urlparse(url).hostname or "").lower()
     return urlparse(url).scheme == "https" and (host == "paynow.co.zw" or host.endswith(".paynow.co.zw"))
 
@@ -126,7 +144,7 @@ async def initiate_web(*, reference: str, amount: Decimal, info: str, return_url
     if auth_email(email):
         fields.append(("authemail", auth_email(email)))
     fields.append(("status", "Message"))
-    data = _checked(await _post(INITIATE_URL, sign(fields, key)), key)
+    data = _checked(await _post(initiate_url(), sign(fields, key)), key)
     if not (_is_paynow_url(data.get("browserurl", "")) and _is_paynow_url(data.get("pollurl", ""))):
         raise PaynowError("Paynow returned an unexpected payment address")
     return data
@@ -145,7 +163,7 @@ async def initiate_mobile(*, reference: str, amount: Decimal, info: str, return_
     fields = [("id", iid), ("reference", reference), ("amount", _amount(amount)), ("additionalinfo", info[:200]),
               ("returnurl", return_url), ("resulturl", result_url), ("authemail", email),
               ("phone", phone), ("method", method), ("status", "Message")]
-    data = _checked(await _post(REMOTE_URL, sign(fields, key)), key)
+    data = _checked(await _post(remote_url(), sign(fields, key)), key)
     if not _is_paynow_url(data.get("pollurl", "")):
         raise PaynowError("Paynow returned an unexpected status address")
     if data.get("remoteotpurl") and not _is_paynow_url(data["remoteotpurl"]):

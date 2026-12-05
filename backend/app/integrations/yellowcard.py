@@ -54,7 +54,13 @@ class YellowCardError(Exception):
 
 
 class YellowCardUnavailable(YellowCardError):
-    """Not configured / switched off / mock in production. Nothing was sent."""
+    """Not configured / switched off / mock in production / couldn't be reached. Nothing was sent."""
+
+
+class YellowCardUncertain(YellowCardUnavailable):
+    """The request went out but no answer came back (timeout, dropped connection): Yellow Card may or may
+    not have acted on it. Never reverse money on this: keep it pending until a signed webhook (matched by our
+    sequenceId) or reconciliation settles it."""
 
 
 @dataclass
@@ -136,8 +142,15 @@ class Client:
                              f"{sign_request(s.yellowcard_api_secret or '', ts, full, method, body)}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(base_url=BASE_URLS[self.mode], timeout=20) as http:
-            r = await http.request(method, full, params=params, content=body, headers=headers)
+        try:
+            async with httpx.AsyncClient(base_url=BASE_URLS[self.mode], timeout=20) as http:
+                r = await http.request(method, full, params=params, content=body, headers=headers)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            # The connection never opened: the request was not delivered.
+            raise YellowCardUnavailable("Yellow Card couldn't be reached. Please try again shortly.") from e
+        except httpx.HTTPError as e:
+            # Sent (or partly sent) without an answer: the outcome is unknown.
+            raise YellowCardUncertain(f"No answer from Yellow Card ({type(e).__name__})") from e
         try:
             data = r.json()
         except ValueError:

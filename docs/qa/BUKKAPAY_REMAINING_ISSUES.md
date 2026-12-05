@@ -6,7 +6,9 @@ Nothing here is hidden behind a mock or a skipped test. Each item says what is n
 
 | # | Item | Why it's open | Needed |
 |---|---|---|---|
-| R1 | Real provider sandbox runs: Yellow Card, Rain, Paynow (test mode), BulkSMS, Resend | Tests use signed fakes written from the providers' docs | Sandbox credentials as CI secrets |
+| R1 | Real provider sandbox runs: Yellow Card, Rain, Paynow (test mode), BulkSMS, Resend | Backend tests and the Playwright E2E suite use signed fakes / sandbox modes written from the providers' docs (Rain sandbox issuer, Yellow Card mock + simulated network failures, fake Paynow, acquirer sandbox) | Sandbox credentials as CI secrets; then a scheduled "live sandbox" job |
+| R8 | **Onafriq is a stub** (no vendor API docs): payouts, webhooks and statements all refuse. Zimbabwe routed to Onafriq instead of Paynow fails closed (tested); Onafriq has no collections adapter, so it can't replace Paynow for money *in* | Onafriq's API documentation and sandbox credentials |
+| R9 | **No automatic wallet on/off-ramp failover** from Yellow Card to another PSP, and the bank-partner client (`app/integrations/bank_partner.py`) isn't wired into any money flow. What exists and is tested: corridor failover to a backup PSP (incl. Yellow Card as an unusable main rail), safe handling of Yellow Card being unreachable, and proof-of-reserve against a bank custodian | Owner decision: which PSP + bank partner, their contracts and API docs; then build the failover |
 | R2 | Production database checks (invariants, orphans, slow queries, RLS as deployed) | No production access from this environment | Read-only DB user → `backend/scripts/check_ledger_invariants.py` |
 | R3 | Supabase project settings (auth, storage bucket privacy, API exposure) | Dashboard access | Owner review, or a service token for read-only checks |
 | R4 | Paynow live | Built, off by default | Owner steps in `docs/ecosystem/zimbabwe-psp-onboarding.md` |
@@ -18,8 +20,8 @@ Nothing here is hidden behind a mock or a skipped test. Each item says what is n
 
 | # | P | Item | Plan |
 |---|---|---|---|
-| E1 | P1 | **No frontend automated tests** (customer, merchant, admin, website, pay). Only typecheck, build and the API-contract gate. | Playwright E2E for pay, merchant, admin against a local API in CI; Maestro flows for the Expo app |
-| E2 | P2 | Manual click-through of every screen not performed (≈1,880 interactive handlers) | Covered progressively by E1; meanwhile static scans pass (no dead handlers, no placeholder data, all API calls exist) |
+| E1 | P2 | ~~No frontend automated tests~~ **Done for pay, merchant, website**: 44 Playwright E2E tests against the real API/DB in CI (`e2e/`, `.github/workflows/e2e.yml`). Remaining: admin console UI (owner-only sign-in + MFA), Boardroom, Expo customer app | Admin E2E with a test-only owner identity; Maestro flows for the Expo app |
+| E2 | P2 | Not every screen is driven by a browser test (≈1,880 interactive handlers): E2E covers the money-critical public and merchant journeys | Extend E2E screen by screen (merchant settings/staff/payouts next) |
 | E3 | P2 | 330 endpoint-methods never called by a backend test (Boardroom 45, merchant platform 37, admin network 21…) | Add tests area by area, money-moving routes first |
 | E4 | P2 | 478 mypy findings (240 possible `None` dereferences) | Ratchet in CI; burn down in `app/payments`, `app/ledger`, `app/commerce` first |
 | E5 | P3 | Admin panel sends no idempotency keys | Per-action keys in the admin `useAction` helper (reset on danger-code retry) |

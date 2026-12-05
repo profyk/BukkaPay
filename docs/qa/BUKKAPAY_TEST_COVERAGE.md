@@ -17,6 +17,14 @@
 | Migration rehearsals | 0063, 0064, 0065, 0066, 0067 | upgrade → downgrade → upgrade clean; schema diffs identical |
 | Production smoke (read-only) | 7 hosts, health, headers, CORS | as expected |
 
+## Checkpoint 2 (2026-12-05)
+
+| Run | Scope | Result |
+|---|---|---|
+| Playwright E2E (`e2e/`) | 44 tests: website (27 smoke), merchant auth (5), merchant business (5), payments — Paynow + card sandbox (7) | **44 passed** in one run (12.8 min) |
+| Provider suites | Rain, card routing, Yellow Card (+3 network-failure tests), payouts (+ZW via Onafriq), rails failover (+2), Paynow, bank partner, proof of reserve, merchant payouts, orchestration | **80 passed** |
+| Full backend suite, fresh DB | everything incl. the new tests | **522 passed, 0 failed** (31 min 49 s) |
+
 ## Backend tests by area (test files)
 
 Auth & sessions, OTP (e-mail/SMS), biometric devices, passkeys, PIN · wallets, transfers, beneficiaries,
@@ -34,7 +42,7 @@ pay-page double-tap, forged-webhook record.
 
 | Gap | Size | Plan |
 |---|---|---|
-| Frontend unit/component/E2E tests | none in any app | Playwright (web apps) + Maestro (Expo) — next checkpoint |
+| Frontend E2E | pay, merchant, website covered (44); none for admin UI, Boardroom, Expo app | Admin E2E; Maestro (Expo) |
 | Endpoints never called by a test | ≈330 of 723 endpoint-methods (54 % called — lower bound) | Area by area, money routes first |
 | Real provider sandboxes | 0 | Needs credentials |
 | Load / performance | 0 | k6 against staging |

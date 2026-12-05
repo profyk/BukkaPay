@@ -69,6 +69,14 @@ async def withdraw(db: AsyncSession, merchant: Merchant, user_id, *, amount: Dec
                          "accountBank": merchant.bank_name or ""},
             sender={"name": merchant.business_name, "country": country, "phone": merchant.business_phone or "",
                     "email": merchant.business_email or ""}, reason="other")
+    except yc.YellowCardUncertain:
+        # Outcome unknown: keep the hold and the PENDING payout; Yellow Card's webhook settles it either way.
+        await _notify(db, merchant, "Payout processing",
+                      f"We're waiting for the bank's confirmation of your {ccy} {amount:.2f} payout.")
+        await db.refresh(merchant)
+        return {"success": True, "message": "Payout submitted; waiting for the bank's confirmation.",
+                "reference": reference, "newBalance": f"{merchant.wallet_balance:.2f}", "amount": f"{amount:.2f}",
+                "currency": ccy, "fee": f"{fee:.2f}", "status": "processing", "disbursementId": None}
     except (yc.YellowCardError, yc.YellowCardUnavailable) as e:
         await posting.reverse(db, hold, description=f"Merchant payout {reference} refused by Yellow Card")
         payout.status = MerchantTransactionStatus.FAILED

@@ -16,7 +16,7 @@ Adapters (existing modules, not re-written):
   yellowcard   app/payments/yellowcard_service.py, app/payments/merchant_payouts.py, app/payouts/africa_rails.py
   rain         app/cards/rain.py (card issuer; live calls wait for Rain's API documentation access)
   paymentology app/cards/paymentology.py (stub: no contract)
-  onafriq      app/payouts/onafriq.py
+  onafriq      app/payouts/onafriq.py (stub: needs the vendor's API docs; payouts and webhooks refuse)
   paynow       app/integrations/paynow.py + app/payments/paynow_service.py — Zimbabwe collections (EcoCash,
                OneMoney, InnBucks, O'mari; cards/Zimswitch on Paynow's page). Paynow has no payout API.
   zim_momo     app/payouts/africa_rails.ZimMomoRail — the Zimbabwe PSP slot (see
@@ -48,8 +48,10 @@ IMPLEMENTATIONS: dict[str, dict[str, str]] = {
                    "status": IMPLEMENTED, "webhook": IMPLEMENTED},
     "rain": {"card_issuing": IMPLEMENTED, "webhook": IMPLEMENTED},
     "paymentology": {"card_issuing": NOT_IMPLEMENTED},
-    "onafriq": {"payout_bank": IMPLEMENTED, "payout_mobile_money": IMPLEMENTED, "status": IMPLEMENTED,
-                "webhook": IMPLEMENTED, "reconcile": IMPLEMENTED},
+    # A stub until Onafriq's API documentation arrives: every call raises RailUnavailable (QA 2026-12-05;
+    # it was listed "implemented", which would have let an admin route money to it).
+    "onafriq": {"payout_bank": NOT_IMPLEMENTED, "payout_mobile_money": NOT_IMPLEMENTED, "status": NOT_IMPLEMENTED,
+                "webhook": NOT_IMPLEMENTED, "reconcile": NOT_IMPLEMENTED},
     "zim_momo": {"payout_mobile_money": MOCK_ONLY, "collect_mobile_money": NOT_IMPLEMENTED,
                  "status": MOCK_ONLY, "webhook": MOCK_ONLY},
     "paynow": {"collect_mobile_money": IMPLEMENTED, "collect_card": IMPLEMENTED, "status": IMPLEMENTED,

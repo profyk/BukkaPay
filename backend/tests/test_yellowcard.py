@@ -342,3 +342,82 @@ async def test_wallet_move_sends_a_notification(client: AsyncClient):
         titles = [n.title for n in (await db.execute(select(Notification).where(
             Notification.user_id == uuid.UUID(u["user"]["id"])))).scalars()]
     assert "Moved to your USD wallet" in titles
+
+
+# ─── Yellow Card unreachable / no answer (network failures) ─────────────────
+
+
+@pytest.fixture
+def yc_network(monkeypatch):
+    """Yellow Card in sandbox mode with its HTTP layer replaced: `fail` decides what POST /send does."""
+    import httpx
+
+    s = get_settings()
+    monkeypatch.setattr(s, "yellowcard_env", "sandbox")
+    monkeypatch.setattr(s, "yellowcard_api_key", "test-key")
+    monkeypatch.setattr(s, "yellowcard_api_secret", "test-secret")
+    state = {"fail": None, "calls": []}
+    real_request = httpx.AsyncClient.request
+
+    async def fake_request(self, method, url, **kw):
+        if "yellowcard.io" not in str(self.base_url):  # the test client's own calls go through untouched
+            return await real_request(self, method, url, **kw)
+        state["calls"].append((method, str(url)))
+        if state["fail"] == "connect":
+            raise httpx.ConnectError("connection refused")
+        if state["fail"] == "timeout":
+            raise httpx.ReadTimeout("no answer")
+        raise AssertionError(f"unexpected Yellow Card call {method} {url}")
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", fake_request)
+    return state
+
+
+async def test_withdrawal_when_yellow_card_cant_be_reached_returns_the_money(client: AsyncClient, yc_live, yc_network):
+    u = await signup(client, kyc_level=2)
+    zar = (await _wallets(client, u))["local_sub"]["id"]
+    await fund_card(zar, "1000.00")
+    yc_network["fail"] = "connect"
+    r = await _withdraw(client, u, zar)
+    assert r.status_code == 502, r.text  # refused: nothing was delivered to Yellow Card
+    assert "couldn't be reached" in r.json()["error"]
+    # Nothing left held, nothing taken (the refused attempt is rolled back as a whole).
+    wallet = (await _wallets(client, u))["local_sub"]
+    assert Decimal(wallet["balance"]) == Decimal("1000.00") and Decimal(wallet["held"]) == Decimal("0.00")
+    assert any(m == "POST" and u_.endswith("/business/send") for m, u_ in yc_network["calls"])
+    await assert_ledger_consistent()
+
+
+async def test_withdrawal_with_no_answer_keeps_the_money_held_until_yellow_card_confirms(
+        client: AsyncClient, yc_live, yc_network, monkeypatch):
+    u = await signup(client, kyc_level=2)
+    zar = (await _wallets(client, u))["local_sub"]["id"]
+    await fund_card(zar, "1000.00")
+    yc_network["fail"] = "timeout"
+    r = await _withdraw(client, u, zar)
+    # Yellow Card may have paid: never refund on an unknown outcome. Held, pending.
+    assert r.status_code == 200, r.text
+    w = r.json()
+    assert w["status"] == "submitted"
+    wallet = (await _wallets(client, u))["local_sub"]
+    assert Decimal(wallet["held"]) == Decimal(w["debited"]) and Decimal(wallet["balance"]) == 1000 - Decimal(w["debited"])
+    # Yellow Card's signed webhook (its own id + our reference as sequenceId) then reports the failure.
+    payload = yc.webhook_payload(provider_id="yc-snd-late", sequence_id=w["reference"], kind="SEND",
+                                 status="failed", amount_usd=Decimal("11.00"), local_amount=Decimal("200.00"))
+    raw = json.dumps(payload).encode()
+    r = await client.post("/webhooks/yellowcard", content=raw, headers={"X-YC-Signature": yc.sign_webhook(raw)})
+    assert r.status_code == 200 and r.json()["status"] == "processed", r.text
+    wallet = (await _wallets(client, u))["local_sub"]
+    assert Decimal(wallet["balance"]) == Decimal("1000.00") and Decimal(wallet["held"]) == Decimal("0.00")
+    await assert_ledger_consistent()
+
+
+async def test_topup_when_yellow_card_cant_be_reached_is_refused_cleanly(client: AsyncClient, yc_live, yc_network):
+    u = await signup(client, kyc_level=2)
+    yc_network["fail"] = "connect"
+    r = await client.post("/api/wallet/topup/yellowcard", json={"amount": "200.00", "channel": "bank"},
+                          headers=u["headers"])
+    assert r.status_code == 503 and "couldn't be reached" in r.json()["error"]
+    async with get_session_factory()() as db:
+        assert (await db.execute(select(FundingRequest).where(FundingRequest.user_id == uuid.UUID(u["user"]["id"])))
+                ).scalars().all() == []

@@ -274,3 +274,34 @@ async def test_daily_reconciliation_flags_mismatches(client: AsyncClient):
         items = (await db.execute(select(ReconciliationItem.result).where(
             ReconciliationItem.reference.in_([ref, "MOCK-UNKNOWN"])))).scalars().all()
     assert sorted(items) == ["amount_mismatch", "unmatched_provider"]
+
+
+async def test_zimbabwe_through_onafriq_fails_closed_until_onafriq_is_integrated(client: AsyncClient, monkeypatch):
+    """Zimbabwe routed to Onafriq instead of the ZW mobile-money PSP: Onafriq's adapter is a stub (no vendor API
+    docs yet), so the quote is refused up front with a clear message and no money moves."""
+    from app.core.config import get_settings
+    from app.orchestration import registry
+
+    s = get_settings()
+    monkeypatch.setattr(s, "zim_momo_env", "mock")      # the ZW PSP isn't connected → PAYOUT_RAIL decides
+    monkeypatch.setattr(s, "payout_rail", "onafriq")
+    monkeypatch.setattr(s, "onafriq_enabled", True)
+    monkeypatch.setattr(s, "onafriq_base_url", "https://sandbox.onafriq.example")
+    monkeypatch.setattr(s, "onafriq_client_id", "id")
+    monkeypatch.setattr(s, "onafriq_client_secret", "secret")
+    monkeypatch.setattr(s, "onafriq_webhook_secret", "whsec")
+    assert rails.code_for_country("ZW") == "onafriq"
+    assert registry.implementation("onafriq", "payout_mobile_money") == registry.NOT_IMPLEMENTED
+
+    u = await signup(client, "ZA", kyc_level=2)
+    usd = next(c for c in (await client.get("/api/cards", headers=u["headers"])).json() if c["currency"] == "USD")
+    await fund_card(usd["id"], "1000.00")
+    u["card_id"] = usd["id"]
+    rec = await _recipient(client, u, country="ZW", currency="USD", method="mobile_wallet", msisdn="+263771234567",
+                           operator="ecocash", bankCode=None, bankName=None, accountNumber=None, branchCode=None)
+    r = await client.post("/api/payouts/quote", json={"sourceWalletId": u["card_id"], "recipientId": rec["id"],
+                                                      "amount": 2_000, "purpose": "family_support"},
+                          headers=u["headers"])
+    assert r.status_code == 503 and "vendor docs" in r.json()["error"], r.text
+    cards = (await client.get("/api/cards", headers=u["headers"])).json()
+    assert Decimal(next(c for c in cards if c["id"] == u["card_id"])["balance"]) == Decimal("1000.00")
