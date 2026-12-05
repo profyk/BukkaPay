@@ -163,3 +163,12 @@ async def admin_settlement(body: SettlementIn, ctx: AdminContext = Depends(requi
     entry = await svc.record_settlement(db, acquirer=body.acquirer, currency=body.currency, gross=body.gross,
                                         fee=body.fee, statement_reference=body.statement_reference)
     return {"journalEntryId": str(entry.id), "reference": entry.reference}
+
+
+@router.get("/api/admin/launch/readiness")
+async def launch_readiness(ctx: AdminContext = Depends(require("ledger.view")),
+                           db: AsyncSession = Depends(get_db)) -> dict:
+    """What's set and what's missing for launch: partners (secrets), platform secrets, countries."""
+    from app import launch
+
+    return await launch.check(db)

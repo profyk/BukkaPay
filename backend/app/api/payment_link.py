@@ -129,7 +129,7 @@ async def acquirer_notification(acquirer: str, ref: str = "", db: AsyncSession =
     from app.integrations import card_acquirers
     from app.payments import acquiring
 
-    if acquirer not in set(card_acquirers.COUNTRY_ACQUIRER.values()):
+    if acquirer not in card_acquirers.ALL_ACQUIRERS:
         raise ApiError("Not found", status_code=404)
     if not ref.startswith("CHK-"):
         return {"status": "ignored"}

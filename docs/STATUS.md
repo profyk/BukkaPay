@@ -129,6 +129,8 @@ and secret detection.
 - [x] **Failover**: when Yellow Card is down, top-up / withdrawal errors list the other live providers in the customer's country (`code: provider_unavailable`).
 - [x] **Idempotency**: the customer app sends a key on every money request; `IDEMPOTENCY_REQUIRED=true` makes money routes refuse requests without one (switch on once old app versions are gone).
 - [x] **Load test**: `loadtest/money-paths.k6.js` (staging only).
+- [x] **Launch from secrets** ([LAUNCH.md](LAUNCH.md)): partner modes default to `auto` (live in production when their secrets are set); every deploy runs `python -m app.launch sync` (providers live, trust accounts, compliance sign-offs, limits, countries opened when ready); readiness in Admin and `python -m app.launch check`; 3% default card fee.
+- [x] **DPO Pay footprint** (migration 0071): ZA (backup to Stitch), BW, NA, ZM, MW, ZW, KE, UG, TZ, RW, GH, NG, CI, ET, MU; removed from MZ, LS, SZ, AO (not confirmed).
 - [ ] Set the card fee rule (`deposit`, method `card`).
 
 ## To do

@@ -1,9 +1,16 @@
-"""Card acquirers for wallet top-ups: a hosted card page per country.
+"""Card acquirers for wallet top-ups and payment links: a hosted card page per country.
 
-    South Africa                         stitch_card  (ZAR)
-    Botswana, Namibia, Zambia,           dpo          (local currency where the customer has a local
-    Mozambique, Lesotho, Eswatini,                     wallet, otherwise USD into the core wallet)
-    Malawi, Angola
+    Country                                   Acquirers, in order of preference
+    South Africa                              stitch_card, then dpo (DPO's PayGate is licensed there)
+    Botswana, Namibia, Zambia, Malawi,        dpo
+    Zimbabwe, Kenya, Uganda, Tanzania,
+    Rwanda, Ghana, Nigeria, Côte d'Ivoire,
+    Ethiopia, Mauritius
+
+DPO Pay (Network International) is listed only where it holds a licence and operates; add a country here
+and in its provider coverage once DPO confirms it. The first acquirer that is live in the customer's country
+(provider active, coverage live, code built) is used, so South Africa runs on DPO until Stitch's card API is in.
+The card is charged in the customer's local wallet currency where the acquirer takes it, otherwise in USD.
 
 Card numbers never touch BukkaPay: the customer pays on the acquirer's page (with 3-D Secure), then we
 ask the acquirer for the result server-to-server. A notification or browser return only *triggers* that
@@ -31,15 +38,21 @@ from app.core.config import get_settings
 
 # Country → acquirer. Whether a country is actually usable is decided by its provider coverage
 # (Admin → Network → Providers: status `live`, capability `collect_card`) on top of this table.
-COUNTRY_ACQUIRER: dict[str, str] = {
-    "ZA": "stitch_card",
-    "BW": "dpo", "NA": "dpo", "ZM": "dpo", "MZ": "dpo", "LS": "dpo", "SZ": "dpo", "MW": "dpo", "AO": "dpo",
+COUNTRY_ACQUIRERS: dict[str, list[str]] = {
+    "ZA": ["stitch_card", "dpo"],
+    **{cc: ["dpo"] for cc in ("BW", "NA", "ZM", "MW", "ZW", "KE", "UG", "TZ", "RW", "GH", "NG", "CI", "ET", "MU")},
 }
-# Currencies each acquirer can charge in that country (before falling back to USD).
+# First choice per country (kept for callers that need one name).
+COUNTRY_ACQUIRER: dict[str, str] = {cc: codes[0] for cc, codes in COUNTRY_ACQUIRERS.items()}
+ALL_ACQUIRERS: tuple[str, ...] = ("dpo", "stitch_card")
+# Currencies each acquirer can charge (before falling back to USD).
 ACQUIRER_CURRENCIES: dict[str, set[str]] = {
     "stitch_card": {"ZAR"},
-    "dpo": {"BWP", "NAD", "ZMW", "MZN", "LSL", "SZL", "MWK", "AOA", "USD", "ZAR"},
+    "dpo": {"ZAR", "BWP", "NAD", "ZMW", "MWK", "USD", "KES", "UGX", "TZS", "RWF", "GHS", "NGN", "XOF", "ETB",
+            "MUR"},
 }
+# Built and usable once configured (stitch_card waits for Stitch's card API docs).
+BUILT = {"dpo"}
 NAMES = {"stitch_card": "Stitch", "dpo": "DPO Pay", "sandbox": "Test acquirer"}
 
 
@@ -79,6 +92,29 @@ def mode() -> str:
 
 def acquirer_for(country: str | None) -> str | None:
     return COUNTRY_ACQUIRER.get((country or "").upper())
+
+
+def candidates(country: str | None) -> list[str]:
+    """Acquirers for this country in order of preference; only built ones outside sandbox."""
+    codes = COUNTRY_ACQUIRERS.get((country or "").upper(), [])
+    return codes if mode() == "sandbox" else [c for c in codes if c in BUILT]
+
+
+async def pick(db, country: str | None, currency: str) -> str | None:
+    """The first acquirer live for `collect_card` in this country and currency (provider active, coverage live)."""
+    from app.core.errors import ApiError
+    from app.network import banking
+
+    for code in candidates(country):
+        if currency not in ACQUIRER_CURRENCIES.get(code, set()):
+            continue
+        try:
+            await banking.require_live(db, provider=code, country=country, capability="collect_card",
+                                       currency=currency)
+            return code
+        except ApiError:
+            continue
+    return None
 
 
 def fingerprint_of(r: CardResult) -> str | None:

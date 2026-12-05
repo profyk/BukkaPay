@@ -9,18 +9,22 @@ Botswana and the rest of the region; **Yellow Card** stays for USD custody, FX a
 
 | Country | Safeguarding (trust account) | Bank top-ups | Card top-ups | Charge currency |
 |---|---|---|---|---|
-| South Africa | Access Bank South Africa | Stitch Instant EFT | Stitch | ZAR |
+| South Africa | Access Bank South Africa | Stitch Instant EFT | Stitch (DPO Pay until Stitch cards are built) | ZAR |
 | Botswana | Access Bank Botswana | Yellow Card (bank / mobile money) | DPO Pay | BWP |
 | Namibia | Access Bank Namibia | (PSP to sign) | DPO Pay | USD until NAD wallets open |
 | Zambia | Access Bank Zambia | (Onafriq / Cellulant to sign) | DPO Pay | USD until ZMW wallets open |
-| Mozambique | Access Bank Mozambique | (PSP to sign) | DPO Pay | USD until MZN wallets open |
+| Mozambique | Access Bank Mozambique | (PSP to sign) | (card acquirer to sign: DPO not confirmed) | — |
 | Malawi | (bank to sign: no Access Bank) | (PSP to sign) | DPO Pay | USD until MWK wallets open |
-| Lesotho, Eswatini, Angola | (bank to sign; Access in Angola) | (PSP to sign) | DPO Pay | USD |
-| Zimbabwe | (bank to sign: no Access Bank) | Paynow | Paynow (card on Paynow's page) | USD |
+| Lesotho, Eswatini, Angola | (bank to sign; Access in Angola) | (PSP to sign) | (acquirer to sign: DPO not confirmed) | — |
+| Zimbabwe | (bank to sign: no Access Bank) | Paynow | DPO Pay, or Paynow's card page | USD |
 
 **West and East Africa (Ecobank):** Nigeria, Ghana, Côte d'Ivoire, Senegal, Benin, Togo, Burkina Faso, Mali,
 Niger, Guinea-Bissau, Guinea, Sierra Leone, Liberia, Gambia, Cabo Verde; Kenya, Uganda, Tanzania, Rwanda,
 Burundi, South Sudan (migration 0069, `prospect` until each trust account is open and the country unlocked).
+
+**DPO Pay** (Network International) is used only where it holds a licence and operates: South Africa
+(backup to Stitch), Botswana, Namibia, Zambia, Malawi, Zimbabwe, Kenya, Uganda, Tanzania, Rwanda, Ghana,
+Nigeria, Côte d'Ivoire, Ethiopia and Mauritius (migration 0071). The first acquirer live in a country is used.
 
 A country gets a local-currency wallet only when its trust account is open:
 `LOCAL_WALLET_COUNTRIES=ZA:ZAR,BW:BWP` today; add `NA:NAD`, `ZM:ZMW`, `MZ:MZN` as each opens. Until then

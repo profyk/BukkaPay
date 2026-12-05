@@ -51,17 +51,21 @@ from app.models.ledger import FundingRequest, JournalEntry
 from app.models.user import User
 from app.models.wallet import Transaction, WalletCard
 
-PROVIDERS = tuple(sorted(set(acq.COUNTRY_ACQUIRER.values())))
+PROVIDERS = tuple(sorted(acq.ALL_ACQUIRERS))
 CAPABILITY = "collect_card"
 GIVE_UP_AFTER = timedelta(hours=2)  # a hosted checkout left unpaid this long is failed
 # Minimum top-up per currency (roughly USD 1–5).
 MINIMUM = {"USD": Decimal("5"), "ZAR": Decimal("50"), "BWP": Decimal("50"), "NAD": Decimal("50"),
            "LSL": Decimal("50"), "SZL": Decimal("50"), "ZMW": Decimal("100"), "MZN": Decimal("300"),
-           "MWK": Decimal("5000"), "AOA": Decimal("3000")}
+           "MWK": Decimal("5000"), "AOA": Decimal("3000"), "KES": Decimal("500"), "UGX": Decimal("20000"),
+           "TZS": Decimal("15000"), "RWF": Decimal("7000"), "GHS": Decimal("70"), "NGN": Decimal("8000"),
+           "XOF": Decimal("3000"), "ETB": Decimal("600"), "MUR": Decimal("250")}
 # Only for the velocity caps when the FX feed has no rate: deliberately rounded down (stricter caps).
 _FALLBACK_PER_USD = {"ZAR": Decimal("17"), "NAD": Decimal("17"), "LSL": Decimal("17"), "SZL": Decimal("17"),
                      "BWP": Decimal("13"), "ZMW": Decimal("20"), "MZN": Decimal("60"), "MWK": Decimal("1700"),
-                     "AOA": Decimal("850")}
+                     "AOA": Decimal("850"), "KES": Decimal("120"), "UGX": Decimal("3400"), "TZS": Decimal("2400"),
+                     "RWF": Decimal("1300"), "GHS": Decimal("12"), "NGN": Decimal("1400"), "XOF": Decimal("540"),
+                     "ETB": Decimal("110"), "MUR": Decimal("42")}
 
 
 # ─── helpers ────────────────────────────────────────────────────────────────
@@ -92,6 +96,17 @@ def name_matches(holder: str | None, verified: str | None) -> bool:
     return bool(_tokens(holder) & _tokens(verified))
 
 
+async def card_fee(db: AsyncSession, amount: Decimal, currency: str, country: str | None) -> Decimal:
+    """The admin's `deposit`/`card` fee rule if there is one, else CARD_TOPUP_FEE_PERCENT (acquirer cost)."""
+    from app.network import fees
+
+    rule = (await fees.compute(db, "deposit", amount, currency=currency, country=country, method="card")).fee
+    if rule > 0:
+        return rule
+    pct = get_settings().card_topup_fee_percent
+    return (amount * pct / 100).quantize(Decimal("0.01")) if pct > 0 else Decimal(0)
+
+
 async def _fundings(db: AsyncSession, user_id, *, since: datetime, statuses=("completed",)):
     return (await db.execute(select(FundingRequest).where(
         FundingRequest.user_id == user_id, FundingRequest.provider.in_(PROVIDERS + ("sandbox",)),
@@ -109,40 +124,37 @@ async def _has_established_card(db: AsyncSession, user_id) -> bool:
 
 
 async def _target(db: AsyncSession, user: User) -> tuple[str, str, WalletCard]:
-    """(acquirer code, charge currency, wallet to credit) for this customer."""
+    """(acquirer code, charge currency, wallet to credit) for this customer: the first acquirer live in their
+    country that takes their local wallet currency, else USD into the core wallet."""
     from app.wallets import provisioning
 
-    code = acq.acquirer_for(user.residence_country)
-    if code is None:
+    if not acq.candidates(user.residence_country):
         raise ApiError("Card top-ups aren't available in your country yet", status_code=403)
     wallets = await provisioning.ensure_wallets(db, user, request_card=False)
-    supported = acq.ACQUIRER_CURRENCIES.get(code, set())
-    if wallets.local is not None and wallets.local.currency in supported:
-        return code, wallets.local.currency, wallets.local
-    if "USD" in supported:
+    if wallets.local is not None:
+        code = await acq.pick(db, user.residence_country, wallets.local.currency)
+        if code:
+            return code, wallets.local.currency, wallets.local
+    code = await acq.pick(db, user.residence_country, "USD")
+    if code:
         return code, "USD", wallets.core
-    raise ApiError("Card top-ups aren't available for your wallets yet", status_code=403)
+    raise ApiError("Card top-ups aren't available in your country yet", status_code=403)
 
 
 async def options(db: AsyncSession, user: User) -> dict:
     """What the app shows on the Add money screen."""
-    from app.network import banking, fees
-
     out: dict = {"available": False, "provider": None, "currency": None, "minimum": None, "dailyLimitUsd": None,
                  "holdHours": None, "feePercent": None}
-    code = acq.acquirer_for(user.residence_country)
-    if code is None or acq.mode() == "off":
+    if acq.mode() == "off":
         return out
     try:
-        _, ccy, _ = await _target(db, user)
-        await banking.require_live(db, provider=code, country=user.residence_country, capability=CAPABILITY,
-                                   currency=ccy)
+        code, ccy, _ = await _target(db, user)
     except ApiError:
         return out
     s = get_settings()
     established = await _has_established_card(db, user.id)
     sample = Decimal("100")
-    fee = (await fees.compute(db, "deposit", sample, currency=ccy, country=user.residence_country, method="card")).fee
+    fee = await card_fee(db, sample, ccy, user.residence_country)
     out.update(available=user.kyc_status == KycStatus.APPROVED, needsKyc=user.kyc_status != KycStatus.APPROVED,
                provider=acq.NAMES.get(code, code), currency=ccy, minimum=str(MINIMUM.get(ccy, Decimal("10"))),
                dailyLimitUsd=str(s.card_topup_daily_usd if established else s.card_topup_new_card_daily_usd),
@@ -155,7 +167,7 @@ async def options(db: AsyncSession, user: User) -> dict:
 
 
 async def start(db: AsyncSession, user_id, *, amount: str, platform: str | None = None) -> dict:
-    from app.network import banking, limits
+    from app.network import limits
 
     s = get_settings()
     user = await db.get(User, user_id)
@@ -166,7 +178,6 @@ async def start(db: AsyncSession, user_id, *, amount: str, platform: str | None 
     code, ccy, wallet = await _target(db, user)
     if wallet.frozen or wallet.blocked or wallet.flagged:
         raise ApiError("This wallet is restricted", status_code=403)
-    await banking.require_live(db, provider=code, country=user.residence_country, capability=CAPABILITY, currency=ccy)
     value = posting.parse_amount(amount)
     minimum = MINIMUM.get(ccy, Decimal("10"))
     if value < minimum:
@@ -291,13 +302,10 @@ def _clearing_code(f: FundingRequest) -> str:
 
 
 async def _credit(db: AsyncSession, f: FundingRequest, user: User) -> None:
-    from app.network import fees
-
     s = get_settings()
     wallet = (await db.execute(select(WalletCard).where(WalletCard.id == f.wallet_card_id)
                                .with_for_update())).scalar_one()
-    fee = (await fees.compute(db, "deposit", f.amount, currency=f.currency, country=user.residence_country,
-                              method="card")).fee
+    fee = await card_fee(db, f.amount, f.currency, user.residence_country)
     credit = f.amount - fee
     if credit <= 0:
         _to_review(f, "Top-up smaller than the card fee")

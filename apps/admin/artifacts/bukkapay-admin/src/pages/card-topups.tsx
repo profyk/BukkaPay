@@ -9,6 +9,13 @@ type TopUp = {
 }
 type Custodian = { id: string; name: string; countryCode: string; status: string; institutionType: string }
 type Assignment = { custodianId: string; countryCode: string; currencyCode: string; role: string; status: string }
+type Launch = {
+  production: boolean; modes: Record<string, string | boolean>
+  partners: { provider: string; ready: boolean; secrets: string }[]
+  missingPlatformSecrets: Record<string, string[]>; safeguardingAccounts: string[]
+  countries: { country: string; status: string; ready: boolean; missing: string[] }[]
+  needsCodeFromPartnerDocs: Record<string, string>
+}
 
 const STATUSES = [
   { value: "review", label: "Needs review" },
@@ -35,6 +42,7 @@ export default function CardTopUpsPage() {
   const [settlement, setSettlement] = useState(false)
   const [statement, setStatement] = useState<Custodian | null>(null)
 
+  const launch = useApi<Launch>(["launch-readiness"], "/admin/launch/readiness")
   const banks = (custodians.data?.custodians ?? []).filter((c) => SAFEGUARDING_BANKS.test(c.name))
   const currenciesOf = (c: Custodian) => (custodians.data?.assignments ?? [])
     .filter((a) => a.custodianId === c.id).map((a) => `${a.currencyCode} (${a.role}, ${a.status})`).join(", ")
@@ -42,6 +50,35 @@ export default function CardTopUpsPage() {
   return (
     <Page title="Card top-ups & safeguarding"
       subtitle="Card money in across Southern Africa (Stitch in South Africa, DPO Pay in Botswana and the region), and the trust accounts that hold customer money 1:1: Access Bank in Southern Africa, Ecobank in West and East Africa.">
+      <Section title="Launch readiness">
+        {launch.isLoading && <p className="text-sm text-muted-foreground">Checking…</p>}
+        {launch.data && (
+          <div className="grid gap-4 md:grid-cols-3 text-sm">
+            <div>
+              <p className="font-semibold mb-1">Partners (switch on when their secrets are set)</p>
+              {launch.data.partners.map((p) => (
+                <p key={p.provider}>{p.ready ? "✅" : "⬜"} {p.provider}{!p.ready && <span className="block text-xs text-muted-foreground">{p.secrets}</span>}</p>
+              ))}
+            </div>
+            <div>
+              <p className="font-semibold mb-1">Countries</p>
+              {launch.data.countries.map((c) => (
+                <p key={c.country}>{c.status === "live" ? "✅" : c.ready ? "🟡" : "⬜"} {c.country} · {c.status}
+                  {c.missing.length > 0 && <span className="block text-xs text-muted-foreground">Missing: {c.missing.join(", ")}</span>}</p>
+              ))}
+            </div>
+            <div>
+              <p className="font-semibold mb-1">Missing platform secrets</p>
+              {Object.keys(launch.data.missingPlatformSecrets).length === 0 ? <p>✅ None</p> :
+                Object.entries(launch.data.missingPlatformSecrets).map(([g, names]) => (
+                  <p key={g}>⬜ {g}: <span className="text-xs">{(names as string[]).join(", ")}</span></p>))}
+              <p className="font-semibold mt-3 mb-1">Waiting on partner API docs</p>
+              {Object.values(launch.data.needsCodeFromPartnerDocs).map((v) => <p key={v} className="text-xs">{v}</p>)}
+            </div>
+          </div>
+        )}
+      </Section>
+
       <Section title="Card top-ups" actions={
         <div className="flex flex-wrap gap-2">
           {STATUSES.map((s) => (

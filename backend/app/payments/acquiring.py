@@ -51,7 +51,7 @@ def clearing_code(provider: str) -> str:
     account as card top-ups, so one settlement statement clears both (app.payments.card_topup.record_settlement)."""
     from app.integrations import card_acquirers
 
-    return provider if provider in set(card_acquirers.COUNTRY_ACQUIRER.values()) else f"acquirer_{provider}"
+    return provider if provider in card_acquirers.ALL_ACQUIRERS else f"acquirer_{provider}"
 
 
 def currency_supported(currency: str) -> bool:
@@ -98,16 +98,14 @@ async def _start_live(db: AsyncSession, link: PaymentLink, amount: Decimal, *, p
                       payer_email: str | None) -> LinkCheckout:
     from app.integrations import card_acquirers as acq
     from app.models.user import User
-    from app.network import banking
     from app.services import payment_link_service
 
     owner = await db.get(User, link.sender_id)
     country = owner.residence_country if owner else None
-    code = acq.acquirer_for(country)
-    if code is None or link.currency not in acq.ACQUIRER_CURRENCIES.get(code, set()):
+    code = await acq.pick(db, country, link.currency)  # first acquirer live in the owner's country
+    if code is None:
         raise ApiError("Card payments aren't available for this link yet. Pay with a BukkaPay wallet instead.",
                        status_code=503)
-    await banking.require_live(db, provider=code, country=country, capability="collect_card", currency=link.currency)
     co = LinkCheckout(payment_link_id=link.id, amount=amount, currency=link.currency, provider=code,
                       reference="CHK-" + secrets.token_hex(6).upper(), status="pending",
                       payer_name=(payer_name or "")[:120] or None, payer_email=(payer_email or "")[:200] or None)
@@ -140,7 +138,7 @@ async def refresh_live(db: AsyncSession, reference: str) -> str:
           ).scalar_one_or_none()
     if co is None or co.status != "pending" or not co.provider_reference:
         return co.status if co else "not_found"
-    if co.provider not in set(acq.COUNTRY_ACQUIRER.values()):
+    if co.provider not in acq.ALL_ACQUIRERS:
         return co.status
     try:
         r = await acq.client(co.provider).fetch(co.provider_reference)

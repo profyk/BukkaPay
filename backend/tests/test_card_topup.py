@@ -24,6 +24,7 @@ async def card_rails(monkeypatch):
     """Sandbox card acquirer; DPO Pay live for Botswana; Botswana open for these tests."""
     s = get_settings()
     monkeypatch.setattr(s, "card_topup_mode", "sandbox")
+    monkeypatch.setattr(s, "card_topup_fee_percent", Decimal("0"))  # fee covered in its own test
 
     async def no_feed():
         return None  # tests never call the FX feed: the caps use the built-in conservative rates
@@ -208,10 +209,13 @@ async def test_unpaid_checkout_expires(client: AsyncClient, card_rails):
     assert (await client.post("/api/webhooks/card-topup/unknown")).status_code == 404
 
 
-def test_country_routing():
-    assert acq.acquirer_for("ZA") == "stitch_card"
-    assert all(acq.acquirer_for(c) == "dpo" for c in ("BW", "NA", "ZM", "MZ", "LS", "SZ", "MW", "AO"))
-    assert acq.acquirer_for("KE") is None
+def test_country_routing(monkeypatch):
+    assert acq.COUNTRY_ACQUIRERS["ZA"] == ["stitch_card", "dpo"]
+    assert all(acq.acquirer_for(c) == "dpo" for c in ("BW", "NA", "ZM", "MW", "ZW", "KE", "UG", "TZ", "RW", "GH",
+                                                      "NG", "CI", "ET", "MU"))
+    assert acq.acquirer_for("MZ") is None and acq.acquirer_for("EG") is None  # DPO not confirmed there
+    monkeypatch.setattr(get_settings(), "card_topup_mode", "live")
+    assert acq.candidates("ZA") == ["dpo"]  # Stitch's card API isn't built: South Africa runs on DPO
 
 
 
@@ -240,3 +244,30 @@ async def test_payment_link_paid_by_card_through_the_live_acquirer(client: Async
     assert (await client.post(f"/api/webhooks/acquirer/dpo?ref={ref}")).json()["status"] == "completed"
     assert (await client.get(f"/api/payment-links/{link['id']}/checkout/{ref}")).json()["status"] == "completed"
     assert (await _wallet(owner["id"], "BWP")).balance == Decimal("150.00")
+
+
+async def test_default_card_fee_when_no_admin_rule(client: AsyncClient, card_rails, monkeypatch):
+    monkeypatch.setattr(get_settings(), "card_topup_fee_percent", Decimal("3.0"))
+    u = await _bw_user(client)
+    assert (await client.get("/api/wallet/topup/card/options", headers=u["headers"])).json()["feePercent"] == "3.00"
+    out = await _paid(client, u, amount="100.00")
+    assert out["credited"] == "97.00"
+    assert (await _wallet(u["id"], "BWP")).balance == Decimal("97.00")
+
+
+def test_auto_modes_follow_secrets():
+    from app.core.config import Settings
+
+    base = {"ENV": "production", "DATABASE_URL": "postgresql://x/y", "SECRET_KEY": "k" * 40, "REDIS_URL": "redis://r",
+            "ADMIN_API_KEY": "a" * 40, "ALLOWED_ORIGINS": "https://app.bukkapay.com", "CARD_DATA_KEY": "c" * 44}
+    off = Settings(**base)
+    assert (off.card_topup_mode, off.paynow_mode, off.yellowcard_env, off.rain_env) == ("off", "off", "mock", "sandbox")
+    assert off.stitch_wallet_rails is False and not off.acquirer_env
+    on = Settings(**base, DPO_COMPANY_TOKEN="t", DPO_SERVICE_TYPE="s", PAYNOW_INTEGRATION_ID="1",
+                  PAYNOW_INTEGRATION_KEY="k", YELLOWCARD_API_KEY="y", YELLOWCARD_API_SECRET="z", RAIN_API_KEY="r",
+                  STITCH_CLIENT_ID="c", STITCH_CLIENT_SECRET="d", BUKKAPAY_ACCOUNT_NUMBER="123")
+    assert (on.card_topup_mode, on.paynow_mode, on.yellowcard_env, on.rain_env) == ("live", "live", "production",
+                                                                                    "production")
+    assert on.acquirer_env == "live" and on.stitch_wallet_rails is True
+    explicit = Settings(**base, DPO_COMPANY_TOKEN="t", DPO_SERVICE_TYPE="s", CARD_TOPUP_MODE="off")
+    assert explicit.card_topup_mode == "off"  # an explicit choice wins
