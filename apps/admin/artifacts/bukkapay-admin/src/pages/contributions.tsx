@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { DataTable, FormDialog, Page, Section, Stat, money, useAction, useApi, when } from "@/components/network/kit"
 import { usePermissions } from "@/lib/permissions"
 import { useToast } from "@/hooks/use-toast"
+import { copyText } from "@/lib/clipboard"
 
 type Row = {
   id: string; title: string; type: string | null; currency: string; organiser: { id: string; name: string; verified: boolean }
@@ -23,7 +24,9 @@ export default function ContributionsAdminPage() {
   const report = useApi<Report>(["contrib-report", status], "/admin/contributions", { status: status || undefined })
   const detail = useApi<Detail>(["contrib-detail", openId], `/admin/contributions/${openId}`, undefined, { enabled: !!openId })
   const act = useAction([["contrib-report"], ["contrib-detail"]])
-  const copy = async (url: string) => { await navigator.clipboard.writeText(url); toast({ title: "Link copied" }) }
+  const copy = async (url: string) => (await copyText(url))
+    ? toast({ title: "Link copied" })
+    : toast({ title: "Couldn't copy", description: "Your browser blocked the clipboard. Open the link and copy it from the address bar.", variant: "destructive" })
 
   return (
     <Page title="Contributions" subtitle="Crowdfunding links. Every contribution goes straight to the organiser's wallet; BukkaPay keeps the contribution fee (Fees → contribution).">

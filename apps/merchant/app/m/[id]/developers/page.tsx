@@ -6,6 +6,7 @@ import { api } from "@/lib/api"
 import { useData } from "@/lib/hooks"
 import { when } from "@/lib/format"
 import { Badge, Button, Card, Empty, Field, Input, Modal, Notice, PageHeader, Select, Stat, Table } from "@/components/ui"
+import { CopyButton } from "@/components/copy-button"
 
 type Key = { id: string; prefix: string; label: string | null; mode: string; scopes: string[]; createdAt: string; revokedAt: string | null; expiresAt: string | null; lastUsedAt: string | null }
 type Endpoint = { id: string; url: string; events: string[]; active: boolean }
@@ -156,7 +157,7 @@ export default function DevelopersPage() {
       <Modal open={!!shown} title={shown?.title ?? ""} onClose={() => setShown(null)}>
         <p className="text-sm text-ink-muted mb-2">{shown?.note}</p>
         <code className="block break-all rounded-lg bg-black/5 p-3 text-xs dark:bg-white/10">{shown?.value}</code>
-        <Button className="mt-3" onClick={() => navigator.clipboard?.writeText(shown?.value ?? "")}>Copy</Button>
+        <div className="mt-3"><CopyButton text={shown?.value ?? ""} variant="primary" /></div>
       </Modal>
       <Modal open={!!payload} title={`${payload?.type ?? ""} · ${payload?.eventId ?? ""}`} onClose={() => setPayload(null)}>
         <pre className="max-h-[50vh] overflow-auto rounded-lg bg-black/5 p-3 text-xs dark:bg-white/10">{JSON.stringify({ id: payload?.eventId, type: payload?.type, data: payload?.payload }, null, 2)}</pre>

@@ -4,6 +4,7 @@ import { AlertCircle, CheckCircle2, Copy, Eye, EyeOff, KeyRound, Loader2, Shield
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { copyText } from "@/lib/clipboard"
 
 type Invite = { email: string; name: string; role: string; roleLabel: string; expiresAt: string }
 type Mfa = { secret: string; otpauthUri: string }
@@ -124,7 +125,7 @@ export default function AcceptInvitePage() {
                 <a className="text-primary underline" href={mfa.otpauthUri}>Open in authenticator</a> (on this device), or enter this setup key:
                 <div className="flex gap-2 mt-2">
                   <code className="flex-1 bg-muted rounded-lg px-3 py-2 text-xs break-all font-mono">{mfa.secret}</code>
-                  <Button variant="outline" size="sm" onClick={() => navigator.clipboard?.writeText(mfa.secret)} aria-label="Copy setup key"><Copy className="w-4 h-4" /></Button>
+                  <Button variant="outline" size="sm" onClick={() => { void copyText(mfa.secret) }} aria-label="Copy setup key"><Copy className="w-4 h-4" /></Button>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">Account: BukkaPay ({invite?.email}). Type: time-based.</p>
               </li>

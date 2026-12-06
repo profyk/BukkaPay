@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { DataTable, FormDialog, Page, Stat, StatusBadge, useAction, useApi, when } from "@/components/network/kit"
 import { useToast } from "@/hooks/use-toast"
 import { api } from "@/lib/api"
+import { copyText } from "@/lib/clipboard"
 
 type Member = { id: string; email: string; name: string; organisation?: string; title?: string; status: string; lastLoginAt?: string; inviteExpiresAt?: string }
 type Fin = Record<string, any> & { id: string; month: string; currency: string }
@@ -70,7 +71,7 @@ export default function BoardPortalPage() {
             <div className="rounded-xl border border-border bg-card p-3 text-sm flex flex-wrap items-center gap-2">
               <span>{link.emailSent ? "Invitation emailed. You can also share this link:" : "The email couldn't be sent. Share this link yourself (it works once, for 7 days):"}</span>
               <code className="px-2 py-1 rounded bg-muted break-all">{link.link}</code>
-              <Button size="sm" variant="outline" onClick={() => { navigator.clipboard.writeText(link.link); toast({ title: "Link copied" }) }}><Copy className="w-4 h-4" /></Button>
+              <Button size="sm" variant="outline" onClick={async () => { toast((await copyText(link.link)) ? { title: "Link copied" } : { title: "Couldn't copy", description: "Select the link and copy it by hand.", variant: "destructive" }) }}><Copy className="w-4 h-4" /></Button>
             </div>
           )}
 

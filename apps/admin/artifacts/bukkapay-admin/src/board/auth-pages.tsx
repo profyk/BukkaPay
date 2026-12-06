@@ -3,6 +3,7 @@ import { useLocation } from "wouter"
 import { Copy, KeyRound, Loader2, Mail } from "lucide-react"
 import { boardApi, errorText, setToken } from "./api"
 import { ErrorBox, Label, PasswordInput, Shell, Submit, TextInput } from "./auth"
+import { copyText } from "@/lib/clipboard"
 
 const codeCls = "h-14 w-full rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] text-center text-2xl tracking-[0.5em] outline-none dark:border-[#2D2D45] dark:bg-[#252538]"
 const linkCls = "w-full text-sm font-semibold text-[#0B8F63] dark:text-[#10B981]"
@@ -38,7 +39,7 @@ function AuthenticatorKey({ secret, uri }: { secret: string; uri: string }) {
       </ol>
       <div className="flex items-center gap-2">
         <code className="flex-1 break-all rounded-lg bg-[#F9FAFB] dark:bg-[#252538] px-3 py-2 font-mono text-sm tracking-wide">{grouped}</code>
-        <button type="button" aria-label="Copy setup key" onClick={async () => { await navigator.clipboard.writeText(secret); setCopied(true); setTimeout(() => setCopied(false), 1500) }}
+        <button type="button" aria-label="Copy setup key" onClick={async () => { if (await copyText(secret)) { setCopied(true); setTimeout(() => setCopied(false), 1500) } }}
           className="rounded-lg border border-[#E5E7EB] dark:border-[#2D2D45] p-2"><Copy className="h-4 w-4" /></button>
       </div>
       {copied && <p className="text-xs text-[#0B8F63]">Copied</p>}

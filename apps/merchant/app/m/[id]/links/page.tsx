@@ -7,6 +7,8 @@ import { useData } from "@/lib/hooks"
 import { money, when } from "@/lib/format"
 import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Table } from "@/components/ui"
 import { useMerchant } from "@/components/merchant-context"
+import { copyText } from "@/lib/clipboard"
+import { CopyButton } from "@/components/copy-button"
 
 type Link = { id: string; url: string; amount: string; currency: string; amountPaid: string; status: string; description?: string; expiresAt?: string; createdAt: string }
 
@@ -27,7 +29,7 @@ export default function LinksPage() {
         method: "POST", json: { amount, description: description || undefined, expiresInHours: Number(hours) || undefined, allowPartialPayment: partial },
       })
       setAmount(""); setDescription("")
-      await navigator.clipboard?.writeText(link.url).catch(() => undefined)
+      await copyText(link.url)
       setMsg({ tone: "success", text: `Link created and copied: ${link.url}` })
       reload()
     } catch (e: any) { setMsg({ tone: "error", text: e.message }) }
@@ -67,7 +69,7 @@ export default function LinksPage() {
               <td className="px-4 py-3"><Badge value={l.status} /></td>
               <td className="px-4 py-3 whitespace-nowrap">{when(l.expiresAt)}</td>
               <td className="px-4 py-3 text-right whitespace-nowrap">
-                <Button variant="ghost" onClick={() => navigator.clipboard?.writeText(l.url)}>Copy</Button>
+                <CopyButton text={l.url} />
                 <Button variant="ghost" onClick={() => share(l)}>Share</Button>
                 {l.status === "pending" && <Button variant="ghost" onClick={() => cancel(l)}>Cancel</Button>}
               </td>

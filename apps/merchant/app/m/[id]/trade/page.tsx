@@ -7,6 +7,7 @@ import { useData } from "@/lib/hooks"
 import { money, when } from "@/lib/format"
 import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Select, Table } from "@/components/ui"
 import { useMerchant } from "@/components/merchant-context"
+import { CopyButton } from "@/components/copy-button"
 
 type Item = { description: string; quantity: string; unit: string; unitPrice: string; hsCode: string; originCountry: string }
 type Invoice = { reference: string; status: string; currency: string; total: string; buyerName?: string; buyerCountry?: string | null; paymentMode: string; createdAt: string; payUrl?: string; sentToApp?: boolean; dueAt?: string | null }
@@ -129,7 +130,7 @@ export default function TradePage() {
         <div className="mb-6"><Notice tone="success">
           Invoice {created.reference} created for {money(created.total, created.currency)}{created.sentToApp ? `, sent to ${created.buyerName}'s BukkaPay app` : ""}.{" "}
           <button className="underline font-medium" onClick={() => share(created)}>Share on WhatsApp</button>{" · "}
-          <button className="underline font-medium" onClick={() => navigator.clipboard?.writeText(created.payUrl ?? "")}>Copy pay link</button>
+          <CopyButton text={created.payUrl ?? ""} label="Copy pay link" />
         </Notice></div>
       )}
       {msg && <div className="mb-4"><Notice tone={msg.tone}>{msg.text}</Notice></div>}

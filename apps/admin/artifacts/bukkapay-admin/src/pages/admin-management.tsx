@@ -18,6 +18,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { useToast } from "@/hooks/use-toast"
 import { formatDate } from "@/lib/utils"
 import { usePermissions } from "@/lib/permissions"
+import { copyText } from "@/lib/clipboard"
 
 const isOwner = (email?: string | null) => (email ?? "").trim().toLowerCase() === OWNER_EMAIL
 
@@ -64,7 +65,7 @@ export default function AdminManagementPage() {
   }
 
   const copy = async (text: string) => {
-    try { await navigator.clipboard.writeText(text); toast({ title: "Link copied" }) }
+    try { if (!(await copyText(text))) throw new Error("blocked"); toast({ title: "Link copied" }) }
     catch { toast({ title: "Couldn't copy", description: "Select the link and copy it manually.", variant: "destructive" }) }
   }
 

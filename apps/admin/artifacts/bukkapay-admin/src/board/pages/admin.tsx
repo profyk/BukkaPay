@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Copy, Plus } from "lucide-react"
 import { useBoard } from "../api"
+import { copyText } from "@/lib/clipboard"
 import {
   Banner, Btn, Card, Empty, ErrorLine, Field, Input, Loading, Modal, Notes, Page, Select, Status, Table, TextArea,
   dateLabel, dateTime, label, num, useAction,
@@ -20,7 +21,7 @@ export function Users() {
       <Loading q={q} />
       <ErrorLine text={act.error} />
       {link && <Banner tone="info"><p>{link.sent ? "Invitation emailed." : "Email isn't configured, so share this link with the person directly (it works once, for 7 days):"}</p>
-        <div className="flex items-center gap-2 mt-2"><code className="text-xs break-all flex-1">{link.link}</code><Btn small kind="outline" onClick={() => navigator.clipboard.writeText(link.link)}><Copy className="w-3.5 h-3.5" />Copy</Btn></div></Banner>}
+        <div className="flex items-center gap-2 mt-2"><code className="text-xs break-all flex-1">{link.link}</code><Btn small kind="outline" onClick={() => { void copyText(link.link) }}><Copy className="w-3.5 h-3.5" />Copy</Btn></div></Banner>}
       {d && <Card>
         <Table rows={d.users} cols={[
           ["Person", (u: any) => <><p className="font-medium">{u.name}</p><p className="text-xs text-muted-foreground">{u.email}{u.organisation ? ` · ${u.organisation}` : ""}</p></>],

@@ -7,6 +7,8 @@ import { useData } from "@/lib/hooks"
 import { money, when } from "@/lib/format"
 import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Select, Table } from "@/components/ui"
 import { useMerchant } from "@/components/merchant-context"
+import { copyText } from "@/lib/clipboard"
+import { CopyButton } from "@/components/copy-button"
 
 type Bill = {
   id: string; merchantId: string; billerName: string; billType: string; description: string | null; amount: string
@@ -36,7 +38,7 @@ export default function BillingPage() {
           billingPeriod: form.billingPeriod || undefined, dueDate: form.dueDate || undefined,
         },
       })
-      if (bill.payUrl) await navigator.clipboard?.writeText(bill.payUrl).catch(() => undefined)
+      if (bill.payUrl) await copyText(bill.payUrl)
       setForm({ billerName: "", billType: "other", description: "", amount: "", accountNumber: "", billingPeriod: "", dueDate: "" })
       setMsg({ tone: "success", text: bill.payUrl ? `Bill created and link copied: ${bill.payUrl}` : "Bill created" })
       reload()
@@ -79,7 +81,7 @@ export default function BillingPage() {
               <td className="px-4 py-3 whitespace-nowrap">{when(b.dueDate)}</td>
               <td className="px-4 py-3"><Badge value={b.status} /></td>
               <td className="px-4 py-3 text-right whitespace-nowrap">
-                {b.payUrl && <Button variant="ghost" onClick={() => navigator.clipboard?.writeText(b.payUrl!)}>Copy link</Button>}
+                {b.payUrl && <CopyButton text={b.payUrl} label="Copy link" />}
                 {b.status === "active" && <Button variant="ghost" onClick={() => setStatus(b, "paused")}>Pause</Button>}
                 {b.status === "paused" && <Button variant="ghost" onClick={() => setStatus(b, "active")}>Resume</Button>}
               </td>
