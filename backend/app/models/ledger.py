@@ -33,6 +33,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -181,6 +182,9 @@ class FundingRequest(Base):
             " OR (purpose = 'contribution' AND contribution_group_id IS NOT NULL)",
             name="ck_funding_requests_target",
         ),
+        # Card-funded money still on hold (app.ledger.funds): same partial index as migration 0069.
+        Index("ix_funding_requests_card_hold", "wallet_card_id", "funds_available_at",
+              postgresql_where=text("channel = 'card' AND status = 'completed'")),
     )
 
     id: Mapped[UUIDPk]

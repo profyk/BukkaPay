@@ -8,8 +8,9 @@ from app.business.ledger_policy import (
 )
 
 
-def test_supported_currencies_are_limited_to_usd_zar_bwp() -> None:
-    assert SUPPORTED_CURRENCIES == ("USD", "ZAR", "BWP")
+def test_supported_currencies_are_usd_and_southern_africa() -> None:
+    # USD plus the Southern Africa currencies added with card top-ups (migration 0071).
+    assert SUPPORTED_CURRENCIES == ("USD", "ZAR", "BWP", "NAD", "ZMW", "MZN", "LSL", "SZL", "MWK", "AOA")
     assert is_supported_currency("USD")
     assert is_supported_currency("ZAR")
     assert is_supported_currency("BWP")

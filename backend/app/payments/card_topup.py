@@ -272,6 +272,8 @@ async def apply(db: AsyncSession, f: FundingRequest, r: acq.CardResult) -> str:
         return _to_review(f, f"Acquirer reported {r.currency} {r.amount}, expected {f.currency} {f.amount}")
 
     user = await db.get(User, f.user_id)
+    if user is None:  # can't happen (FK RESTRICT); never credit money without its account
+        return _to_review(f, "The account for this top-up wasn't found")
     if not name_matches(r.holder_name, user.kyc_full_name or user.name):
         return _to_review(f, f"Cardholder name '{r.holder_name}' doesn't match the verified name")
     month = await _fundings(db, user.id, since=datetime.now(UTC) - timedelta(days=30))
@@ -350,8 +352,11 @@ async def decide_review(db: AsyncSession, reference: str, *, decision: str, note
     if f.status != "review":
         raise ApiError(f"This top-up is {f.status}, not in review", status_code=409)
     if decision == "credit":
+        user = await db.get(User, f.user_id)
+        if user is None:
+            raise ApiError("The account for this top-up wasn't found", status_code=409)
         f.status = "pending"  # _credit re-checks nothing it already checked; it only books
-        await _credit(db, f, await db.get(User, f.user_id))
+        await _credit(db, f, user)
         if f.status != "completed":
             raise ApiError(f.review_reason or "Couldn't credit", status_code=409)
     elif decision == "refund":

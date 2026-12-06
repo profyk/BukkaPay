@@ -123,15 +123,18 @@ async def _custodians(db: AsyncSession, report: list[str]) -> None:
         country = await db.get(Country, cc)
         if country is None:
             continue
-        link = (await db.execute(select(CountryCustodian).where(
+        links = (await db.execute(select(CountryCustodian).where(
             CountryCustodian.country_code == cc, CountryCustodian.role == "primary",
             CountryCustodian.status.in_(("pending", "active")))
             .order_by(CountryCustodian.currency_code == country.default_currency))).scalars().all()
-        link = next((x for x in link if x.currency_code == country.default_currency), link[0] if link else None)
+        link = next((x for x in links if x.currency_code == country.default_currency), links[0] if links else None)
         if link is None:
             report.append(f"{cc}: SAFEGUARDING_ACCOUNTS set but no custodian bank registered (run migrations)")
             continue
         custodian = await db.get(Custodian, link.custodian_id)
+        if custodian is None:
+            report.append(f"{cc}: the custodian bank linked to this country is missing")
+            continue
         if custodian.status in ("prospect", "onboarding"):
             custodian.status = "active"
         if link.status == "pending":

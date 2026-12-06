@@ -423,10 +423,12 @@ class KycRow(CamelModel):
     user_id: UUID
     user_email: str
     full_name: str
-    document_type: str
-    document_number: str
+    # Missing when the account was verified without the document form (e.g. by an identity partner or an admin
+    # fix-up): the queue must still load, so these are optional.
+    document_type: str | None = None
+    document_number: str | None = None
     status: str
-    submitted_at: JsDateTime
+    submitted_at: OptionalJsDateTime = None
     reviewed_at: OptionalJsDateTime = None
     rejection_reason: str | None = None
 

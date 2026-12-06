@@ -65,7 +65,10 @@ class SimulateIn(CamelModel):
 
 @router.get("/api/wallet/topup/card/options")
 async def options(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> dict:
-    return await svc.options(db, await db.get(User, user_id))
+    user = await db.get(User, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    return await svc.options(db, user)
 
 
 @router.post("/api/wallet/topup/card", dependencies=[Depends(rate_limit("card-topup", 10, 3600))])
@@ -121,6 +124,8 @@ async def simulate(reference: str, body: SimulateIn, user_id=Depends(get_current
     if f is None or f.user_id != user_id:
         raise ApiError("Top-up not found", status_code=404)
     user = await db.get(User, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
     await acq.SandboxAcquirer.set_result(
         reference, status=body.status, amount=body.amount or str(f.amount), currency=f.currency,
         holderName=body.holder_name or user.kyc_full_name or user.name, last4=body.last4, brand="visa",

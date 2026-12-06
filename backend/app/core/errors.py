@@ -17,6 +17,10 @@ from app.core.logging import log
 
 
 class ApiError(Exception):
+    # Optional machine-readable answer parts, added to the JSON body by the handler below.
+    code: str | None = None
+    extra: dict | None = None
+
     def __init__(self, message: str, status_code: int = status.HTTP_400_BAD_REQUEST):
         self.message = message
         self.status_code = status_code

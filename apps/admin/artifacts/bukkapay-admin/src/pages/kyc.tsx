@@ -11,7 +11,8 @@ import {
   DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog"
 
-function docLabel(type: string) {
+function docLabel(type: string | null | undefined) {
+  if (!type) return "—"
   const map: Record<string, string> = {
     passport: "Passport",
     national_id: "National ID",
@@ -123,10 +124,10 @@ export default function KycPage() {
                             <td className="px-6 py-4">{s.full_name}</td>
                             <td className="px-6 py-4">
                               <span className="text-sm text-muted-foreground">{docLabel(s.document_type)}</span>
-                              <span className="ml-2 font-mono text-xs bg-muted px-2 py-0.5 rounded">{s.document_number}</span>
+                              <span className="ml-2 font-mono text-xs bg-muted px-2 py-0.5 rounded">{s.document_number ?? "—"}</span>
                             </td>
                             <td className="px-6 py-4 text-sm text-muted-foreground whitespace-nowrap">
-                              {new Date(s.submitted_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+                              {s.submitted_at ? new Date(s.submitted_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
                             </td>
                             <td className="px-6 py-4 text-right">
                               <div className="flex items-center justify-end gap-2">

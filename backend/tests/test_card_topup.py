@@ -243,7 +243,13 @@ async def test_payment_link_paid_by_card_through_the_live_acquirer(client: Async
     # The notification only triggers our own check; then the status call sees it booked once.
     assert (await client.post(f"/api/webhooks/acquirer/dpo?ref={ref}")).json()["status"] == "completed"
     assert (await client.get(f"/api/payment-links/{link['id']}/checkout/{ref}")).json()["status"] == "completed"
-    assert (await _wallet(owner["id"], "BWP")).balance == Decimal("150.00")
+    # Credited once, less the standard payment-link fee (the same fee rule as any link payment).
+    from app.db.base import get_session_factory
+    from app.network import fees
+
+    async with get_session_factory()() as db:
+        fee = (await fees.compute(db, "payment_link", Decimal("150.00"), currency="BWP", country="BW", method="card")).fee
+    assert (await _wallet(owner["id"], "BWP")).balance == Decimal("150.00") - fee
 
 
 async def test_default_card_fee_when_no_admin_rule(client: AsyncClient, card_rails, monkeypatch):
@@ -259,17 +265,23 @@ def test_auto_modes_follow_secrets(monkeypatch):
     from app.core.config import Settings
 
     monkeypatch.setenv("OWNER_EMAIL", "owner@bukkapay.example")  # production requires it
+    # Only the values given here: not the test session's env (conftest sets STITCH_WALLET_RAILS) nor a local .env.
+    for var in ("STITCH_WALLET_RAILS", "CARD_TOPUP_MODE", "PAYNOW_MODE", "YELLOWCARD_ENV", "RAIN_ENV", "ACQUIRER_ENV",
+                "DPO_COMPANY_TOKEN", "DPO_SERVICE_TYPE", "PAYNOW_INTEGRATION_ID", "PAYNOW_INTEGRATION_KEY",
+                "YELLOWCARD_API_KEY", "YELLOWCARD_API_SECRET", "RAIN_API_KEY", "STITCH_CLIENT_ID",
+                "STITCH_CLIENT_SECRET", "BUKKAPAY_ACCOUNT_NUMBER"):
+        monkeypatch.delenv(var, raising=False)
 
     base = {"ENV": "production", "DATABASE_URL": "postgresql://x/y", "SECRET_KEY": "k" * 40, "REDIS_URL": "redis://r",
             "ADMIN_API_KEY": "a" * 40, "ALLOWED_ORIGINS": "https://app.bukkapay.com", "CARD_DATA_KEY": "c" * 44}
-    off = Settings(**base)
+    off = Settings(_env_file=None, **base)
     assert (off.card_topup_mode, off.paynow_mode, off.yellowcard_env, off.rain_env) == ("off", "off", "mock", "sandbox")
     assert off.stitch_wallet_rails is False and not off.acquirer_env
-    on = Settings(**base, DPO_COMPANY_TOKEN="t", DPO_SERVICE_TYPE="s", PAYNOW_INTEGRATION_ID="1",
+    on = Settings(_env_file=None, **base, DPO_COMPANY_TOKEN="t", DPO_SERVICE_TYPE="s", PAYNOW_INTEGRATION_ID="1",
                   PAYNOW_INTEGRATION_KEY="k", YELLOWCARD_API_KEY="y", YELLOWCARD_API_SECRET="z", RAIN_API_KEY="r",
                   STITCH_CLIENT_ID="c", STITCH_CLIENT_SECRET="d", BUKKAPAY_ACCOUNT_NUMBER="123")
     assert (on.card_topup_mode, on.paynow_mode, on.yellowcard_env, on.rain_env) == ("live", "live", "production",
                                                                                     "production")
     assert on.acquirer_env == "live" and on.stitch_wallet_rails is True
-    explicit = Settings(**base, DPO_COMPANY_TOKEN="t", DPO_SERVICE_TYPE="s", CARD_TOPUP_MODE="off")
+    explicit = Settings(_env_file=None, **base, DPO_COMPANY_TOKEN="t", DPO_SERVICE_TYPE="s", CARD_TOPUP_MODE="off")
     assert explicit.card_topup_mode == "off"  # an explicit choice wins

@@ -222,9 +222,9 @@ class DpoAcquirer:
             f"<ServiceDate>{datetime.now(UTC):%Y/%m/%d %H:%M}</ServiceDate>"
             "</Service></Services></API3G>")
         root = await self._call(body)
-        if self._t(root, "Result") != "000" or not self._t(root, "TransToken"):
-            raise AcquirerError(self._t(root, "ResultExplanation") or "DPO Pay refused the payment")
         token = self._t(root, "TransToken")
+        if self._t(root, "Result") != "000" or not token:
+            raise AcquirerError(self._t(root, "ResultExplanation") or "DPO Pay refused the payment")
         return Checkout(checkout_id=token, url=f"{self.base}/payv2.php?ID={token}")
 
     async def fetch(self, checkout_id: str) -> CardResult:
