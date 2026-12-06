@@ -76,6 +76,10 @@ async def close(db: AsyncSession, user: User, *, by: str, reason: str | None = N
         },
     )
     db.add(record)
+    # FICA: the identity-verification records are kept for the retention period from today, then destroyed.
+    from app.kyc import records as kyc_records
+
+    await kyc_records.start_retention(db, user.id, now)
 
     suffix = str(user.id)
     user.name = "Deleted User"
@@ -85,6 +89,9 @@ async def close(db: AsyncSession, user: User, *, by: str, reason: str | None = N
     from app.services import biometric_service
 
     await biometric_service.revoke_all(db, user.id, "account_closed")
+    from app.services import biometric_pay
+
+    await biometric_pay.revoke_all(db, user.id, "account_closed")
     user.avatar = None
     user.password = None
     user.transaction_pin = None

@@ -431,6 +431,13 @@ class KycRow(CamelModel):
     submitted_at: OptionalJsDateTime = None
     reviewed_at: OptionalJsDateTime = None
     rejection_reason: str | None = None
+    documents: list[dict] = []
+    submission_id: str | None = None
+    method: str | None = None            # manual | smileid
+    provider_status: str | None = None   # Smile ID: clear | attention | block | error
+    review_reason: str | None = None
+    legal_hold: bool = False
+    retain_until: OptionalJsDateTime = None
 
 
 class KycListResponse(CamelModel):

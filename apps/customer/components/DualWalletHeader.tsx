@@ -12,6 +12,7 @@ import { API_BASE } from "../lib/config";
 import { getAuthHeader } from "../lib/auth";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
+import FlipCard, { useBalanceReveal } from "./FlipCard";
 
 type Wallet = { id: string; currency: string; balance: string };
 export type Portfolio = {
@@ -35,6 +36,8 @@ export default function DualWalletHeader({ hidden = false }: { hidden?: boolean 
   const { colors } = useTheme();
   const { data: p, isLoading } = useQuery({ queryKey: ["cards", "portfolio"], queryFn: fetchPortfolio, staleTime: 30_000 });
   const [inLocal, setInLocal] = useState(false);
+  // Hidden by default like the wallet card: tap the total card to flip to the balances.
+  const { revealed, toggle } = useBalanceReveal();
 
   if (isLoading) return <View style={[st.hero, { justifyContent: "center" }]}><ActivityIndicator color="#fff" /></View>;
   if (!p || !p.ib || !p.lb) return null; // single-wallet customers keep the classic card
@@ -42,10 +45,20 @@ export default function DualWalletHeader({ hidden = false }: { hidden?: boolean 
   const local = p.lb.currency;
   const totalCcy = inLocal ? local : "USD";
   const total = inLocal ? p.totalLocal : p.totalUsd;
-  const mask = (s: string) => (hidden ? "••••" : s);
+  const mask = (s: string) => (hidden || !revealed ? "••••" : s);
 
-  return (
-    <View>
+  const front = (
+    <View style={[st.hero, st.heroFront]}>
+      <Text style={st.heroLabel}>Your BukkaPay wallets</Text>
+      <View style={st.tapHint}>
+        <Ionicons name="eye-off-outline" size={16} color="rgba(255,255,255,0.8)" />
+        <Text style={st.tapHintText}>Tap to see your balances</Text>
+      </View>
+      <Text style={st.heroRate}>International (USD) · Local ({local})</Text>
+    </View>
+  );
+
+  const back = (
       <View style={st.hero} accessibilityLabel="Total balance">
         <View style={st.row}>
           <Text style={st.heroLabel}>Total balance</Text>
@@ -67,7 +80,14 @@ export default function DualWalletHeader({ hidden = false }: { hidden?: boolean 
             1 USD ≈ {(1 / Number(p.rate.value)).toFixed(2)} {local} · {p.rate.source === "market" ? "live rate" : "our rate"}
           </Text>
         )}
+        <Text style={[st.heroRate, { marginTop: 6 }]}>Tap to hide · hides by itself in 20 s</Text>
       </View>
+  );
+
+  return (
+    <View>
+      <FlipCard revealed={revealed && !hidden} onPress={toggle} front={front} back={back} label="Total balance card"
+        disabled={hidden} />
 
       <View style={st.cards}>
         <WalletTile tag="IB" title="International" sub="USD · funds your Visa card" ccy="USD" balance={mask(money("USD", p.ib.balance))}
@@ -105,7 +125,11 @@ function WalletTile({ tag, title, sub, balance, icon, colors }: {
 }
 
 const st = StyleSheet.create({
-  hero: { backgroundColor: NAVY, borderRadius: 20, padding: 18, minHeight: 120 },
+  hero: { backgroundColor: NAVY, borderRadius: 20, padding: 18, minHeight: 150 },
+  heroFront: { justifyContent: "space-between" },
+  tapHint: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", paddingVertical: 6,
+             paddingHorizontal: 12, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.12)", marginVertical: 10 },
+  tapHintText: { color: "rgba(255,255,255,0.9)", fontSize: 13, fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heroLabel: { color: "rgba(255,255,255,0.75)", fontWeight: "600" },
   heroTotal: { color: "#fff", fontSize: 32, fontWeight: "800", marginTop: 8, letterSpacing: -0.5 },

@@ -30,3 +30,25 @@ class BiometricDevice(Base):
     last_used_at: Mapped[OptionalTimestamp]
     revoked_at: Mapped[OptionalTimestamp]
     revoked_reason: Mapped[str | None] = mapped_column(String(40))
+
+
+class BiometricPaymentKey(Base):
+    """Confirm payments with Face ID / fingerprint (app.services.biometric_pay).
+
+    Separate from sign-in: turning it on (with the PIN) gives the phone a random key, kept in the phone's
+    keychain behind the device's own biometrics. The server keeps the key encrypted (app.core.crypto) and,
+    for each payment, issues a single-use challenge that the phone answers with HMAC-SHA256(key, challenge),
+    so the key itself never travels again. Revoked by the customer, a PIN change, a password reset,
+    too many wrong answers, or account closure."""
+    __tablename__ = "biometric_payment_keys"
+
+    id: Mapped[UUIDPk]
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
+                                               index=True)
+    name: Mapped[str] = mapped_column(Text)
+    platform: Mapped[str] = mapped_column(String(10))  # ios | android
+    secret_enc: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[CreatedAt]
+    last_used_at: Mapped[OptionalTimestamp]
+    revoked_at: Mapped[OptionalTimestamp]
+    revoked_reason: Mapped[str | None] = mapped_column(String(40))

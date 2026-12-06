@@ -251,6 +251,9 @@ async def reset_password(db: AsyncSession, *, token: str, password: str) -> None
     from app.services import biometric_service
 
     await biometric_service.revoke_all(db, user.id, "password_reset")
+    from app.services import biometric_pay
+
+    await biometric_pay.revoke_all(db, user.id, "password_reset")
 
 
 async def update_profile(

@@ -332,6 +332,57 @@ async def biometric_revoke(device_id: str, user_id=Depends(get_current_user_id),
     return {"success": True}
 
 
+# ─── Biometric payments: confirm with Face ID / fingerprint (app.services.biometric_pay) ───
+
+
+class BiometricPayEnrollIn(CamelModel):
+    pin: str
+    platform: str
+    name: str | None = None
+
+
+class BiometricPayChallengeIn(CamelModel):
+    key_id: str
+
+
+@router.post("/biometric-pay/enroll", status_code=201,
+             dependencies=[Depends(rate_limit("biometric-pay-enroll", 10, 3600))])
+async def biometric_pay_enroll(body: BiometricPayEnrollIn, user_id=Depends(get_current_user_id),
+                               db: AsyncSession = Depends(get_db)) -> dict:
+    from app.services import biometric_pay
+
+    user = await db.get(User, user_id)
+    if user is None:
+        raise ApiError("User not found", status_code=404)
+    key, secret = await biometric_pay.enroll(db, user, pin=body.pin, name=body.name or "Phone",
+                                             platform=body.platform)
+    return {"keyId": str(key.id), "secret": secret}
+
+
+@router.post("/biometric-pay/challenge", dependencies=[Depends(rate_limit("biometric-pay-challenge", 60, 600))])
+async def biometric_pay_challenge(body: BiometricPayChallengeIn, user_id=Depends(get_current_user_id),
+                                  db: AsyncSession = Depends(get_db)) -> dict:
+    from app.services import biometric_pay
+
+    return await biometric_pay.challenge(db, user_id, body.key_id)
+
+
+@router.get("/biometric-pay/keys")
+async def biometric_pay_keys(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    from app.services import biometric_pay
+
+    return await biometric_pay.keys(db, user_id)
+
+
+@router.delete("/biometric-pay/keys/{key_id}")
+async def biometric_pay_revoke(key_id: str, user_id=Depends(get_current_user_id),
+                               db: AsyncSession = Depends(get_db)) -> dict:
+    from app.services import biometric_pay
+
+    await biometric_pay.revoke(db, user_id, key_id)
+    return {"success": True}
+
+
 @router.get("/pin/status")
 async def pin_status(
     user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)

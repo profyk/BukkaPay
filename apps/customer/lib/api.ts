@@ -313,11 +313,35 @@ export async function sendMoney(
 }
 
 
-export async function submitKyc(fullName: string, documentType: string, documentNumber: string, photoUrl?: string | null) {
+export type KycOptions = { method: "smileid" | "manual"; consent: { version: string; text: string };
+                           smileProduct: string | null };
+
+export async function fetchKycOptions(): Promise<KycOptions> {
+  const res = await fetch(API_BASE + "/api/kyc/options", { headers: await getAuthHeader() });
+  if (!res.ok) throw new Error("Couldn't load identity verification");
+  return res.json();
+}
+
+/** Smile ID: a one-time verification page (selfie with liveness + document), opened in the browser. */
+export async function startSmileKyc(fullName: string, documentType: string, documentNumber: string, consent: boolean
+): Promise<{ sessionId: string; url: string; expiresIn: number }> {
+  const res = await fetch(API_BASE + "/api/kyc/smile/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
+    body: JSON.stringify({ fullName, documentType, documentNumber, consent }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Couldn't start identity verification");
+  return body;
+}
+
+export async function submitKyc(fullName: string, documentType: string, documentNumber: string, photoUrl: string,
+                                documentFrontUrl: string, documentBackUrl: string | null, consent: boolean) {
   const res = await fetch(API_BASE + "/api/kyc/submit", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
-    body: JSON.stringify({ fullName, documentType, documentNumber, photoUrl: photoUrl || undefined }),
+    body: JSON.stringify({ fullName, documentType, documentNumber, photoUrl, documentFrontUrl,
+                           documentBackUrl: documentBackUrl || undefined, consent }),
   });
   if (!res.ok) {
     const error = await res.json();

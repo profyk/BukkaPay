@@ -33,13 +33,13 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "BukkaPay needs camera access to scan QR codes for payments."
+          "cameraPermission": "BukkaPay uses the camera to scan QR codes for payments and to photograph your ID and face when you verify your identity."
         }
       ],
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "BukkaPay uses Face ID for quick and secure sign-in."
+          "faceIDPermission": "BukkaPay uses Face ID to sign you in and to confirm your payments."
         }
       ],
       [

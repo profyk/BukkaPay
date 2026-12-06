@@ -247,6 +247,16 @@ class Settings(BaseSettings):
     smile_id_partner_id: str | None = Field(default=None, alias="SMILE_ID_PARTNER_ID")
     smile_id_api_key: str | None = Field(default=None, alias="SMILE_ID_API_KEY")
     smile_id_sandbox: bool = Field(default=True, alias="SMILE_ID_SANDBOX")
+    # Identity verification (app.kyc): auto → Smile ID when its keys are set (production: only with
+    # SMILE_ID_SANDBOX=false), otherwise photos reviewed by the compliance team. Or set manual / smileid.
+    kyc_provider: str = Field(default="auto", alias="KYC_PROVIDER")
+    # Shown on Smile ID's capture screens (partner_details).
+    smile_id_logo_url: str = Field(default="https://bukkapay.com/icon.png", alias="SMILE_ID_LOGO_URL")
+    smile_id_policy_url: str = Field(default="https://bukkapay.com/legal/privacy-policy", alias="SMILE_ID_POLICY_URL")
+    # FICA: CDD records kept for this many years after the relationship ends (at least 5); POPIA: then destroyed.
+    kyc_retention_years: int = Field(default=5, alias="KYC_RETENTION_YEARS")
+    # Identity photos uploaded but never submitted are destroyed after this many days (POPIA minimality).
+    kyc_orphan_upload_days: int = Field(default=30, alias="KYC_ORPHAN_UPLOAD_DAYS")
     # Admin panel origin, used in admin invitation links.
     admin_web_url: str = Field(default="https://admin.bukkapay.com", alias="ADMIN_WEB_URL")
     board_web_url: str = Field(default="https://board.bukkapay.com", alias="BOARD_WEB_URL")
@@ -344,6 +354,11 @@ class Settings(BaseSettings):
             self.card_topup_mode = "live" if prod and self.dpo_company_token and self.dpo_service_type else "off"
         if not self.acquirer_env and prod and self.card_topup_mode == "live":
             self.acquirer_env = "live"  # payment links take cards wherever top-ups do
+        if (self.kyc_provider or "auto").lower() == "auto":
+            smile = bool(self.smile_id_partner_id and self.smile_id_api_key)
+            self.kyc_provider = "smileid" if smile and (not prod or not self.smile_id_sandbox) else "manual"
+        if self.kyc_retention_years < 5:
+            raise ValueError("KYC_RETENTION_YEARS must be at least 5 (FICA record keeping)")
         if self.stitch_wallet_rails is None:
             self.stitch_wallet_rails = bool(prod and self.stitch_client_id and self.stitch_client_secret
                                             and self.bukkapay_account_number)

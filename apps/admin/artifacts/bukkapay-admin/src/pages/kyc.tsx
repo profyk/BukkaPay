@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { motion } from "framer-motion"
-import { AlertCircle, CheckCircle2, XCircle, Loader2, FileText, Clock } from "lucide-react"
+import { AlertCircle, CheckCircle2, XCircle, Loader2, FileText, Clock, Image as ImageIcon } from "lucide-react"
+import { api } from "@/lib/api"
 import { AppLayout } from "@/components/layout/AppLayout"
 import { useKyc, useKycActions, type KycSubmission } from "@/hooks/use-kyc"
 import { Badge } from "@/components/ui/badge"
@@ -21,6 +22,45 @@ function docLabel(type: string | null | undefined) {
   return map[type] ?? type
 }
 
+const KIND_LABEL: Record<string, string> = {
+  document_front: "Front", document_back: "Back", selfie: "Selfie", liveness: "Liveness",
+  provider_document: "Document (Smile)", provider_selfie: "Selfie (Smile)", provider_id_photo: "Registry photo (Smile)",
+}
+
+/** Identity images are private: each opening is logged (who, when) and gives a 2-minute link. */
+async function openPhoto(id: string) {
+  const { data } = await api.post(`/admin/kyc/documents/${id}/view`, { reason: "KYC review" })
+  window.open(data.url, "_blank", "noopener")
+}
+
+function Photos({ s }: { s: KycSubmission }) {
+  const docs = s.documents ?? []
+  if (!docs.length) {
+    return <span className="text-xs text-muted-foreground">{s.method === "smileid" ? "Images held by Smile ID" : "No photos (older submission)"}</span>
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {docs.map((d) => d.destroyed
+        ? <span key={d.id} className="text-xs text-muted-foreground">{KIND_LABEL[d.kind] ?? d.kind}: destroyed</span>
+        : (
+          <Button key={d.id} size="sm" variant="outline" onClick={() => openPhoto(d.id)}>
+            <ImageIcon className="w-3.5 h-3.5 mr-1" /> {KIND_LABEL[d.kind] ?? d.kind}
+          </Button>
+        ))}
+    </div>
+  )
+}
+
+function Verdict({ s }: { s: KycSubmission }) {
+  if (s.method !== "smileid") return <span className="text-xs text-muted-foreground">Manual review</span>
+  return (
+    <div className="text-xs">
+      <p className="font-semibold">Smile ID: {s.provider_status ?? "waiting"}</p>
+      {s.review_reason && <p className="text-muted-foreground">{s.review_reason}</p>}
+    </div>
+  )
+}
+
 function statusBadge(status: string) {
   switch (status) {
     case "approved": return <Badge variant="success">Approved</Badge>
@@ -30,13 +70,27 @@ function statusBadge(status: string) {
 }
 
 export default function KycPage() {
-  const { data: submissions, isLoading, isError, error } = useKyc()
+  const { data: submissions, isLoading, isError, error, refetch: refetchKyc } = useKyc()
   const { approveKyc, rejectKyc } = useKycActions()
   const { toast } = useToast()
 
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [rejectDialog, setRejectDialog] = useState<KycSubmission | null>(null)
   const [rejectReason, setRejectReason] = useState("")
+  const [holdFor, setHoldFor] = useState<KycSubmission | null>(null)
+  const [holdReason, setHoldReason] = useState("")
+
+  const saveHold = async () => {
+    if (!holdFor?.submission_id) return
+    try {
+      await api.post(`/admin/kyc/submissions/${holdFor.submission_id}/legal-hold`, { hold: !holdFor.legal_hold, reason: holdReason })
+      toast({ title: holdFor.legal_hold ? "Legal hold lifted" : "Legal hold on", description: "Recorded in the access log." })
+      setHoldFor(null)
+      refetchKyc()
+    } catch (e: any) {
+      toast({ title: "Failed", description: e?.response?.data?.error ?? e.message, variant: "destructive" })
+    }
+  }
 
   const handleApprove = async (id: string) => {
     setProcessingId(id)
@@ -113,6 +167,8 @@ export default function KycPage() {
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">User</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Full Name</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Document</th>
+                          <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Photos</th>
+                          <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Check</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Submitted</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground text-right">Actions</th>
                         </tr>
@@ -126,6 +182,8 @@ export default function KycPage() {
                               <span className="text-sm text-muted-foreground">{docLabel(s.document_type)}</span>
                               <span className="ml-2 font-mono text-xs bg-muted px-2 py-0.5 rounded">{s.document_number ?? "—"}</span>
                             </td>
+                            <td className="px-6 py-4"><Photos s={s} /></td>
+                            <td className="px-6 py-4"><Verdict s={s} /></td>
                             <td className="px-6 py-4 text-sm text-muted-foreground whitespace-nowrap">
                               {s.submitted_at ? new Date(s.submitted_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
                             </td>
@@ -171,6 +229,7 @@ export default function KycPage() {
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Document</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Status</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Reason</th>
+                          <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Records</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
@@ -181,6 +240,17 @@ export default function KycPage() {
                             <td className="px-6 py-4 text-sm text-muted-foreground">{docLabel(s.document_type)}</td>
                             <td className="px-6 py-4">{statusBadge(s.status)}</td>
                             <td className="px-6 py-4 text-sm text-muted-foreground">{s.rejection_reason ?? "—"}</td>
+                            <td className="px-6 py-4">
+                              <div className="flex flex-col gap-1 items-start">
+                                <Photos s={s} />
+                                {s.submission_id && (
+                                  <Button size="sm" variant="ghost" onClick={() => { setHoldFor(s); setHoldReason("") }}>
+                                    {s.legal_hold ? "Legal hold: on" : "Legal hold"}
+                                  </Button>
+                                )}
+                                {s.retain_until && <span className="text-xs text-muted-foreground">Kept until {new Date(s.retain_until).toLocaleDateString("en-GB")}</span>}
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -192,6 +262,26 @@ export default function KycPage() {
           </>
         )}
       </motion.div>
+
+      {/* Legal hold: keeps a record past its retention period (FIC request, investigation, litigation) */}
+      <Dialog open={!!holdFor} onOpenChange={(o) => !o && setHoldFor(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{holdFor?.legal_hold ? "Lift legal hold" : "Put on legal hold"}</DialogTitle>
+            <DialogDescription>
+              {holdFor?.legal_hold
+                ? "The record will be destroyed when its retention period ends."
+                : "The record won't be destroyed while the hold is on, even after its retention period."} Give the reason (e.g. the FIC request or case number).
+            </DialogDescription>
+          </DialogHeader>
+          <textarea className="w-full min-h-[80px] rounded-md border border-border bg-background p-3 text-sm"
+            aria-label="Reason" value={holdReason} onChange={(e) => setHoldReason(e.target.value)} />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setHoldFor(null)}>Cancel</Button>
+            <Button disabled={!holdReason.trim()} onClick={saveHold}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Reject dialog */}
       <Dialog open={!!rejectDialog} onOpenChange={(o) => !o && setRejectDialog(null)}>

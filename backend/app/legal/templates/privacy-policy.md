@@ -100,7 +100,7 @@ We share personal information only where needed for the purposes above:
 
 - **Partner Institutions** — the licensed banks and payment institutions that hold and move customer funds ({{partner_institutions}}).
 - **Payment, payout and mobile-money partners and our card issuer** ({{card_issuer}}), and card networks such as Visa, to process payments, transfers abroad, cash-outs and cards. A transfer abroad shares the details of you and your recipient that the receiving country's rules require.
-- **Identity verification and screening providers**, to check your identity and screen against sanctions lists.
+- **Identity verification and screening providers**, to check your identity and screen against sanctions lists. Our identity verification partner is **Smile ID** (Smile Identity): when you verify with it, your selfie video, document photos, ID number and name go directly to Smile ID, which checks the document, that the selfie is a live person who matches it and, where available, the government register (for South African ID numbers, the Department of Home Affairs). Smile ID acts as our operator under a written data-processing agreement.
 - **Technology service providers** who host and run our systems under contract, including cloud database and authentication hosting (Supabase), application hosting (Railway), website hosting (Vercel), email delivery (Resend), and Apple and Google push-notification services (which deliver the notification text to your device).
 - **The people you deal with** — a recipient sees your name and the payment reference; a merchant sees your name and payment; a cash agent sees your name or wallet ID and the amount when serving you.
 - **Professional advisers** such as auditors, lawyers and insurers.
@@ -118,7 +118,7 @@ BukkaPay operates across several African countries, and our systems and some of 
 We keep personal information only for as long as we need it for the purposes above and to meet legal requirements, then delete it or de-identify it so it can no longer identify you. Our retention schedule:
 
 - **Account and profile** (name, username, contact details, photo, preferences): while your account is open. Deleted from the live account immediately when you delete it.
-- **Identity verification records** (ID document details, verification results, business ownership): while your account is open and for **5 years after it closes** — longer where your country's law requires. On closure they are moved into a sealed record that only our compliance team can access, and deleted automatically when the period ends.
+- **Identity verification records** (ID document details and photos, the verification selfie, verification results, your consent, business ownership): while your account is open and for **5 years after it closes**, as the Financial Intelligence Centre Act requires — longer where your country's law requires, or while a regulator's request, investigation or legal proceeding needs them (a "legal hold"). Earlier verification attempts are part of the same record. Nothing in this record can be deleted before then. When the period ends, the photos are destroyed and the personal details erased automatically; only a de-identified note that a record existed remains. Photos uploaded for a verification you never submitted are destroyed after 30 days.
 - **Transaction and ledger records** (payments, transfers, fees, cash deposits and withdrawals): **5 years after the transaction** (or longer where tax or financial law requires). These records are anonymised against your closed account and cannot be edited.
 - **Sanctions screening and transaction-monitoring records, and reports to authorities:** at least 5 years, as the law requires.
 - **Support chats and complaints:** up to 5 years after the case closes.
@@ -132,7 +132,8 @@ We keep personal information only for as long as we need it for the purposes abo
 
 We use technical and organisational measures appropriate to the risk, including:
 
-- encryption in transit (TLS) and encryption of sensitive data at rest; private, access-restricted storage for identity documents;
+- encryption in transit (TLS) and encryption of sensitive data at rest (including ID numbers); private, access-restricted storage for identity documents, which staff can open only one image at a time through a link that expires in two minutes, with every opening logged (who, when and why) in a log that cannot be altered;
+- your verification selfie is biometric information (special personal information): it is used only to verify your identity, never as your profile picture or for anything else, and is processed with your consent, which we record each time you verify;
 - one-way hashing of passwords and transaction PINs, transaction PINs on every payment, biometric and passkey sign-in, and the ability to sign out other devices;
 - least-privilege access for staff, multi-factor authentication for administrators, row-level security on our database, and an audit log of every privileged action;
 - "maker-checker" controls: high-risk actions such as manual balance corrections need two different people, and no one — including administrators — can type in or edit a balance;
