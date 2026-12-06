@@ -79,6 +79,7 @@ import SupportChatPage from "@/pages/support-chat"
 import AcceptInvitePage from "@/pages/accept-invite"
 import EnquiriesPage from "@/pages/enquiries"
 import TreasuryPage from "@/pages/treasury"
+import CardTopUpsPage from "@/pages/card-topups"
 import StokvelsPage from "@/pages/stokvels"
 import TradeEscrowsPage from "@/pages/trade-escrows"
 import SafeguardingPage from "@/pages/safeguarding"
@@ -144,6 +145,7 @@ function Router() {
       <Route path="/support-chat"     component={SupportChatPage} />
       <Route path="/enquiries"        component={EnquiriesPage} />
       <Route path="/treasury"         component={TreasuryPage} />
+      <Route path="/card-topups"      component={CardTopUpsPage} />
       <Route path="/stokvels"         component={StokvelsPage} />
       <Route path="/trade-escrows"    component={TradeEscrowsPage} />
       <Route path="/safeguarding"     component={SafeguardingPage} />

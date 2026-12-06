@@ -62,7 +62,7 @@ async def create_claim(
     amount_num = posting.parse_amount(amount)
     from app.ledger import funds
 
-    await funds.require(db, card, amount_num, what="send this")
+    await funds.require(db, card, amount_num, what="send this", outbound=True)
 
     pin_hash = hash_secret(pin)
     expires_at = _now() + timedelta(days=CLAIM_TTL_DAYS)

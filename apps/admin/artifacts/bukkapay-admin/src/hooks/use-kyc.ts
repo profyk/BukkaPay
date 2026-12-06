@@ -6,10 +6,10 @@ export interface KycSubmission {
   user_id: string;
   user_email: string;
   full_name: string;
-  document_type: "passport" | "national_id" | "driver_license" | string;
-  document_number: string;
+  document_type: "passport" | "national_id" | "driver_license" | string | null;
+  document_number: string | null;
   status: "pending" | "approved" | "rejected" | string;
-  submitted_at: string;
+  submitted_at: string | null;
   reviewed_at?: string;
   rejection_reason?: string;
 }

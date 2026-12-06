@@ -158,6 +158,7 @@ class LinkCheckout(Base, CreatedOnlyMixin):
     currency: Mapped[str] = mapped_column(String(3))
     provider: Mapped[str] = mapped_column(String(20))
     provider_reference: Mapped[str | None] = mapped_column(String(120))
+    redirect_url: Mapped[str | None] = mapped_column(Text)  # the acquirer's hosted card page (live mode)
     status: Mapped[str] = mapped_column(String(10), default="pending")
     payer_name: Mapped[str | None] = mapped_column(Text)
     payer_email: Mapped[str | None] = mapped_column(Text)

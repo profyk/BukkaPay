@@ -200,7 +200,7 @@ async def list_kyc(db: AsyncSession, *, page: int, limit: int,
     total = count_result.scalar_one()
 
     result = await db.execute(
-        select(User).where(has_submission).order_by(User.kyc_submitted_at.desc())
+        select(User).where(has_submission).order_by(User.kyc_submitted_at.desc().nulls_last(), User.id)
         .limit(limit).offset((page - 1) * limit)
     )
     users = result.scalars().all()

@@ -84,13 +84,13 @@ class Settings(BaseSettings):
     onafriq_webhook_secret: str | None = Field(default=None, alias="ONAFRIQ_WEBHOOK_SECRET")
     payout_quote_ttl_seconds: int = Field(default=60, alias="PAYOUT_QUOTE_TTL_SECONDS")
     # Legacy Stitch wallet top-up/withdraw routes (replaced by Yellow Card); payment links still use Stitch.
-    stitch_wallet_rails: bool = Field(default=False, alias="STITCH_WALLET_RAILS")
+    stitch_wallet_rails: bool | None = Field(default=None, alias="STITCH_WALLET_RAILS")  # None = auto
     # Payout rail used for bank / mobile-wallet payouts: mock | onafriq | yellowcard
     payout_rail: str = Field(default="mock", alias="PAYOUT_RAIL")
 
     # Yellow Card Payments API (local fiat on/off-ramps). mode: mock (no keys; refused in
     # production) | sandbox | production. Docs: https://docs.yellowcard.engineering
-    yellowcard_env: Literal["mock", "sandbox", "production"] = Field(default="mock", alias="YELLOWCARD_ENV")
+    yellowcard_env: Literal["auto", "mock", "sandbox", "production"] = Field(default="auto", alias="YELLOWCARD_ENV")
     yellowcard_api_key: str | None = Field(default=None, alias="YELLOWCARD_API_KEY")
     yellowcard_api_secret: str | None = Field(default=None, alias="YELLOWCARD_API_SECRET")
     # Webhook signature: "hmac" = base64(HMAC-SHA256(secret, body)); "sha256" = base64(sha256(body))
@@ -109,7 +109,7 @@ class Settings(BaseSettings):
     zim_momo_integration_key: str | None = Field(default=None, alias="ZIM_MOMO_INTEGRATION_KEY")
     zim_momo_webhook_secret: str | None = Field(default=None, alias="ZIM_MOMO_WEBHOOK_SECRET")
     # Paynow (Zimbabwe collections: EcoCash, OneMoney, InnBucks, O'mari, cards/Zimswitch on Paynow's page).
-    paynow_mode: str = Field(default="off", alias="PAYNOW_MODE")  # off | test | live (test refused in production)
+    paynow_mode: str = Field(default="auto", alias="PAYNOW_MODE")  # auto | off | test | live (test refused in production)
     paynow_integration_id: str | None = Field(default=None, alias="PAYNOW_INTEGRATION_ID")
     paynow_integration_key: str | None = Field(default=None, alias="PAYNOW_INTEGRATION_KEY")
     paynow_auth_email: str | None = Field(default=None, alias="PAYNOW_AUTH_EMAIL")  # test mode: merchant login email
@@ -117,9 +117,45 @@ class Settings(BaseSettings):
     # E2E / local only: point the Paynow client at a fake server. Ignored in production.
     paynow_api_base: str | None = Field(default=None, alias="PAYNOW_API_BASE")
 
+    # Card top-ups (app.payments.card_topup): a hosted card checkout per country. South Africa through
+    # Stitch, Botswana and the rest of Southern Africa through DPO Pay. mode: off | sandbox (refused in
+    # production) | live. Each provider also needs its country coverage `live` in Admin → Network → Providers.
+    card_topup_mode: str = Field(default="auto", alias="CARD_TOPUP_MODE")
+    # ── Launch: secrets switch partners on (app.launch) ─────────────────────────────────────────────
+    # "auto" modes above resolve at start-up: in production a partner goes live when its credentials are set,
+    # otherwise it stays off / mock / sandbox. Set a mode explicitly to override.
+    # Countries opened to customers on deploy (python -m app.launch sync), comma-separated.
+    launch_countries: str = Field(default="ZA,BW", alias="LAUNCH_COUNTRIES")
+    # Opened safeguarding trust accounts, "CC:account reference,…" (e.g. "ZA:Access ZA trust 4012…,BW:…"):
+    # marks that country's primary custodian bank and its country link active on deploy.
+    safeguarding_accounts: str | None = Field(default=None, alias="SAFEGUARDING_ACCOUNTS")
+    # Compliance sign-off per launch country, "CC=regulator|licence model,…"
+    # (e.g. "ZA=SARB|Sponsor bank (Access Bank South Africa),BW=Bank of Botswana|EPS licence").
+    compliance_signoffs: str | None = Field(default=None, alias="COMPLIANCE_SIGNOFFS")
+    # Card top-up fee when no admin fee rule is set (covers the acquirer's cost).
+    card_topup_fee_percent: Decimal = Field(default=Decimal("3.0"), alias="CARD_TOPUP_FEE_PERCENT")
+    # true: money routes refuse requests without an Idempotency-Key (428). Off until old app versions are gone.
+    idempotency_required: bool = Field(default=False, alias="IDEMPOTENCY_REQUIRED")
+    dpo_company_token: str | None = Field(default=None, alias="DPO_COMPANY_TOKEN")
+    dpo_service_type: str | None = Field(default=None, alias="DPO_SERVICE_TYPE")  # DPO service id for wallet top-ups
+    dpo_api_base: str = Field(default="https://secure.3gdirectpay.com", alias="DPO_API_BASE")
+    stitch_card_webhook_secret: str | None = Field(default=None, alias="STITCH_CARD_WEBHOOK_SECRET")
+    # Fraud controls. A card is "new" until it has a completed top-up older than CARD_TOPUP_NEW_CARD_DAYS.
+    card_topup_new_card_days: int = Field(default=7, alias="CARD_TOPUP_NEW_CARD_DAYS")
+    card_topup_new_card_daily_usd: Decimal = Field(default=Decimal("100"), alias="CARD_TOPUP_NEW_CARD_DAILY_USD")
+    card_topup_daily_usd: Decimal = Field(default=Decimal("1000"), alias="CARD_TOPUP_DAILY_USD")
+    card_topup_max_cards_30d: int = Field(default=3, alias="CARD_TOPUP_MAX_CARDS_30D")
+    # Card-funded money can be spent (card, QR, merchants) at once, but can't leave BukkaPay
+    # (withdraw, cash-out, send, send abroad, claim links) until the hold ends: the stolen-card cash-out window.
+    card_topup_hold_hours_new_card: int = Field(default=72, alias="CARD_TOPUP_HOLD_HOURS_NEW_CARD")
+    card_topup_hold_hours: int = Field(default=24, alias="CARD_TOPUP_HOLD_HOURS")
+    # Local-currency sub-wallets per country, "CC:CCY,…". Add a country only once its safeguarding
+    # (trust) account is open at the custodian bank (Access Bank in Southern Africa, Ecobank in West/East Africa).
+    local_wallet_countries: str = Field(default="ZA:ZAR,BW:BWP", alias="LOCAL_WALLET_COUNTRIES")
+
     # Rain (Visa card issuing, USDC collateral). mode: sandbox (simulated cards, refused in
     # production) | production. The live API needs Rain's partner docs and an API key.
-    rain_env: Literal["sandbox", "production"] = Field(default="sandbox", alias="RAIN_ENV")
+    rain_env: Literal["auto", "sandbox", "production"] = Field(default="auto", alias="RAIN_ENV")
     rain_api_key: str | None = Field(default=None, alias="RAIN_API_KEY")
     rain_base_url: str | None = Field(default=None, alias="RAIN_BASE_URL")
     rain_webhook_secret: str | None = Field(default=None, alias="RAIN_WEBHOOK_SECRET")
@@ -137,6 +173,8 @@ class Settings(BaseSettings):
     # calls this endpoint so the site refreshes immediately.
     website_revalidate_url: str | None = Field(default=None, alias="WEBSITE_REVALIDATE_URL")
     website_revalidate_secret: str | None = Field(default=None, alias="WEBSITE_REVALIDATE_SECRET")
+    # The account Stitch Instant EFT top-ups are paid into: the South African safeguarding trust account
+    # at Access Bank South Africa once it's open (confirm Stitch's bankId for Access Bank with Stitch).
     bukkapay_account_name: str = Field(default="BukkaPay (Pty) Ltd", alias="BUKKAPAY_ACCOUNT_NAME")
     bukkapay_bank_id: str = Field(default="fnb", alias="BUKKAPAY_BANK_ID")
     bukkapay_account_number: str | None = Field(default=None, alias="BUKKAPAY_ACCOUNT_NUMBER")
@@ -268,6 +306,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_security_profile(self):
         if self.is_production:
+            import os
+
+            if not os.environ.get("OWNER_EMAIL"):
+                raise ValueError("Production requires OWNER_EMAIL (the platform owner's admin email, the sole super "
+                                 "admin; see app/governance/owner.py)")
             required = [
                 "database_url",
                 "secret_key",
@@ -282,6 +325,28 @@ class Settings(BaseSettings):
                     "Production requires secure secrets and CORS settings: "
                     + ", ".join(missing)
                 )
+        return self
+
+
+    @model_validator(mode="after")
+    def resolve_auto_modes(self):
+        """`auto` → live in production when the partner's credentials are set; otherwise the safe default.
+        Explicit values are left alone."""
+        prod = self.is_production
+        if self.yellowcard_env == "auto":
+            self.yellowcard_env = "production" if prod and self.yellowcard_api_key and self.yellowcard_api_secret \
+                else "mock"
+        if self.rain_env == "auto":
+            self.rain_env = "production" if prod and self.rain_api_key else "sandbox"
+        if (self.paynow_mode or "auto").lower() == "auto":
+            self.paynow_mode = "live" if prod and self.paynow_integration_id and self.paynow_integration_key else "off"
+        if (self.card_topup_mode or "auto").lower() == "auto":
+            self.card_topup_mode = "live" if prod and self.dpo_company_token and self.dpo_service_type else "off"
+        if not self.acquirer_env and prod and self.card_topup_mode == "live":
+            self.acquirer_env = "live"  # payment links take cards wherever top-ups do
+        if self.stitch_wallet_rails is None:
+            self.stitch_wallet_rails = bool(prod and self.stitch_client_id and self.stitch_client_secret
+                                            and self.bukkapay_account_number)
         return self
 
 

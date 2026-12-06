@@ -48,7 +48,8 @@ async def _revenue(name: str, ccy: str) -> Decimal:
         return acct.balance
 
 
-async def test_banking_options_offer_yellowcard_only_when_live(client: AsyncClient, yc_live):
+async def test_banking_options_offer_yellowcard_only_when_live(client: AsyncClient, yc_live, monkeypatch):
+    monkeypatch.setattr(get_settings(), "stitch_wallet_rails", False)  # the default; conftest turns it on
     u = await signup(client)
     body = (await client.get("/api/wallet/banking-options", headers=u["headers"])).json()
     top = [o for o in body["topUp"] if o["status"] == "available"]

@@ -59,6 +59,23 @@ export default function PayLink() {
   }, [linkId]);
   useEffect(() => { fetchLink(); }, [fetchLink]);
   useEffect(() => { if (pnReturn && /^PNL-[0-9A-F]{12}$/.test(pnReturn)) setPn({ reference: pnReturn, redirectUrl: null }); }, [pnReturn]);
+  // Back from the card company's page (Stitch / DPO Pay): ask the API, which confirms with the acquirer.
+  const cardReturn = search.get("checkout");
+  const [cardStatus, setCardStatus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!cardReturn || !/^CHK-[0-9A-F]{12}$/.test(cardReturn) || (cardStatus && cardStatus !== "pending")) return;
+    const check = async () => {
+      try {
+        const r = await api<{ status: string }>("GET", `/api/payment-links/${linkId}/checkout/${cardReturn}`);
+        setCardStatus(r.status);
+        if (r.status === "completed") { setCardPaid(true); fetchLink(); }
+        if (r.status === "failed") setError("The card payment didn't go through. No money was taken. You can try again.");
+      } catch { /* keep waiting */ }
+    };
+    check();
+    const t = setInterval(check, 4000);
+    return () => clearInterval(t);
+  }, [cardReturn, cardStatus, linkId, fetchLink]);
   useEffect(() => {
     if (!pn || (pnStatus && pnStatus !== "pending")) return;
     const check = async () => {

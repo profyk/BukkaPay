@@ -23,6 +23,7 @@ from app.workers.tasks import (
     expire_fx_quotes,
     expire_payout_quotes,
     issue_pending_cards,
+    poll_card_topups,
     poll_paynow_payments,
     process_outbox,
     prune_api_request_logs,
@@ -81,6 +82,7 @@ class WorkerSettings:
         cron(prune_api_request_logs, hour=3, minute=40),
         cron(escalate_refund_requests, hour=9, minute=5),
         cron(poll_paynow_payments, minute=set(range(0, 60, 2))),
+        cron(poll_card_topups, minute=set(range(1, 60, 2))),
         cron(expire_agent_cash_out_codes, minute=set(range(0, 60, 2))),
         # Mondays 06:00 UTC: cross-border bulk settlement run for treasury
         cron(weekly_settlement_run, weekday=0, hour=6, minute=0),

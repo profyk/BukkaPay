@@ -7,15 +7,17 @@
  */
 import { API_BASE } from "./config";
 import { getAuthHeader } from "./auth";
-import { newIdempotencyKey } from "./api";
+import { newIdempotencyKey, requestKey } from "./api";
 
 export type Bank = { id: string; name: string };
 export type MoneyError = Error & { code?: string; balance?: string; needed?: string; currency?: string };
 
 async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  // Every money request carries an Idempotency-Key, so a double tap or a retried request runs once.
+  const key = headers["Idempotency-Key"] ? {} : requestKey(method, path, body);
   const res = await fetch(API_BASE + path, {
     method,
-    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers, ...(await getAuthHeader()) },
+    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...key, ...headers, ...(await getAuthHeader()) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -136,3 +138,24 @@ export const paynowTopUpStatus = (reference: string) =>
     "GET", `/api/wallet/topup/paynow/${encodeURIComponent(reference)}`);
 export const sendPaynowOtp = (reference: string, otp: string) =>
   call<{ status: string }>("POST", `/api/paynow/${encodeURIComponent(reference)}/otp`, { otp });
+
+/** Card top-ups across Southern Africa (Stitch in South Africa, DPO Pay in Botswana and the region). */
+export type CardTopUpOptions = {
+  available: boolean; needsKyc?: boolean; provider: string | null; currency: string | null; minimum: string | null;
+  dailyLimitUsd: string | null; holdHours: number | null; feePercent: string | null;
+};
+export type CardTopUp = {
+  reference: string; status: "pending" | "completed" | "failed" | "review" | "refunded" | "charged_back";
+  amount: string; currency: string; credited: string | null; card: string | null; availableToSendAt: string | null;
+  redirectUrl?: string; provider?: string;
+};
+export const cardTopUpOptions = () =>
+  call<CardTopUpOptions>("GET", "/api/wallet/topup/card/options")
+    .catch(() => ({ available: false, provider: null, currency: null, minimum: null, dailyLimitUsd: null,
+                    holdHours: null, feePercent: null } as CardTopUpOptions));
+export const startCardTopUp = (amount: string) => call<CardTopUp>("POST", "/api/wallet/topup/card", { amount });
+export const cardTopUpStatus = (reference: string) =>
+  call<CardTopUp>("GET", `/api/wallet/topup/card/${encodeURIComponent(reference)}`);
+/** Sandbox only (non-production API): pretend the card page was paid or declined. */
+export const simulateCardTopUp = (reference: string, status: "paid" | "failed") =>
+  call<CardTopUp>("POST", `/api/dev/card-topup/${encodeURIComponent(reference)}`, { status });

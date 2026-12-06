@@ -293,7 +293,7 @@ async def move_between_own(db: AsyncSession, user_id: uuid.UUID, *, from_card_id
         raise ApiError(f"These wallets hold different currencies ({source.currency} → {target.currency}). "
                        "Use Swap to convert.", status_code=409)
     parsed = posting.parse_amount(amount)
-    await funds.require(db, source, parsed, what="move money")
+    await funds.require(db, source, parsed, what="move money", outbound=True)
     entry = await posting.post(
         db, kind="own_wallet_move", description=f"Move {source.currency} {parsed} between own wallets",
         legs=[posting.debit(await ledger_accounts.wallet_account(db, source), parsed),
@@ -343,7 +343,7 @@ async def send_money(
     destination_amount = parsed_amount - fee.fee
     from app.ledger import funds
 
-    await funds.require(db, sender_card, parsed_amount, what="send money")
+    await funds.require(db, sender_card, parsed_amount, what="send money", outbound=True)
 
     recipient_card = await get_or_create_currency_card(db, recipient.id, currency)
     entry = await posting.post(

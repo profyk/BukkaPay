@@ -162,7 +162,9 @@ class Client:
     # ── reference data ───────────────────────────────────────────────────────
     async def channels(self, country: str) -> list[dict]:
         if self.mode == "mock":
-            ccy = {"ZA": "ZAR", "BW": "BWP"}.get(country.upper(), "USD")
+            from app.wallets import provisioning
+
+            ccy = provisioning.local_currency_for(country) or "USD"
             out = [{"id": f"mock-{country.lower()}-bank-in", "rampType": "deposit", "channelType": "bank",
                     "country": country.upper(), "currency": ccy, "status": "active", "min": 10, "max": 0},
                    {"id": f"mock-{country.lower()}-bank-out", "rampType": "withdraw", "channelType": "bank",

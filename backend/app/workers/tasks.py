@@ -239,6 +239,13 @@ async def daily_reconciliation(ctx: dict) -> None:
     else:
         log.error("ledger_integrity_failed", tampered=rep.tampered[:20], unbalanced=rep.unbalanced[:20],
                   mismatches=rep.projection_mismatches[:20])
+    # Safeguarding: every active Access Bank trust account needs a fresh statement balance for proof of reserve.
+    from app.integrations import access_bank
+
+    async with get_session_factory()() as db:
+        overdue = await access_bank.overdue_statements(db)
+    if overdue:
+        log.error("safeguarding_statement_overdue", accounts=overdue)
 
 
 async def expire_payout_quotes(ctx: dict) -> int:
@@ -445,6 +452,20 @@ async def escalate_refund_requests(ctx: dict) -> dict:
         n = await marketplace.escalate_stale_refund_requests(db)
         await db.commit()
     return {"escalated": n}
+
+
+async def poll_card_topups(ctx: dict) -> dict:
+    """Confirm pending card top-ups whose notification may have been lost (no-op while card top-ups are off)."""
+    from app.integrations import card_acquirers
+
+    if card_acquirers.mode() == "off":
+        return {"polled": 0}
+    from app.payments import card_topup
+
+    async with get_session_factory()() as db:
+        n = await card_topup.poll_pending(db)
+        await db.commit()
+    return {"polled": n}
 
 
 async def poll_paynow_payments(ctx: dict) -> dict:

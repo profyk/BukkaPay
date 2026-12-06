@@ -1,5 +1,6 @@
 /**
- * Add money through Yellow Card, the local rail in the customer's own country
+ * Add money by card (Stitch in South Africa, DPO Pay in Botswana and the rest of Southern Africa; see
+ * components/CardTopUp), or through Yellow Card, the local rail in the customer's own country
  * (South Africa: bank / Instant EFT in ZAR; Botswana: bank or mobile money in BWP).
  * Deposits land in the USD (IB) card wallet by default, at the live rate less the
  * conversion fee shown here, or in the local (LB) wallet when the platform keeps
@@ -13,8 +14,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_BASE } from "../lib/config";
 import { getAuthHeader } from "../lib/auth";
-import { bankingOptions, startYcTopUp, ycOptions, ycTopUpStatus, type YcTopUp } from "../lib/money";
+import { bankingOptions, cardTopUpOptions, startYcTopUp, ycOptions, ycTopUpStatus, type YcTopUp } from "../lib/money";
 import PaynowTopUp from "../components/PaynowTopUp";
+import CardTopUp from "../components/CardTopUp";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 import { useToast } from "../hooks/use-toast";
@@ -28,8 +30,10 @@ export default function TopUp() {
   const qc = useQueryClient();
   const { colors } = useTheme();
   const { toast } = useToast();
-  const params = useLocalSearchParams<{ section?: string }>();
+  const params = useLocalSearchParams<{ section?: string; card?: string; sandbox?: string }>();
   const options = useQuery({ queryKey: ["yc-options"], queryFn: ycOptions, staleTime: 60_000 });
+  // Cards across Southern Africa: Stitch in South Africa, DPO Pay in Botswana and the region.
+  const cardOpts = useQuery({ queryKey: ["card-topup-options"], queryFn: cardTopUpOptions, staleTime: 60_000 });
   // Zimbabwe: Paynow (EcoCash, OneMoney, InnBucks, O'mari, card) when it's live in the customer's country.
   const banking = useQuery({ queryKey: ["banking-options"], queryFn: bankingOptions, staleTime: 60_000 });
   const paynowMethods = (banking.data?.topUp ?? [])
@@ -123,6 +127,11 @@ export default function TopUp() {
     </View>
   );
 
+  const cardBlock = cardOpts.data && (cardOpts.data.available || cardOpts.data.needsKyc) ? (
+    <CardTopUp options={cardOpts.data} resumeRef={params.card && params.card !== "error" ? params.card : undefined}
+      sandbox={params.sandbox === "1"} />
+  ) : null;
+
   if (options.isLoading) {
     return <View style={[st.container, { backgroundColor: colors.background }]}>{header}<ActivityIndicator color={PRIMARY} /></View>;
   }
@@ -143,6 +152,7 @@ export default function TopUp() {
     return (
       <ScrollView style={[st.container, { backgroundColor: colors.background }]} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
         {header}
+        {cardBlock}
         <PaynowTopUp methods={paynowMethods} />
         {other}
       </ScrollView>
@@ -153,6 +163,7 @@ export default function TopUp() {
     return (
       <ScrollView style={[st.container, { backgroundColor: colors.background }]} contentContainerStyle={st.content}>
         {header}
+        {cardBlock}
         <View style={[st.info, { backgroundColor: "#FEF3C7" }]}>
           <Ionicons name="time-outline" size={18} color="#B45309" />
           <Text style={{ color: "#78350F", flex: 1 }}>
@@ -216,6 +227,8 @@ export default function TopUp() {
   return (
     <ScrollView style={[st.container, { backgroundColor: colors.background }]} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
       {header}
+      {cardBlock}
+      {cardBlock && <Text style={[st.section, { color: colors.textMuted, marginTop: 16 }]}>OR BY BANK / MOBILE MONEY</Text>}
       <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={{ color: colors.textMuted, fontSize: 13 }}>Amount ({ccy})</Text>
         <TextInput value={amount} onChangeText={(t) => setAmount(t.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad"

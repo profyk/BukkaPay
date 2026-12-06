@@ -29,10 +29,25 @@ ADAPTERS: dict[str, dict[str, str]] = {
                    "payout_bank": "/api/wallet/withdraw/yellowcard",
                    "payout_mobile_money": "/api/wallet/withdraw/yellowcard"},
     "paynow": {"collect_mobile_money": "/api/wallet/topup/paynow", "collect_card": "/api/wallet/topup/paynow"},
+    # Card top-ups across Southern Africa (app.payments.card_topup): Stitch in South Africa, DPO Pay elsewhere.
+    # South African Instant EFT top-ups and bank withdrawals, back on when STITCH_WALLET_RAILS=true
+    # (Stitch + Access Bank trust account as the South African setup; Yellow Card stays for USD).
+    "stitch": {"collect_bank": "/api/wallet/topup/stitch", "payout_bank": "/api/wallet/withdraw/stitch"},
+    "stitch_card": {"collect_card": "/api/wallet/topup/card"},
+    "dpo": {"collect_card": "/api/wallet/topup/card"},
 }
 
-# Providers no longer offered for wallet top-ups/withdrawals (Stitch: replaced by Yellow Card).
+# Providers no longer offered for wallet top-ups/withdrawals. Stitch was replaced by Yellow Card on
+# 2026-11-30; STITCH_WALLET_RAILS=true brings it back for South Africa (see _retired()).
 RETIRED = {"stitch"}
+
+
+def _retired(code: str) -> bool:
+    if code == "stitch":
+        from app.core.config import get_settings
+
+        return not get_settings().stitch_wallet_rails
+    return code in RETIRED
 TOP_UP = ("collect_bank", "collect_mobile_money", "collect_card")
 WITHDRAW = ("payout_bank", "payout_mobile_money")
 _METHOD = {"collect_bank": "bank", "payout_bank": "bank", "collect_mobile_money": "mobile_money",
@@ -55,7 +70,7 @@ async def options(db: AsyncSession, country: str | None, currency: str | None = 
         .order_by(PaymentProvider.name)
     )).all()
     for coverage, provider in rows:
-        if provider.code in RETIRED:
+        if _retired(provider.code):
             continue
         currencies = [c.upper() for c in (coverage.currencies or [])]
         if currency and currencies and currency.upper() not in currencies:
@@ -70,6 +85,14 @@ async def options(db: AsyncSession, country: str | None, currency: str | None = 
                 from app.integrations import paynow
 
                 available = available and paynow.mode() != "off"
+            if provider.code == "stitch":  # also needs Stitch's credentials and the trust account number
+                from app.integrations import stitch as stitch_api
+
+                available = available and stitch_api.is_stitch_payments_configured()
+            if provider.code in ("stitch_card", "dpo"):  # also needs CARD_TOPUP_MODE on this server
+                from app.integrations import card_acquirers
+
+                available = available and card_acquirers.mode() != "off"
             out[bucket].append({
                 "provider": provider.code, "name": _short_name(provider.name), "capability": capability,
                 "method": _METHOD[capability], "currencies": currencies,
@@ -92,7 +115,8 @@ async def require_live(db: AsyncSession, *, provider: str, country: str | None, 
                        currency: str) -> None:
     """Refuse a top-up/withdrawal through `provider` for a customer outside the
     countries (and currencies) where that provider is live for `capability`."""
-    what = "Bank top-ups" if capability in TOP_UP else "Bank withdrawals"
+    what = ("Card top-ups" if capability == "collect_card" else
+            "Bank top-ups" if capability in TOP_UP else "Bank withdrawals")
     if not country:
         raise ApiError(f"{what} need your country of residence on your profile", status_code=403)
     row = (await db.execute(
@@ -107,3 +131,19 @@ async def require_live(db: AsyncSession, *, provider: str, country: str | None, 
     if (coverage.status != "live" or prov.status != "active" or capability not in (coverage.capabilities or [])
             or (currencies and currency.upper() not in currencies)):
         raise ApiError(f"{what} through this bank aren't available in your country yet", status_code=403)
+
+
+async def unavailable(db: AsyncSession, *, country: str | None, failed_provider: str, bucket: str,
+                      message: str) -> ApiError:
+    """Failover answer when a provider is down: a 503 that lists the other providers live in the customer's
+    country for the same job (bucket "topUp" or "withdraw"), so the app offers them instead of a dead end."""
+    alternatives = []
+    if country:
+        opts = await options(db, country)
+        alternatives = [{"provider": o["provider"], "name": o["name"], "method": o["method"], "route": o["route"]}
+                        for o in opts.get(bucket, []) if o["status"] == "available" and o["provider"] != failed_provider]
+    err = ApiError(message + (" You can use " + ", ".join(sorted({a["name"] for a in alternatives})) + " instead."
+                              if alternatives else ""), status_code=503)
+    err.code = "provider_unavailable"
+    err.extra = {"alternatives": alternatives}
+    return err

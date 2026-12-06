@@ -57,10 +57,24 @@ export async function fetchOperatingCountries(): Promise<PublicCountry[]> {
   return (await fetchPublicCountries()).filter((c) => c.status === "pilot" || c.status === "live");
 }
 
+/** Idempotency-Key for a mutating request: the same request (method, path, body) within two minutes gets the
+ *  same key, so a double tap or a network retry runs once on the server; a deliberate repeat later runs again. */
+export function requestKey(method: string, path: string, body?: unknown): Record<string, string> {
+  if (method.toUpperCase() === "GET") return {};
+  const text = `${method.toUpperCase()} ${path} ${body === undefined ? "" : JSON.stringify(body)} ${Math.floor(Date.now() / 120000)}`;
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    h1 = Math.imul(h1 ^ text.charCodeAt(i), 16777619) >>> 0;
+    h2 = Math.imul(h2 + text.charCodeAt(i), 2246822519) >>> 0;
+  }
+  return { "Idempotency-Key": `app-${h1.toString(36)}${h2.toString(36)}` };
+}
+
 async function call<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const key = Object.keys(headers).some((k) => k.toLowerCase() === "idempotency-key") ? {} : requestKey(method, path, body);
   const res = await fetch(API_BASE + path, {
     method,
-    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers, ...(await getAuthHeader()) },
+    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...key, ...headers, ...(await getAuthHeader()) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));

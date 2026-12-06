@@ -1,6 +1,6 @@
 # BukkaPay — status, done & to do
 
-Last updated: 2026-11-22. Living document: update it with every pull request.
+Last updated: 2026-12-05. Living document: update it with every pull request.
 
 **Vision:** a pan-African cash-replacement and AfCFTA cross-border trade
 super-app — ZAR, BWP and USD first — keeping everyday money and SME trade
@@ -39,7 +39,7 @@ and secret detection.
 - [x] **Branded emails everywhere:** the API's sender wraps every email in the BukkaPay layout; invite and password-reset redesigned; all six Supabase auth templates branded; Supabase redirect allow-list fixed (old Firebase URL removed).
 
 ### Admin & security
-- [x] **Sole super admin** = the owner (profykersha18@gmail.com), enforced by DB trigger + unique index (0024): no one else can be made super admin; the owner can't be demoted, suspended, renamed or deleted.
+- [x] **Sole super admin** = the owner (email in the `OWNER_EMAIL` secret), enforced by DB trigger + unique index (0024): no one else can be made super admin; the owner can't be demoted, suspended, renamed or deleted.
 - [x] **Admin invites:** emailed one-time link; the invitee sets a password and enrols an authenticator app (MFA) before the account exists; resend/cancel in the panel. Owner recovery invite via master key only.
 - [x] **MFA fixed:** authenticator codes now match real apps (RFC 6238 test vectors); the code is asked for in a pop-up only after the password is accepted; admin MFA columns added in production (0026).
 - [x] **Master key locked down:** in production it can only send the owner's recovery invite; first-time setup is closed.
@@ -112,12 +112,33 @@ and secret detection.
 
 ---
 
+### Card top-ups + Access Bank safeguarding *(2026-12-05)*: [card-topups-and-safeguarding.md](card-topups-and-safeguarding.md)
+- [x] **Card top-ups across Southern Africa**: Stitch (South Africa), DPO Pay (Botswana, Namibia, Zambia, Mozambique, Lesotho, Eswatini, Malawi, Angola). Hosted 3-D Secure page, server-side result check, credit once, worker polling. Migration `0069_card_topups_access_bank`.
+- [x] **Fraud controls**: KYC required, daily caps (new vs known card), cardholder name match, max cards per 30 days, hold before card money can leave BukkaPay (`funds_on_hold`), review queue (credit / refund), chargebacks with clawback and loss booking.
+- [x] **Access Bank as safeguarding bank**: custodians + country links seeded (ZA, BW, NA, ZM, MZ, AO); proof of reserve and treasury check count the trust accounts; overdue-statement alert; acquirer settlements post into `treasury:local_bank`.
+- [x] Stitch Instant EFT can come back for South Africa (`STITCH_WALLET_RAILS=true`); local-wallet countries configurable (`LOCAL_WALLET_COUNTRIES`).
+- [x] App: card option on Add money (KYC prompt, limits, fee, hold explained, sandbox simulate).
+- [ ] **Run the backend tests** (full suite, incl. `tests/test_card_topup.py`) — written but not run (no Postgres/Python deps in the build environment).
+- [ ] Contracts: Access Bank trust accounts (start with SA or BW); DPO Pay merchant account; Stitch card acquiring.
+- [ ] Stitch card API adapter (`StitchCardAcquirer`, TODO(vendor-docs)); Access Bank statement API.
+- [x] Admin console: **Card Top-ups & Banks** (review queue, chargebacks, settlements, bank statements); every admin action sends an Idempotency-Key (gap E5).
+- [x] **Ecobank** as safeguarding bank for **West and East Africa** (migration 0070: NG, GH, CFA countries, GN, SL, LR, GM, CV; KE, UG, TZ, RW, BI, SS); **Access Bank** for Southern Africa. Custody checks count all safeguarding banks.
+- [ ] Zimbabwe and Malawi: no Access Bank there; choose their safeguarding bank.
+- [x] **Card payments on payment links and invoices** through the same acquirers (`ACQUIRER_ENV=live`), personal and merchant links; pay page returns and confirms.
+- [x] **Southern Africa currencies** (migration 0071): swap pairs and local ⇄ USD move fees for NAD, ZMW, MZN, LSL, SZL, MWK, AOA; Yellow Card and local wallets follow `LOCAL_WALLET_COUNTRIES`.
+- [x] **Failover**: when Yellow Card is down, top-up / withdrawal errors list the other live providers in the customer's country (`code: provider_unavailable`).
+- [x] **Idempotency**: the customer app sends a key on every money request; `IDEMPOTENCY_REQUIRED=true` makes money routes refuse requests without one (switch on once old app versions are gone).
+- [x] **Load test**: `loadtest/money-paths.k6.js` (staging only).
+- [x] **Launch from secrets** ([LAUNCH.md](LAUNCH.md)): partner modes default to `auto` (live in production when their secrets are set); every deploy runs `python -m app.launch sync` (providers live, trust accounts, compliance sign-offs, limits, countries opened when ready); readiness in Admin and `python -m app.launch check`; 3% default card fee.
+- [x] **DPO Pay footprint** (migration 0072): ZA (backup to Stitch), BW, NA, ZM, MW, ZW, KE, UG, TZ, RW, GH, NG, CI, ET, MU; removed from MZ, LS, SZ, AO (not confirmed).
+- [ ] Set the card fee rule (`deposit`, method `card`).
+
 ## To do
 
 ### Needs the owner
 - [ ] **Merge PR #34** (security upgrades), then **PR #35** (Milestone 1) and **PR #36** (website).
-- [ ] **Rotate the Supabase database password** (part of it appeared in an error message), then update `DATABASE_URL` on Railway (API + worker) and `Documents\BukkaPay-backups\supabase-db-url.txt`.
-- [ ] **Revoke the Supabase access token** used for the config script, and delete `Documents\BukkaPay-backups\supabase-access-token.txt`.
+- [ ] **Rotate the Supabase database password**, then update `DATABASE_URL` on Railway (API + worker) and your private backup copy.
+- [ ] **Revoke the Supabase access token** used for the config script, and delete your local copy of it.
 - [ ] **Duffel access token** (test first) → Railway `DUFFEL_ACCESS_TOKEN`; fund the Duffel balance before live bookings.
 - [ ] **Apple Sign In:** Apple Developer account, Services ID for `app.` and `merchant.bukkapay.com`.
 - [ ] **Company details** in Admin → Legal Documents (legal name, registration number, address, Information Officer) so legal pages lose their placeholders; publish reviewed versions.

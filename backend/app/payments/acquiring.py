@@ -7,9 +7,13 @@ the payment (acquirer clearing -> FX -> the link creator's wallet).
 Modes (ACQUIRER_ENV):
   sandbox  development / tests: no real card; the pay page offers "Simulate
            payment" (only on a non-production API).
-  off      production default until a card-acceptance provider is contracted
-           and wired in `LiveAcquirer`: the card option is hidden, and payers
-           use a BukkaPay wallet or Instant EFT instead.
+  live     the Southern Africa card acquirers (app.integrations.card_acquirers):
+           the link owner's country picks the acquirer (Stitch in South Africa,
+           DPO Pay in Botswana and the region) and its coverage must be live for
+           `collect_card` in the link's currency. The payer goes to the
+           acquirer's page; we confirm with the acquirer server-to-server.
+  off      production default: the card option is hidden, and payers use a
+           BukkaPay wallet or Instant EFT instead.
 """
 
 from __future__ import annotations
@@ -35,7 +39,27 @@ def mode() -> str:
     env = (getattr(s, "acquirer_env", None) or ("off" if s.is_production else "sandbox")).lower()
     if env == "sandbox" and s.is_production:
         return "off"  # never fake card payments in production
+    if env == "live":
+        from app.integrations import card_acquirers
+
+        return "live" if card_acquirers.mode() == "live" else "off"
     return env if env in ("sandbox", "off") else "off"
+
+
+def clearing_code(provider: str) -> str:
+    """Card money waits in clearing:<acquirer>:<CCY> until the acquirer settles into the trust account; the same
+    account as card top-ups, so one settlement statement clears both (app.payments.card_topup.record_settlement)."""
+    from app.integrations import card_acquirers
+
+    return provider if provider in card_acquirers.ALL_ACQUIRERS else f"acquirer_{provider}"
+
+
+def currency_supported(currency: str) -> bool:
+    if mode() != "live":
+        return True
+    from app.integrations import card_acquirers
+
+    return any(currency.upper() in c for c in card_acquirers.ACQUIRER_CURRENCIES.values())
 
 
 def available() -> bool:
@@ -60,12 +84,73 @@ async def start(db: AsyncSession, link: PaymentLink, amount: Decimal, *, payer_n
     if not available():
         raise ApiError("Card payments aren't available for this link yet. Pay with a BukkaPay wallet instead.",
                        status_code=503)
+    if mode() == "live":
+        return await _start_live(db, link, amount, payer_name=payer_name, payer_email=payer_email)
     co = LinkCheckout(payment_link_id=link.id, amount=amount, currency=link.currency, provider=mode(),
                       reference="CHK-" + secrets.token_hex(6).upper(), status="pending",
                       payer_name=(payer_name or "")[:120] or None, payer_email=(payer_email or "")[:200] or None)
     db.add(co)
     await db.flush()
     return co
+
+
+async def _start_live(db: AsyncSession, link: PaymentLink, amount: Decimal, *, payer_name: str | None,
+                      payer_email: str | None) -> LinkCheckout:
+    from app.integrations import card_acquirers as acq
+    from app.models.user import User
+    from app.services import payment_link_service
+
+    owner = await db.get(User, link.sender_id)
+    country = owner.residence_country if owner else None
+    code = await acq.pick(db, country, link.currency)  # first acquirer live in the owner's country
+    if code is None:
+        raise ApiError("Card payments aren't available for this link yet. Pay with a BukkaPay wallet instead.",
+                       status_code=503)
+    co = LinkCheckout(payment_link_id=link.id, amount=amount, currency=link.currency, provider=code,
+                      reference="CHK-" + secrets.token_hex(6).upper(), status="pending",
+                      payer_name=(payer_name or "")[:120] or None, payer_email=(payer_email or "")[:200] or None)
+    db.add(co)
+    await db.flush()
+    first, _, last = (payer_name or "").strip().partition(" ")
+    base = get_settings().api_base_url.rstrip("/")
+    try:
+        checkout = await acq.client(code).create_checkout(
+            reference=co.reference, amount=amount, currency=link.currency,
+            description=f"Payment to {link.business_name or 'a BukkaPay user'} ({co.reference})",
+            customer={"email": payer_email or "", "first_name": first, "last_name": last, "country": country},
+            return_url=f"{payment_link_service.payment_url(link.id)}?checkout={co.reference}",
+            notify_url=f"{base}/api/webhooks/acquirer/{code}?ref={co.reference}")
+    except acq.AcquirerUnavailable as e:
+        raise ApiError(str(e), status_code=503) from e
+    except acq.AcquirerError as e:
+        raise ApiError(f"{acq.NAMES.get(code, code)}: {e}", status_code=502) from e
+    co.provider_reference = checkout.checkout_id[:120]
+    co.redirect_url = checkout.url
+    await db.flush()
+    return co
+
+
+async def refresh_live(db: AsyncSession, reference: str) -> str:
+    """Ask the acquirer about a live checkout and book it if paid (same amount and currency only)."""
+    from app.integrations import card_acquirers as acq
+
+    co = (await db.execute(select(LinkCheckout).where(LinkCheckout.reference == reference).with_for_update())
+          ).scalar_one_or_none()
+    if co is None or co.status != "pending" or not co.provider_reference:
+        return co.status if co else "not_found"
+    if co.provider not in acq.ALL_ACQUIRERS:
+        return co.status
+    try:
+        r = await acq.client(co.provider).fetch(co.provider_reference)
+    except (acq.AcquirerUnavailable, acq.AcquirerError):
+        return co.status  # unknown: ask again later
+    if r.status == "pending":
+        return co.status
+    ok = (r.status == "paid" and r.amount is not None and posting.money(r.amount) == co.amount
+          and (r.currency or co.currency).upper() == co.currency)
+    if r.status == "paid" and not ok:
+        return co.status  # paid but different: never auto-book; reconciliation resolves it
+    return await complete(db, reference, paid=r.status == "paid", provider_reference=co.provider_reference)
 
 
 async def complete(db: AsyncSession, reference: str, *, paid: bool, provider_reference: str | None = None) -> str:
@@ -84,7 +169,7 @@ async def complete(db: AsyncSession, reference: str, *, paid: bool, provider_ref
     link = await payment_link_service.lock_link(db, co.payment_link_id)
     amount = payment_link_service.validate_link_amount(link, str(co.amount))
     await payment_link_service.settle_link_payment(
-        db, link, amount, source=posting.debit(await ledger_accounts.provider_clearing(db, f"acquirer_{co.provider}",
+        db, link, amount, source=posting.debit(await ledger_accounts.provider_clearing(db, clearing_code(co.provider),
                                                                                         co.currency), amount),
         method="card", payer_name=co.payer_name, payer_email=co.payer_email, payer_user_id=None,
         reference=co.reference)

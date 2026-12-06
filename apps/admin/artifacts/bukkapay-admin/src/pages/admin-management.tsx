@@ -6,7 +6,7 @@ import {
 } from "lucide-react"
 import { AppLayout } from "@/components/layout/AppLayout"
 import {
-  useAdmins, useInvites, useAdminActions, ASSIGNABLE_ROLES, ROLE_LABEL, OWNER_EMAIL,
+  useAdmins, useInvites, useAdminActions, ASSIGNABLE_ROLES, ROLE_LABEL, isOwnerAdmin,
   type AdminUser, type AdminInvite, type InviteLink,
 } from "@/hooks/use-admins"
 import { Badge } from "@/components/ui/badge"
@@ -20,7 +20,7 @@ import { formatDate } from "@/lib/utils"
 import { usePermissions } from "@/lib/permissions"
 import { copyText } from "@/lib/clipboard"
 
-const isOwner = (email?: string | null) => (email ?? "").trim().toLowerCase() === OWNER_EMAIL
+
 
 function RoleBadge({ role }: { role: string }) {
   const sup = role === "super_admin"
@@ -147,7 +147,7 @@ export default function AdminManagementPage() {
           <div className="text-sm">
             <p className="font-semibold text-violet-700 dark:text-violet-300">Super Admin is reserved for the platform owner</p>
             <p className="text-foreground/70 mt-1">
-              {OWNER_EMAIL} is the only super admin. The role can't be given to anyone else, and the owner can't be
+              The owner is the only super admin. The role can't be given to anyone else, and the owner can't be
               suspended, demoted or removed — the database itself refuses it.
             </p>
           </div>
@@ -215,7 +215,7 @@ export default function AdminManagementPage() {
                     <tr><td colSpan={6} className="px-6 py-16 text-center text-muted-foreground">No admins yet.</td></tr>
                   )}
                   {admins?.map((admin) => {
-                    const owner = isOwner(admin.email)
+                    const owner = isOwnerAdmin(admin)
                     return (
                       <tr key={admin.id} className={`hover:bg-muted/30 transition-colors ${!admin.isActive ? "opacity-60" : ""}`}>
                         <td className="px-6 py-4">
