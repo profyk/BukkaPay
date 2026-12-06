@@ -4,10 +4,13 @@
  */
 import { test as base, expect, type Page } from "@playwright/test";
 
+import { clearRateLimits } from "./redis";
+
 type Watchdog = { problems: string[]; allow: (re: RegExp) => void };
 
 export const test = base.extend<{ watchdog: Watchdog }>({
   watchdog: [async ({ page }, use) => {
+    await clearRateLimits();  // E2E traffic is all from 127.0.0.1: start every test with fresh per-IP counters
     const problems: string[] = [];
     const allowed: RegExp[] = [];
     const record = (msg: string) => { if (!allowed.some((re) => re.test(msg))) problems.push(msg); };

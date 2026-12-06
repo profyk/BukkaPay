@@ -6,6 +6,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 
 import { ADMIN_MASTER_KEY, URLS } from "../../../env.mjs";
+import { clearRateLimits } from "./redis";
 
 export const PASSWORD = "E2e-pass-1234";
 export const PIN = "135791";
@@ -55,6 +56,7 @@ export type Account = { token: string; email: string; user: Json };
 
 /** A confirmed customer (or business) account with a transaction PIN. */
 export async function createAccount(country: "ZA" | "ZW", opts: { business?: boolean; name?: string } = {}): Promise<Account> {
+  await clearRateLimits();  // setup traffic, not what's under test
   const email = uniqueEmail(country.toLowerCase());
   await ok("POST", "/api/auth/signup", {
     name: opts.name ?? "E2E Tester", email, username: uniqueUsername(country.toLowerCase()), password: PASSWORD,

@@ -74,9 +74,12 @@ test("customer support only sees what its role allows, and the API agrees", asyn
   watchdog.allow(/status of 403/);
   await signIn(page, ADMIN.support);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeVisible({ timeout: 30_000 });
-  const nav = page.locator("nav, aside").first();
-  await expect(nav.getByRole("link", { name: "Fees", exact: true })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Global payouts" })).toHaveCount(0);
+  // Sidebar follows the role's permissions: no fees (fees.view), ledger (ledger.view) or admin management
+  // (admins.manage); transactions it may view, so Global Payouts (transactions.view) is there.
+  await expect(page.getByRole("link", { name: "Fees & Limits" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Ledger", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Admins & Roles" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Global Payouts" }).first()).toBeVisible();
   const token = await adminToken(page);
   expect(token).toBeTruthy();
   // Support can't change fees or decide business verification, whatever the browser shows.

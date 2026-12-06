@@ -36,8 +36,7 @@ test("sign up, confirm e-mail, stay signed in, sign out", async ({ page, watchdo
   // The confirmation dialog takes the code the (fake) e-mail service received.
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Confirm your email" })).toBeVisible({ timeout: 30_000 }); // sign-up hashes the password
-  await dialog.getByLabel("6-digit code").fill(await emailCode(email));
-  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.getByLabel("6-digit code").fill(await emailCode(email));  // submits itself on the sixth digit
 
   await expect(page).toHaveURL(/\/businesses$/);
   await expect(page.getByRole("button", { name: "Register a business" })).toBeVisible();

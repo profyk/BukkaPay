@@ -7,6 +7,7 @@
 import { ADMIN, URLS } from "../../env.mjs";
 import { createAccount, ok } from "./support/api";
 import { clickEverything, type CrawlReport } from "./support/crawl";
+import { clearRateLimits } from "./support/redis";
 import { test } from "./support/fixtures";
 import { fundedMerchant, MERCHANT_TOKEN_KEY } from "./support/merchant";
 
@@ -77,6 +78,7 @@ const ADMIN_PAGES = ["/", "/users", "/transactions", "/kyc", "/audit-logs", "/se
 test.describe("admin console: every button (auditor)", () => {
   let token = "";
   test.beforeAll(async () => {
+    await clearRateLimits();
     token = (await ok<{ token: string }>("POST", "/api/admin/auth/login", { email: ADMIN.auditor, password: ADMIN.password })).token;
   });
   test.beforeEach(async ({ page }) => {
