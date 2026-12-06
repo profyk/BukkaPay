@@ -59,6 +59,10 @@ async def _handle(db: AsyncSession, event: OutboxEvent) -> None:
         from app.payouts import service as payout_service
 
         await payout_service.execute(db, event.payload["payout_id"])
+    elif event.topic == "payout_batch.execute":
+        from app.payouts import batches
+
+        await batches.execute(db, event.payload["batch_id"])
     elif event.topic == "merchant.webhook":
         from app.merchants import webhooks_out
 

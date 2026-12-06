@@ -1,6 +1,6 @@
 name: E2E (Playwright)
 
-# The real web apps (pay, merchant, website — production builds) driven in Chromium against the real FastAPI
+# The real web apps (pay, merchant, website, admin console — production builds) driven in Chromium against the real FastAPI
 # app on a throwaway Postgres + Redis. Paynow and Supabase e-mail codes are replaced by e2e/fake-providers.mjs:
 # no real provider, no real money, no secrets needed. See e2e/README.md.
 
@@ -21,7 +21,7 @@ jobs:
   e2e:
     name: Playwright E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     services:
       postgres:
         image: postgres:16-alpine
@@ -63,12 +63,13 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-e2e-${{ hashFiles('e2e/package-lock.json', 'apps/pay/package-lock.json', 'apps/merchant/package-lock.json', 'apps/website/package-lock.json') }}
+          key: ${{ runner.os }}-e2e-${{ hashFiles('e2e/package-lock.json', 'apps/pay/package-lock.json', 'apps/merchant/package-lock.json', 'apps/website/package-lock.json', 'apps/admin/pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-e2e-
 
       - name: Install web apps
         run: |
           for app in pay merchant website; do (cd apps/$app && npm ci); done
+          (cd apps/admin && corepack enable && pnpm install --frozen-lockfile)
 
       - name: Install Playwright and Chromium
         working-directory: e2e
@@ -80,7 +81,7 @@ jobs:
         working-directory: e2e
         run: npm run typecheck
 
-      - name: Build the web apps for E2E (pointed at the local API)
+      - name: Build the web apps and admin console for E2E (pointed at the local API)
         working-directory: e2e
         run: npm run build:apps
 

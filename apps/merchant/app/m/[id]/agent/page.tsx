@@ -126,9 +126,12 @@ function ApplyForm({ id, agent, onDone }: { id: string; agent?: Agent; onDone: (
       onDone()
     } catch (e: any) { setMsg(e.message) } finally { setBusy(false) }
   }
-  const useMyLocation = () => navigator.geolocation?.getCurrentPosition((p) => {
-    set("latitude", p.coords.latitude.toFixed(6)); set("longitude", p.coords.longitude.toFixed(6))
-  })
+  const useMyLocation = () => {
+    if (!navigator.geolocation) { setMsg("This browser can't share your location. Enter the coordinates instead."); return }
+    navigator.geolocation.getCurrentPosition((p) => {
+      set("latitude", p.coords.latitude.toFixed(6)); set("longitude", p.coords.longitude.toFixed(6))
+    }, (err) => setMsg(`Couldn't get your location (${err.message}). Allow location access or enter the coordinates.`))
+  }
   return (
     <Card>
       <p className="font-semibold mb-3">{agent ? "Agent details" : "Become a BukkaPay cash agent"}</p>

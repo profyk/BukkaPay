@@ -27,6 +27,17 @@ P3 minor. Each fix has a regression test or gate unless stated.
 | 14 | P2 | Paynow status polling | Pending Paynow payments were never confirmed against a non-HTTPS poll URL (found by the E2E suite against the fake Paynow) | `refresh()` checked `startswith("https://")` instead of the Paynow URL rule | Uses `_is_paynow_url()` (Paynow's HTTPS domain; the local fake only outside production) | E2E `payments.spec.ts` (paid / cancelled / double tap) + `test_paynow.py` |
 | 15 | P2 | Provider registry | Onafriq listed as `implemented` for payouts/webhooks/reconcile, but its adapter is a stub that refuses every call | Registry not updated with the adapter | Marked `not_implemented` (routing can't pick it as working) | `tests/test_payouts.py::test_zimbabwe_through_onafriq_fails_closed_until_onafriq_is_integrated` |
 
+### Checkpoint 3 (2026-12-06): bulk payouts, admin E2E, every-page crawl
+
+| # | P | Area | Defect (how found) | Root cause | Fix | Verified by |
+|---|---|---|---|---|---|---|
+| 16 | P2 | Merchant dashboard → Cash agent | "Use my location" did nothing: the browser blocked geolocation (found by the every-button crawler: permissions-policy violation) | `Permissions-Policy: geolocation=()` on every merchant page | `geolocation=(self)` (other sites still blocked) and a clear message when location can't be read | `crawl.spec.ts` merchant `/m/[id]/agent` |
+
+New feature: **bulk payouts** (migration 0068 `payout_batches`, `payout_batch_items`; `app/payouts/batches.py`; merchant page
+`/m/[id]/bulk-payouts`; admin batches view). Each valid CSV row becomes an ordinary merchant global payout, so every
+existing control (validation, FX, fees, rail check, screening, limits, review threshold, ledger hold, rail
+confirmation) applies per row. Tests: `backend/tests/test_payout_batches.py` (6) and `e2e/tests/e2e/bulk-payouts.spec.ts` (3).
+
 ## Quality gates added (prevent regressions)
 
 | Gate | What it stops | File |

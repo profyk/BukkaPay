@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.models.mixins import OptionalTimestamp, TimestampMixin, UUIDPk
+from app.models.mixins import CreatedAt, OptionalTimestamp, TimestampMixin, UUIDPk
 
 
 class PayoutRecipient(Base, TimestampMixin):
@@ -119,3 +119,56 @@ class Payout(Base, TimestampMixin):
     confirmed_at: Mapped[OptionalTimestamp]
     completed_at: Mapped[OptionalTimestamp]
     purpose: Mapped[str | None] = mapped_column(String(40))
+
+
+class PayoutBatch(Base, TimestampMixin):
+    """Bulk payouts: a business uploads many beneficiaries at once (payroll, suppliers). Every valid row becomes an
+    ordinary merchant payout on the shared engine (app.payouts.batches), so all single-payout controls apply."""
+
+    __tablename__ = "payout_batches"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','pending_approval','processing','completed','cancelled','rejected')",
+                        name="ck_payout_batches_status"),
+        CheckConstraint("item_count >= 0 AND valid_count >= 0 AND total_send >= 0 AND total_fee >= 0",
+                        name="ck_payout_batches_totals"),
+        Index("ix_payout_batches_merchant", "merchant_id", "created_at"),
+    )
+
+    id: Mapped[UUIDPk]
+    merchant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("merchants.id", ondelete="RESTRICT"))
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(String(80))
+    source_currency: Mapped[str] = mapped_column(String(3))
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
+    valid_count: Mapped[int] = mapped_column(Integer, default=0)
+    total_send: Mapped[int] = mapped_column(BigInteger, default=0)   # minor units, valid rows
+    total_fee: Mapped[int] = mapped_column(BigInteger, default=0)    # minor units, estimated at submission
+    submitted_at: Mapped[OptionalTimestamp]
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    approved_at: Mapped[OptionalTimestamp]
+    completed_at: Mapped[OptionalTimestamp]
+    rejection_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class PayoutBatchItem(Base):
+    """One uploaded row: valid / invalid (with the reason) before submission; created (→ its payout) / failed
+    (with the reason, no money moved for it) after."""
+
+    __tablename__ = "payout_batch_items"
+    __table_args__ = (
+        CheckConstraint("status IN ('valid','invalid','created','failed','skipped')", name="ck_payout_batch_items_status"),
+        CheckConstraint("amount >= 0", name="ck_payout_batch_items_amount"),
+        Index("uq_payout_batch_items_line", "batch_id", "line_no", unique=True),
+    )
+
+    id: Mapped[UUIDPk]
+    batch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("payout_batches.id", ondelete="CASCADE"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict] = mapped_column(JSONB, default=dict)  # the cleaned row (account numbers kept for payment)
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)  # minor units of the batch's source currency
+    status: Mapped[str] = mapped_column(String(10), default="valid")
+    error: Mapped[str | None] = mapped_column(Text)
+    recipient_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("payout_recipients.id"))
+    payout_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("payouts.id"), unique=True)
+    created_at: Mapped[CreatedAt]

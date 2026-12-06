@@ -14,6 +14,10 @@ type List = { items: Payout[]; total: number; pages: number; thresholds: Record<
 
 /** Merchant global payouts. Payouts at or above the review threshold wait here, with the money already held in
  *  transit, until an admin releases or rejects them (danger code + reason). Rejection returns the full amount. */
+type Batch = { id: string; name: string; status: string; sourceCurrency: string; itemCount: number; validCount: number
+  totalSend: string; totalFee: string; counts: Record<string, number>; createdAt: string | null
+  merchant: { id: string; name: string } | null }
+
 export default function GlobalPayoutsAdminPage() {
   const perms = usePermissions()
   const [status, setStatus] = useState("under_review")
@@ -22,6 +26,7 @@ export default function GlobalPayoutsAdminPage() {
   const act = useAction([["adm-gpo"]])
   const [deciding, setDeciding] = useState<{ p: Payout; decision: "approve" | "reject" } | null>(null)
   const [editing, setEditing] = useState(false)
+  const batches = useApi<Batch[]>(["adm-gpo-batches"], "/admin/global-payouts/batches")
 
   return (
     <Page title="Global payouts" subtitle="Merchants paying out their balance to beneficiaries in other countries and currencies. Completed only on the payout partner's confirmation.">
@@ -58,6 +63,17 @@ export default function GlobalPayoutsAdminPage() {
         fields={Object.keys(q.data?.thresholds ?? { USD: "", ZAR: "", BWP: "" }).map((c) => ({ name: c, label: c, type: "number" as const }))}
         busy={act.isPending}
         onSubmit={(v) => act.mutateAsync({ method: "put", url: "/admin/global-payouts/thresholds", body: { thresholds: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) }, success: "Thresholds saved" }).catch(() => {})} />
+      <Section title="Bulk payouts (batches)">
+        <DataTable rows={batches.data} loading={batches.isLoading} error={batches.error} rowKey={(b) => b.id} empty="No bulk payouts yet."
+          columns={[
+            { header: "Created", cell: (b) => <span className="text-xs whitespace-nowrap">{when(b.createdAt)}</span> },
+            { header: "Merchant", cell: (b) => <div><p>{b.merchant?.name}</p><p className="text-xs text-muted-foreground">{b.name}</p></div> },
+            { header: "Rows", cell: (b) => <span className="text-sm">{b.validCount}/{b.itemCount} valid · {b.counts.created ?? 0} paid · {b.counts.failed ?? 0} failed</span> },
+            { header: "Total", className: "text-right", cell: (b) => <div><p>{money(b.totalSend, b.sourceCurrency)}</p><p className="text-xs text-muted-foreground">fees {money(b.totalFee, b.sourceCurrency)}</p></div> },
+            { header: "Status", cell: (b) => <StatusBadge value={b.status} /> },
+          ]} />
+        <p className="text-xs text-muted-foreground mt-2">Each row is an ordinary merchant payout above: the review threshold applies per payment.</p>
+      </Section>
     </Page>
   )
 }

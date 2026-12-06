@@ -20,8 +20,8 @@ Nothing here is hidden behind a mock or a skipped test. Each item says what is n
 
 | # | P | Item | Plan |
 |---|---|---|---|
-| E1 | P2 | ~~No frontend automated tests~~ **Done for pay, merchant, website**: 44 Playwright E2E tests against the real API/DB in CI (`e2e/`, `.github/workflows/e2e.yml`). Remaining: admin console UI (owner-only sign-in + MFA), Boardroom, Expo customer app | Admin E2E with a test-only owner identity; Maestro flows for the Expo app |
-| E2 | P2 | Not every screen is driven by a browser test (≈1,880 interactive handlers): E2E covers the money-critical public and merchant journeys | Extend E2E screen by screen (merchant settings/staff/payouts next) |
+| E1 | P2 | ~~No frontend automated tests~~ **Done for pay, merchant, website and the admin console** (Playwright, real API/DB, CI): scenario specs + an every-page/every-button crawler (97 pages). Remaining: Boardroom, Expo customer app, the owner's super-admin sign-in | Maestro flows for the Expo app; Boardroom E2E |
+| E2 | P3 | Every web page is opened and every visible button/tab/menu clicked by `crawl.spec.ts` (no crashes, no console errors, no 5xx, no dead links). The crawler can't judge whether a button does the *right* thing; that is asserted only for the journeys in the scenario specs | Add scenario specs for the remaining screens over time |
 | E3 | P2 | 330 endpoint-methods never called by a backend test (Boardroom 45, merchant platform 37, admin network 21…) | Add tests area by area, money-moving routes first |
 | E4 | P2 | 478 mypy findings (240 possible `None` dereferences) | Ratchet in CI; burn down in `app/payments`, `app/ledger`, `app/commerce` first |
 | E5 | P3 | Admin panel sends no idempotency keys | Per-action keys in the admin `useAction` helper (reset on danger-code retry) |

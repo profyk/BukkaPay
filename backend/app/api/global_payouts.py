@@ -204,3 +204,118 @@ async def admin_thresholds(body: ThresholdsIn, _ctx: AdminContext = Depends(requ
     if not body.thresholds:
         raise ApiError("Give at least one currency")
     return await mp.set_review_thresholds(body.thresholds)
+
+
+# ─── bulk payouts (payout batches) ──────────────────────────────────────────
+
+from fastapi.responses import PlainTextResponse  # noqa: E402
+
+from app.payouts import batches as pb  # noqa: E402
+
+
+class BatchIn(CamelModel):
+    name: str
+    source_currency: str
+    csv: str | None = None
+    rows: list[dict] | None = None
+
+
+class BatchSubmitIn(CamelModel):
+    pin: str | None = None
+    skip_invalid: bool = False
+
+
+@router.get("/merchants/{merchant_id}/payout-batches/template.csv", response_class=PlainTextResponse)
+async def batch_template(merchant_id: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):
+    await merchant_access(db, merchant_id, user_id, "finance")
+    return PlainTextResponse(pb.TEMPLATE, media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="bukkapay-bulk-payouts-template.csv"'})
+
+
+@router.post("/merchants/{merchant_id}/payout-batches", status_code=201,
+             dependencies=[Depends(rate_limit("payout-batch", 20, 3600))])
+async def create_batch(merchant_id: str, body: BatchIn, user_id=Depends(get_current_user_id),
+                       db: AsyncSession = Depends(get_db)) -> dict:
+    """Upload (CSV text or JSON rows): every row is validated and shown; nothing is paid yet."""
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "finance")
+    rows = pb.parse_csv(body.csv) if body.csv else [{k: str(v or "") for k, v in r.items()} for r in (body.rows or [])]
+    batch = await pb.create(db, merchant, user_id, name=body.name, source_currency=body.source_currency, rows=rows)
+    return await pb.present(db, batch, items=True)
+
+
+@router.get("/merchants/{merchant_id}/payout-batches")
+async def list_batches(merchant_id: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    from app.models.payouts import PayoutBatch
+
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "finance")
+    rows = (await db.execute(select(PayoutBatch).where(PayoutBatch.merchant_id == merchant.id)
+                             .order_by(PayoutBatch.created_at.desc()).limit(100))).scalars().all()
+    return [await pb.present(db, b) for b in rows]
+
+
+@router.get("/merchants/{merchant_id}/payout-batches/{batch_id}")
+async def get_batch(merchant_id: str, batch_id: str, user_id=Depends(get_current_user_id),
+                    db: AsyncSession = Depends(get_db)) -> dict:
+    merchant, role = await merchant_access(db, merchant_id, user_id, "finance")
+    batch = await pb.own(db, merchant, batch_id)
+    return {**await pb.present(db, batch, items=True), "canApprove": role in mp.APPROVERS and batch.created_by != user_id}
+
+
+@router.get("/merchants/{merchant_id}/payout-batches/{batch_id}/results.csv", response_class=PlainTextResponse)
+async def batch_results(merchant_id: str, batch_id: str, user_id=Depends(get_current_user_id),
+                        db: AsyncSession = Depends(get_db)):
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "finance")
+    batch = await pb.own(db, merchant, batch_id)
+    return PlainTextResponse(await pb.results_csv(db, batch), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="bulk-payout-{batch.id}.csv"'})
+
+
+@router.post("/merchants/{merchant_id}/payout-batches/{batch_id}/submit",
+             dependencies=[Depends(rate_limit("payment", 30, 60))])
+async def submit_batch(merchant_id: str, batch_id: str, body: BatchSubmitIn, user_id=Depends(get_current_user_id),
+                       db: AsyncSession = Depends(get_db)) -> dict:
+    merchant, role = await merchant_access(db, merchant_id, user_id, "finance")
+    await pin_service.verify_pin(db, user_id, body.pin)
+    batch = await pb.submit(db, merchant, user_id, role, batch_id, skip_invalid=body.skip_invalid)
+    return await pb.present(db, batch, items=True)
+
+
+@router.post("/merchants/{merchant_id}/payout-batches/{batch_id}/approve",
+             dependencies=[Depends(rate_limit("payment", 30, 60))])
+async def approve_batch(merchant_id: str, batch_id: str, body: BatchSubmitIn, user_id=Depends(get_current_user_id),
+                        db: AsyncSession = Depends(get_db)) -> dict:
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "owner")
+    await pin_service.verify_pin(db, user_id, body.pin)
+    return await pb.present(db, await pb.approve(db, merchant, user_id, batch_id), items=True)
+
+
+@router.post("/merchants/{merchant_id}/payout-batches/{batch_id}/reject")
+async def reject_batch(merchant_id: str, batch_id: str, body: RejectIn, user_id=Depends(get_current_user_id),
+                       db: AsyncSession = Depends(get_db)) -> dict:
+    merchant, _ = await merchant_access(db, merchant_id, user_id, "owner")
+    return await pb.present(db, await pb.reject(db, merchant, user_id, batch_id, body.reason), items=True)
+
+
+@router.post("/merchants/{merchant_id}/payout-batches/{batch_id}/cancel")
+async def cancel_batch(merchant_id: str, batch_id: str, user_id=Depends(get_current_user_id),
+                       db: AsyncSession = Depends(get_db)) -> dict:
+    merchant, role = await merchant_access(db, merchant_id, user_id, "finance")
+    return await pb.present(db, await pb.cancel(db, merchant, user_id, role, batch_id), items=True)
+
+
+@admin_router.get("/global-payouts/batches")
+async def admin_batches(status: str | None = Query(default=None, max_length=20),
+                        _ctx: AdminContext = Depends(require("transactions.view")),
+                        db: AsyncSession = Depends(get_db)) -> list[dict]:
+    from app.models.payouts import PayoutBatch
+
+    stmt = select(PayoutBatch)
+    if status:
+        stmt = stmt.where(PayoutBatch.status == status)
+    out = []
+    for b in (await db.execute(stmt.order_by(PayoutBatch.created_at.desc()).limit(200))).scalars():
+        d = await pb.present(db, b)
+        m = await db.get(Merchant, b.merchant_id)
+        d["merchant"] = {"id": str(m.id), "name": m.business_name} if m else None
+        out.append(d)
+    return out

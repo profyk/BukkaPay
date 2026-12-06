@@ -55,7 +55,7 @@ from app.models.payment_link import (
     PaymentLink,
     SavedPaymentLink,
 )
-from app.models.payouts import Payout, PayoutRecipient
+from app.models.payouts import Payout, PayoutBatch, PayoutBatchItem, PayoutRecipient
 from app.models.plans import MerchantPlan, MerchantPlanCharge, MerchantPlanSubscription  # noqa: F401
 from app.models.platform import (
     ApprovalRequest,
@@ -198,6 +198,8 @@ __all__ = [
     "NotificationPreference",
     "PushDevice",
     "Payout",
+    "PayoutBatch",
+    "PayoutBatchItem",
     "PayoutRecipient",
     "PaymentLink",
     "PaymentRequest",

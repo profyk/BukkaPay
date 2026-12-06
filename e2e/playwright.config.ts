@@ -28,6 +28,7 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
+    serviceWorkers: "block", // the admin console is a PWA: always test the freshly built files
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
   },
@@ -64,6 +65,15 @@ export default defineConfig({
       command: `npx next start -p ${PORTS.merchant}`,
       cwd: app("merchant"),
       url: `${URLS.merchant}/login`,
+      timeout: 120_000,
+      reuseExistingServer: false,
+    },
+    {
+      name: "admin",
+      command: `npx vite preview --config vite.config.ts --port ${PORTS.admin} --strictPort --host 127.0.0.1`,
+      cwd: resolve(ROOT, "apps/admin/artifacts/bukkapay-admin"),
+      env: { PORT: String(PORTS.admin), NODE_ENV: "production" },
+      url: `http://127.0.0.1:${PORTS.admin}`,
       timeout: 120_000,
       reuseExistingServer: false,
     },

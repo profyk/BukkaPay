@@ -21,7 +21,7 @@ partner if Yellow Card is unreachable (R9).** They are listed with the actions n
 | CORS | ✅ | Foreign origins refused (verified on production) |
 | Frontend builds | ✅ | All five build in CI; merchant production build rendered with 0 CSP violations |
 | Frontend ↔ API contract | ✅ | 477 call sites, 0 broken; CI gate |
-| Frontend automated tests | ✅ (web) / ❌ (mobile, admin UI) | 44 Playwright E2E tests — pay, merchant, website — against the real API + DB, in CI on every PR/push (`e2e/README.md`); Expo app and admin UI still open (E1) |
+| Frontend automated tests | ✅ (web + admin) / ❌ (mobile) | Playwright E2E against the real API + DB in CI: scenario specs (auth, MFA, RBAC, danger code, KYB, payments, Paynow, bulk payouts) + every-page/every-button crawl of website, merchant, admin and pay (97 pages) — `e2e/README.md`; Expo app still open (E1) |
 | Provider integrations against real sandboxes | ⚠️ | Rain (sandbox issuer), Yellow Card (mock + network failures), Paynow (fake, E2E), corridor failover, ZW-via-Onafriq (fails closed) tested with signed fakes; real sandboxes need credentials (R1); Onafriq is a stub (R8); no wallet PSP failover yet (R9) |
 | CI gating of production deploys | ✅ (new) | Backend deploys only after CI passes; confirm Railway has no separate Git auto-deploy (R6) |
 | Observability | ⚠️ | `/healthz`, structured logs, provider-webhook records; no alerting reviewed in this audit |
