@@ -32,6 +32,8 @@ P3 minor. Each fix has a regression test or gate unless stated.
 | # | P | Area | Defect (how found) | Root cause | Fix | Verified by |
 |---|---|---|---|---|---|---|
 | 16 | P2 | Merchant dashboard → Cash agent | "Use my location" did nothing: the browser blocked geolocation (found by the every-button crawler: permissions-policy violation) | `Permissions-Policy: geolocation=()` on every merchant page | `geolocation=(self)` (other sites still blocked) and a clear message when location can't be read | `crawl.spec.ts` merchant `/m/[id]/agent` |
+| 17 | P3 | Copy buttons (admin, Boardroom, merchant — 11 places) | "Copy link" threw an unhandled error and gave no feedback when the browser refused clipboard access (found by the crawler in CI's headless Chromium) | `navigator.clipboard.writeText` without handling refusal | `copyText()` helper (Clipboard API → legacy fallback, never throws); admin toasts "Couldn't copy…", merchant `CopyButton` shows "Copied" / "Couldn't copy" | E2E in CI: 149/149 |
+| 18 | P3 (test) | E2E RBAC check | The support-admin sidebar check used labels that don't exist ("Fees" vs "Fees & Limits"), so it could never fail | Test bug | Asserts Fees & Limits, Ledger, Admins & Roles hidden and Global Payouts (allowed) shown | E2E |
 
 New feature: **bulk payouts** (migration 0068 `payout_batches`, `payout_batch_items`; `app/payouts/batches.py`; merchant page
 `/m/[id]/bulk-payouts`; admin batches view). Each valid CSV row becomes an ordinary merchant global payout, so every

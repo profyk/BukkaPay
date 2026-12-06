@@ -25,6 +25,14 @@
 | Provider suites | Rain, card routing, Yellow Card (+3 network-failure tests), payouts (+ZW via Onafriq), rails failover (+2), Paynow, bank partner, proof of reserve, merchant payouts, orchestration | **80 passed** |
 | Full backend suite, fresh DB | everything incl. the new tests | **522 passed, 0 failed** (31 min 49 s) |
 
+## Checkpoint 3 (2026-12-06)
+
+| Run | Scope | Result |
+|---|---|---|
+| Playwright E2E in CI (`.github/workflows/e2e.yml`, one uninterrupted run) | smoke 27, merchant auth 5, merchant business 5, payments 7, bulk payouts 3, admin 5, **every-page/every-button crawl 97** | **149 passed, 0 failed** (10.1 min) |
+| Backend suite in CI (incl. 6 bulk-payout tests) | everything | passed (CI "Backend quality gates") |
+| Payout suites locally, in suite order | global payouts, payout batches, payouts | 23 passed |
+
 ## Backend tests by area (test files)
 
 Auth & sessions, OTP (e-mail/SMS), biometric devices, passkeys, PIN · wallets, transfers, beneficiaries,
