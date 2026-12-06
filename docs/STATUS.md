@@ -113,7 +113,7 @@ and secret detection.
 ---
 
 ### Card top-ups + Access Bank safeguarding *(2026-12-05)*: [card-topups-and-safeguarding.md](card-topups-and-safeguarding.md)
-- [x] **Card top-ups across Southern Africa**: Stitch (South Africa), DPO Pay (Botswana, Namibia, Zambia, Mozambique, Lesotho, Eswatini, Malawi, Angola). Hosted 3-D Secure page, server-side result check, credit once, worker polling. Migration `0068_card_topups_access_bank`.
+- [x] **Card top-ups across Southern Africa**: Stitch (South Africa), DPO Pay (Botswana, Namibia, Zambia, Mozambique, Lesotho, Eswatini, Malawi, Angola). Hosted 3-D Secure page, server-side result check, credit once, worker polling. Migration `0069_card_topups_access_bank`.
 - [x] **Fraud controls**: KYC required, daily caps (new vs known card), cardholder name match, max cards per 30 days, hold before card money can leave BukkaPay (`funds_on_hold`), review queue (credit / refund), chargebacks with clawback and loss booking.
 - [x] **Access Bank as safeguarding bank**: custodians + country links seeded (ZA, BW, NA, ZM, MZ, AO); proof of reserve and treasury check count the trust accounts; overdue-statement alert; acquirer settlements post into `treasury:local_bank`.
 - [x] Stitch Instant EFT can come back for South Africa (`STITCH_WALLET_RAILS=true`); local-wallet countries configurable (`LOCAL_WALLET_COUNTRIES`).
@@ -122,15 +122,15 @@ and secret detection.
 - [ ] Contracts: Access Bank trust accounts (start with SA or BW); DPO Pay merchant account; Stitch card acquiring.
 - [ ] Stitch card API adapter (`StitchCardAcquirer`, TODO(vendor-docs)); Access Bank statement API.
 - [x] Admin console: **Card Top-ups & Banks** (review queue, chargebacks, settlements, bank statements); every admin action sends an Idempotency-Key (gap E5).
-- [x] **Ecobank** as safeguarding bank for **West and East Africa** (migration 0069: NG, GH, CFA countries, GN, SL, LR, GM, CV; KE, UG, TZ, RW, BI, SS); **Access Bank** for Southern Africa. Custody checks count all safeguarding banks.
+- [x] **Ecobank** as safeguarding bank for **West and East Africa** (migration 0070: NG, GH, CFA countries, GN, SL, LR, GM, CV; KE, UG, TZ, RW, BI, SS); **Access Bank** for Southern Africa. Custody checks count all safeguarding banks.
 - [ ] Zimbabwe and Malawi: no Access Bank there; choose their safeguarding bank.
 - [x] **Card payments on payment links and invoices** through the same acquirers (`ACQUIRER_ENV=live`), personal and merchant links; pay page returns and confirms.
-- [x] **Southern Africa currencies** (migration 0070): swap pairs and local ⇄ USD move fees for NAD, ZMW, MZN, LSL, SZL, MWK, AOA; Yellow Card and local wallets follow `LOCAL_WALLET_COUNTRIES`.
+- [x] **Southern Africa currencies** (migration 0071): swap pairs and local ⇄ USD move fees for NAD, ZMW, MZN, LSL, SZL, MWK, AOA; Yellow Card and local wallets follow `LOCAL_WALLET_COUNTRIES`.
 - [x] **Failover**: when Yellow Card is down, top-up / withdrawal errors list the other live providers in the customer's country (`code: provider_unavailable`).
 - [x] **Idempotency**: the customer app sends a key on every money request; `IDEMPOTENCY_REQUIRED=true` makes money routes refuse requests without one (switch on once old app versions are gone).
 - [x] **Load test**: `loadtest/money-paths.k6.js` (staging only).
 - [x] **Launch from secrets** ([LAUNCH.md](LAUNCH.md)): partner modes default to `auto` (live in production when their secrets are set); every deploy runs `python -m app.launch sync` (providers live, trust accounts, compliance sign-offs, limits, countries opened when ready); readiness in Admin and `python -m app.launch check`; 3% default card fee.
-- [x] **DPO Pay footprint** (migration 0071): ZA (backup to Stitch), BW, NA, ZM, MW, ZW, KE, UG, TZ, RW, GH, NG, CI, ET, MU; removed from MZ, LS, SZ, AO (not confirmed).
+- [x] **DPO Pay footprint** (migration 0072): ZA (backup to Stitch), BW, NA, ZM, MW, ZW, KE, UG, TZ, RW, GH, NG, CI, ET, MU; removed from MZ, LS, SZ, AO (not confirmed).
 - [ ] Set the card fee rule (`deposit`, method `card`).
 
 ## To do

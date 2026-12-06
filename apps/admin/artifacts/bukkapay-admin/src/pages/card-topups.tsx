@@ -127,7 +127,7 @@ export default function CardTopUpsPage() {
       <Section title="Safeguarding banks">
         <DataTable
           rows={banks} loading={custodians.isLoading} error={custodians.error} rowKey={(c) => c.id}
-          empty="No safeguarding banks yet (run migrations 0068 and 0069)."
+          empty="No safeguarding banks yet (run migrations 0069 and 0070)."
           columns={[
             { header: "Bank", cell: (c) => <p className="font-semibold">{c.name}</p> },
             { header: "Country", cell: (c) => c.countryCode },

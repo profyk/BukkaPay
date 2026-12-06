@@ -3,16 +3,16 @@ Mozambique, Lesotho, Eswatini, Malawi and Angola (app.reference.rails_seed). Dat
 overwrites admin edits. Local wallets in those countries still open only through LOCAL_WALLET_COUNTRIES,
 once the country's safeguarding trust account is open.
 
-Revision ID: 0070_southern_africa_currencies
-Revises: 0069_ecobank_link_card_checkout
+Revision ID: 0071_southern_africa_currencies
+Revises: 0070_ecobank_link_card_checkout
 Create Date: 2026-12-05
 """
 from typing import Sequence, Union
 
 from alembic import op
 
-revision: str = '0070_southern_africa_currencies'
-down_revision: Union[str, None] = '0069_ecobank_link_card_checkout'
+revision: str = '0071_southern_africa_currencies'
+down_revision: Union[str, None] = '0070_ecobank_link_card_checkout'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

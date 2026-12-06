@@ -3,12 +3,12 @@
 * Ecobank custodians (`prospect`, country link `pending` primary): West Africa (Nigeria, Ghana, the
   West African CFA countries, Guinea, Sierra Leone, Liberia, Gambia, Cabo Verde) and East Africa (Kenya,
   Uganda, Tanzania, Rwanda, Burundi, South Sudan). Access Bank stays the safeguarding bank for Southern
-  Africa (migration 0068). Confirm each country with Ecobank before activating; activation also needs the
+  Africa (migration 0069). Confirm each country with Ecobank before activating; activation also needs the
   country unlocked (Africa rollout readiness).
 * link_checkouts.redirect_url: the acquirer's hosted card page for payment-link card payments.
 
-Revision ID: 0069_ecobank_link_card_checkout
-Revises: 0068_card_topups_access_bank
+Revision ID: 0070_ecobank_link_card_checkout
+Revises: 0069_card_topups_access_bank
 Create Date: 2026-12-05
 """
 from typing import Sequence, Union
@@ -18,8 +18,8 @@ from alembic import op
 
 from app.db import rls
 
-revision: str = '0069_ecobank_link_card_checkout'
-down_revision: Union[str, None] = '0068_card_topups_access_bank'
+revision: str = '0070_ecobank_link_card_checkout'
+down_revision: Union[str, None] = '0069_card_topups_access_bank'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -20,11 +20,11 @@ Botswana and the rest of the region; **Yellow Card** stays for USD custody, FX a
 
 **West and East Africa (Ecobank):** Nigeria, Ghana, Côte d'Ivoire, Senegal, Benin, Togo, Burkina Faso, Mali,
 Niger, Guinea-Bissau, Guinea, Sierra Leone, Liberia, Gambia, Cabo Verde; Kenya, Uganda, Tanzania, Rwanda,
-Burundi, South Sudan (migration 0069, `prospect` until each trust account is open and the country unlocked).
+Burundi, South Sudan (migration 0070, `prospect` until each trust account is open and the country unlocked).
 
 **DPO Pay** (Network International) is used only where it holds a licence and operates: South Africa
 (backup to Stitch), Botswana, Namibia, Zambia, Malawi, Zimbabwe, Kenya, Uganda, Tanzania, Rwanda, Ghana,
-Nigeria, Côte d'Ivoire, Ethiopia and Mauritius (migration 0071). The first acquirer live in a country is used.
+Nigeria, Côte d'Ivoire, Ethiopia and Mauritius (migration 0072). The first acquirer live in a country is used.
 
 A country gets a local-currency wallet only when its trust account is open:
 `LOCAL_WALLET_COUNTRIES=ZA:ZAR,BW:BWP` today; add `NA:NAD`, `ZM:ZMW`, `MZ:MZN` as each opens. Until then
@@ -82,7 +82,7 @@ Record each acquirer settlement (and Stitch Instant EFT settlements, acquirer `s
 
 ## Proof of reserve
 
-Each Access Bank trust account is a custodian (migration 0068 seeds them as `prospect`, linked to their
+Each Access Bank trust account is a custodian (migration 0069 seeds them as `prospect`, linked to their
 country as `pending` primary). Record the daily statement balance in Admin → Treasury
 (`POST /api/admin/treasury/custodian-balances`). Proof of reserve and the treasury check now count the
 Access Bank balance (or `treasury:local_bank:<CCY>` until statements come in) next to Yellow Card for

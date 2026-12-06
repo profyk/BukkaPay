@@ -11,8 +11,8 @@
 
 Data and additive columns only.
 
-Revision ID: 0068_card_topups_access_bank
-Revises: 0067_fk_lookup_indexes
+Revision ID: 0069_card_topups_access_bank
+Revises: 0068_payout_batches
 Create Date: 2026-12-05
 """
 from typing import Sequence, Union
@@ -22,8 +22,8 @@ from alembic import op
 
 from app.db import rls
 
-revision: str = '0068_card_topups_access_bank'
-down_revision: Union[str, None] = '0067_fk_lookup_indexes'
+revision: str = '0069_card_topups_access_bank'
+down_revision: Union[str, None] = '0068_payout_batches'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

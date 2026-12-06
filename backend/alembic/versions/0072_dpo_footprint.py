@@ -3,10 +3,10 @@
 Coverage (card top-ups and payment-link cards), `planned` until the owner's launch secrets switch it on:
 South Africa (backup to Stitch), Botswana, Namibia, Zambia, Malawi, Zimbabwe, Kenya, Uganda, Tanzania,
 Rwanda, Ghana, Nigeria, Côte d'Ivoire, Ethiopia, Mauritius. Removes the still-`planned` coverage added by
-0068 for Mozambique, Lesotho, Eswatini and Angola, where DPO's presence isn't confirmed.
+0069 for Mozambique, Lesotho, Eswatini and Angola, where DPO's presence isn't confirmed.
 
-Revision ID: 0071_dpo_footprint
-Revises: 0070_southern_africa_currencies
+Revision ID: 0072_dpo_footprint
+Revises: 0071_southern_africa_currencies
 Create Date: 2026-12-05
 """
 import json
@@ -15,8 +15,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = '0071_dpo_footprint'
-down_revision: Union[str, None] = '0070_southern_africa_currencies'
+revision: str = '0072_dpo_footprint'
+down_revision: Union[str, None] = '0071_southern_africa_currencies'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
