@@ -87,6 +87,14 @@ from app.models.platform import (
 )
 from app.models.push import NotificationPreference, PushDevice
 from app.models.reference import Currency
+from app.models.regulatory import (  # noqa: F401
+    AmlAlert,
+    ComplianceExport,
+    CrossBorderPartner,
+    DsarRequest,
+    GoamlSettings,
+    PrivacyIncident,
+)
 from app.models.rental import Property, PropertyUnit, RentPayment, RentPaymentLink, Tenant
 from app.models.revenue import AccountFeeCharge, Agent, AgentTransaction, PricingSetting
 from app.models.settlement import SettlementBatch, SettlementLine

@@ -7,8 +7,11 @@ Enforced BEFORE any money moves (the request is refused):
     unverified customers can't use cash at all
 
 Monitored AFTER the money moves (risk event + case for a compliance officer):
-  * cash threshold report: cash in one direction reaching the FIC threshold within 24 hours
-    (R49,999.99 in South Africa) opens a CTR case to file with the Financial Intelligence Centre
+  * cash threshold report: each single cash transaction in excess of the FIC threshold (R49 999.99 in South
+    Africa) is a CTR of its own (FICA s28, FIC Guidance Note 5C: per transaction, not aggregated) — an
+    aml_alerts record, due within 3 days (app.compliance.alerts)
+  * cash that only exceeds the threshold when the day's transactions are added up: a possible STR (structuring
+    to avoid a report, s29(1)(b)(iii); GN 5C §23–24)
   * cash structuring: three or more cash transactions in 24 hours each just under the threshold
   * cash cycling: cash deposited and taken out again within 24 hours
   * agent concentration: one agent serving the same customer many times in a day
@@ -31,7 +34,7 @@ from app.models.revenue import Agent, AgentTransaction
 from app.models.user import User
 
 DAY = timedelta(hours=24)
-# FIC cash threshold per currency (cash transactions at or above it are reported).
+# Cash threshold per currency: reportable when a transaction is IN EXCESS of it (South Africa: FICA s28).
 CASH_THRESHOLD = {"ZAR": Decimal("49999.99"), "BWP": Decimal("10000.00"), "USD": Decimal("3000.00")}
 STRUCTURING_BAND = Decimal("0.70")
 STRUCTURING_COUNT = 3
@@ -92,17 +95,32 @@ async def preflight(db: AsyncSession, *, customer: User, amount: Decimal, kind: 
 async def monitor(db: AsyncSession, *, customer: User, agent: Agent, amount: Decimal, kind: str, currency: str,
                   reference: str) -> None:
     """After the money moved: raise risk events / CTR cases (same transaction)."""
+    from app.compliance import alerts as aml_alerts
     from app.network.compliance import _raise
 
     threshold = CASH_THRESHOLD.get(currency, Decimal("3000"))
     total, count = await _cash_24h(db, customer.id, kind)
     details = {"currency": currency, "kind": kind, "amount": str(amount), "agent_id": str(agent.id),
                "total_24h": str(total), "count_24h": count}
-    if total >= threshold:
-        await _raise(db, customer.id, f"cash_threshold_report_{kind}", "high", 90, reference,
+    if amount > threshold:
+        # A CTR for this transaction (never skipped as a repeat: every qualifying transaction is reported).
+        event = await _raise(db, customer.id, f"cash_threshold_report_{kind}", "high", 90, reference,
+                             {**details, "threshold": str(threshold),
+                              "action": "File a cash threshold report (CTR) with the FIC within 3 days"},
+                             merchant_id=agent.merchant_id, alert=False)
+        if aml_alerts.is_ctr_amount(amount, currency):
+            tx = (await db.execute(select(AgentTransaction).where(AgentTransaction.reference == reference))
+                  ).scalar_one_or_none()
+            await aml_alerts.create(db, source="rule", report_type="CTR", rule=f"cash_threshold_report_{kind}",
+                                    user_id=customer.id, merchant_id=agent.merchant_id,
+                                    transactions=[aml_alerts.agent_cash_tx(tx, agent)] if tx else [],
+                                    risk_event_id=event.id if event else None,
+                                    case_id=event.case_id if event else None)
+    elif total > threshold:
+        await _raise(db, customer.id, f"cash_aggregate_over_threshold_{kind}", "high", 85, reference,
                      {**details, "threshold": str(threshold),
-                      "action": "File a cash threshold report (CTR) with the FIC within 3 business days"},
-                     merchant_id=agent.merchant_id)
+                      "action": "No CTR (no single transaction exceeds the threshold): consider an STR for "
+                                "structuring (FICA s29(1)(b)(iii))"}, merchant_id=agent.merchant_id)
     near = (await db.execute(select(func.count()).select_from(AgentTransaction).where(
         AgentTransaction.user_id == customer.id, AgentTransaction.kind == kind,
         AgentTransaction.status.in_(("completed", "pending")),

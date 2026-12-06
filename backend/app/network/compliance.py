@@ -53,7 +53,10 @@ async def _recent(db, user_id, rule) -> bool:
     ).scalar_one() > 0
 
 
-async def _raise(db, user_id, rule, severity, score, reference, details, *, merchant_id=None) -> RiskEvent | None:
+async def _raise(db, user_id, rule, severity, score, reference, details, *, merchant_id=None,
+                 alert: bool = True) -> RiskEvent | None:
+    """A risk event; high severity also opens a compliance case and, unless `alert` is False (the caller files its
+    own, e.g. a CTR), an aml_alerts entry for the compliance officer to decide on (possible STR)."""
     if user_id is not None and await _recent(db, user_id, rule):
         return None
     event = RiskEvent(user_id=user_id, rule=rule, severity=severity, score=score, reference=reference,
@@ -67,6 +70,18 @@ async def _raise(db, user_id, rule, severity, score, reference, details, *, merc
         await db.flush()
         event.case_id = case.id
         await db.flush()
+        if alert:
+            from app.compliance import alerts as aml_alerts
+
+            txs = []
+            if reference:
+                try:
+                    txs = await aml_alerts.resolve_references(db, [reference])
+                except Exception:  # noqa: BLE001 - not every rule's reference is a transaction
+                    txs = []
+            await aml_alerts.create(db, source="rule", rule=rule, user_id=user_id, merchant_id=merchant_id,
+                                    transactions=txs, risk_event_id=event.id, case_id=case.id,
+                                    reason=None)
     return event
 
 
