@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { motion } from "framer-motion"
-import { AlertCircle, CheckCircle2, XCircle, Loader2, FileText, Clock } from "lucide-react"
+import { AlertCircle, CheckCircle2, XCircle, Loader2, FileText, Clock, Image as ImageIcon } from "lucide-react"
+import { api } from "@/lib/api"
 import { AppLayout } from "@/components/layout/AppLayout"
 import { useKyc, useKycActions, type KycSubmission } from "@/hooks/use-kyc"
 import { Badge } from "@/components/ui/badge"
@@ -19,6 +20,30 @@ function docLabel(type: string | null | undefined) {
     driver_license: "Driver's License",
   }
   return map[type] ?? type
+}
+
+/** ID photos are private: open each through a short-lived signed link. */
+async function openPhoto(ref: string) {
+  const { data } = await api.get("/admin/files/signed-url", { params: { ref } })
+  window.open(data.url, "_blank", "noopener")
+}
+
+function Photos({ s }: { s: KycSubmission }) {
+  const items = [
+    { ref: s.document_front_url, label: s.document_type === "passport" ? "Photo page" : "Front" },
+    { ref: s.document_back_url, label: "Back" },
+    { ref: s.selfie_url, label: "Selfie" },
+  ].filter((p): p is { ref: string; label: string } => !!p.ref)
+  if (!items.length) return <span className="text-xs text-muted-foreground">No photos (older submission)</span>
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((p) => (
+        <Button key={p.label} size="sm" variant="outline" onClick={() => openPhoto(p.ref)}>
+          <ImageIcon className="w-3.5 h-3.5 mr-1" /> {p.label}
+        </Button>
+      ))}
+    </div>
+  )
 }
 
 function statusBadge(status: string) {
@@ -113,6 +138,7 @@ export default function KycPage() {
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">User</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Full Name</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Document</th>
+                          <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Photos</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground">Submitted</th>
                           <th className="px-6 py-4 text-sm font-semibold text-muted-foreground text-right">Actions</th>
                         </tr>
@@ -126,6 +152,7 @@ export default function KycPage() {
                               <span className="text-sm text-muted-foreground">{docLabel(s.document_type)}</span>
                               <span className="ml-2 font-mono text-xs bg-muted px-2 py-0.5 rounded">{s.document_number ?? "—"}</span>
                             </td>
+                            <td className="px-6 py-4"><Photos s={s} /></td>
                             <td className="px-6 py-4 text-sm text-muted-foreground whitespace-nowrap">
                               {s.submitted_at ? new Date(s.submitted_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
                             </td>

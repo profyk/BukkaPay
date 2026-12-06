@@ -85,6 +85,9 @@ async def close(db: AsyncSession, user: User, *, by: str, reason: str | None = N
     from app.services import biometric_service
 
     await biometric_service.revoke_all(db, user.id, "account_closed")
+    from app.services import biometric_pay
+
+    await biometric_pay.revoke_all(db, user.id, "account_closed")
     user.avatar = None
     user.password = None
     user.transaction_pin = None

@@ -16,11 +16,18 @@ async def submit_kyc(
 ) -> KycStatusResponse:
     updated = await kyc_service.submit_kyc(
         db, user, full_name=body.full_name, document_type=body.document_type, document_number=body.document_number,
-        photo_url=body.photo_url,
+        photo_url=body.photo_url, document_front_url=body.document_front_url,
+        document_back_url=body.document_back_url,
     )
-    return KycStatusResponse.model_validate(updated)
+    return _status(updated)
+
+
+def _status(user: User) -> KycStatusResponse:
+    out = KycStatusResponse.model_validate(user)
+    out.kyc_document_photos = bool(user.kyc_document_front_url and user.kyc_selfie_url)
+    return out
 
 
 @router.get("/status")
 async def get_kyc_status(user: User = Depends(get_current_user)) -> KycStatusResponse:
-    return KycStatusResponse.model_validate(user)
+    return _status(user)

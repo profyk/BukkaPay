@@ -313,11 +313,13 @@ export async function sendMoney(
 }
 
 
-export async function submitKyc(fullName: string, documentType: string, documentNumber: string, photoUrl?: string | null) {
+export async function submitKyc(fullName: string, documentType: string, documentNumber: string, photoUrl: string,
+                                documentFrontUrl: string, documentBackUrl?: string | null) {
   const res = await fetch(API_BASE + "/api/kyc/submit", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
-    body: JSON.stringify({ fullName, documentType, documentNumber, photoUrl: photoUrl || undefined }),
+    body: JSON.stringify({ fullName, documentType, documentNumber, photoUrl, documentFrontUrl,
+                           documentBackUrl: documentBackUrl || undefined }),
   });
   if (!res.ok) {
     const error = await res.json();

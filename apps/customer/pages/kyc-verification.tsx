@@ -14,6 +14,17 @@ const DOCUMENT_TYPES: { value: string; label: string; icon: keyof typeof Ionicon
   { value: "passport", label: "Passport", icon: "book-outline" },
 ];
 
+type Shot = { uri: string; base64: string; mime: string };
+type Slot = "selfie" | "front" | "back";
+
+/** What to photograph for each document: passports have one photo page; ID cards have two sides. */
+function sidesFor(documentType: string): { slot: Slot; label: string; hint: string }[] {
+  return documentType === "passport"
+    ? [{ slot: "front", label: "Passport photo page", hint: "The page with your photo and the two lines of code at the bottom" }]
+    : [{ slot: "front", label: "Front of your ID", hint: "The side with your photo, name and ID number" },
+       { slot: "back", label: "Back of your ID", hint: "The other side (barcode / chip side)" }];
+}
+
 export default function KycVerification() {
   const router = useRouter();
   const { toast } = useToast();
@@ -24,9 +35,7 @@ export default function KycVerification() {
   const [documentType, setDocumentType] = useState("national_id");
   const [documentNumber, setDocumentNumber] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [photoBase64, setPhotoBase64] = useState<string | null>(null);
-  const [photoMime, setPhotoMime] = useState("image/jpeg");
+  const [shots, setShots] = useState<Partial<Record<Slot, Shot>>>({});
 
   useEffect(() => {
     (async () => {
@@ -35,59 +44,67 @@ export default function KycVerification() {
     })();
   }, []);
 
-  const takeSelfie = async () => {
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== "granted") {
-      toast({ title: "Permission needed", description: "Please allow camera access to take a verification selfie." });
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      cameraType: ImagePicker.CameraType.front,
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.7,
-      base64: true,
-    });
-    if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
-      setPhotoUri(asset.uri);
-      if (asset.base64) {
-        setPhotoBase64(asset.base64);
-        setPhotoMime(asset.mimeType || "image/jpeg");
-      }
-    }
+  const sides = sidesFor(documentType);
+  const chooseType = (t: string) => {
+    setDocumentType(t);
+    setShots((s) => ({ selfie: s.selfie })); // a different document: retake its photos
   };
 
-  const uploadSelfie = async (): Promise<string | null> => {
-    if (!photoBase64) return null;
-    try {
-      const res = await fetch(`${API_BASE}/api/upload`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
-        body: JSON.stringify({ base64: photoBase64, mimeType: photoMime, filename: "kyc-selfie.jpg" }),
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      return data.url ?? null;
-    } catch {
-      return null;
+  /** Photos come from the camera on phones (not the gallery), so they show the real document now.
+   *  A browser has no reliable camera API, so there the customer picks the photo. */
+  const capture = async (slot: Slot) => {
+    const native = Platform.OS !== "web";
+    if (native) {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== "granted") {
+        toast({ title: "Camera needed", description: "Allow camera access in your phone's settings to verify your identity." });
+        return;
+      }
     }
+    const opts: ImagePicker.ImagePickerOptions = slot === "selfie"
+      ? { cameraType: ImagePicker.CameraType.front, allowsEditing: true, aspect: [1, 1], quality: 0.6, base64: true }
+      : { cameraType: ImagePicker.CameraType.back, allowsEditing: false, quality: 0.7, base64: true };
+    const result = native ? await ImagePicker.launchCameraAsync(opts)
+      : await ImagePicker.launchImageLibraryAsync({ ...opts, mediaTypes: ["images"] });
+    const a = !result.canceled ? result.assets[0] : null;
+    if (a?.base64) setShots((s) => ({ ...s, [slot]: { uri: a.uri, base64: a.base64!, mime: a.mimeType || "image/jpeg" } }));
   };
+
+  const upload = async (slot: Slot, shot: Shot): Promise<string> => {
+    const res = await fetch(`${API_BASE}/api/upload`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
+      body: JSON.stringify({ base64: shot.base64, mimeType: shot.mime, filename: `kyc-${slot}.jpg`, purpose: "kyc" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) throw new Error(data.error || "A photo didn't upload. Check your connection and try again.");
+    return data.url;
+  };
+
+  const missing = [
+    !shots.selfie && "a selfie",
+    ...sides.filter((d) => !shots[d.slot]).map((d) => d.label.toLowerCase()),
+  ].filter(Boolean) as string[];
 
   const handleSubmit = async () => {
     if (!fullName.trim() || !documentNumber.trim()) {
-      toast({ title: "Error", description: "Please fill in all fields", variant: "destructive" });
+      toast({ title: "Almost there", description: "Enter your full legal name and document number.", variant: "destructive" });
+      return;
+    }
+    if (missing.length) {
+      toast({ title: "Photos needed", description: `Add ${missing.join(" and ")}.`, variant: "destructive" });
       return;
     }
     setSubmitting(true);
     try {
-      let photoUrl: string | null = null;
-      if (photoBase64) photoUrl = await uploadSelfie();
-      await submitKyc(fullName.trim(), documentType, documentNumber.trim(), photoUrl);
+      const photoUrl = await upload("selfie", shots.selfie!);
+      const front = await upload("front", shots.front!);
+      const back = documentType === "passport" ? null : await upload("back", shots.back!);
+      await submitKyc(fullName.trim(), documentType, documentNumber.trim(), photoUrl, front, back);
       toast({ title: "Verification submitted", description: "We'll review your details shortly." });
       router.replace((returnTo || "/(tabs)") as any);
     } catch (error: any) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
+      toast({ title: "Couldn't submit", description: error.message, variant: "destructive" });
     } finally {
       setSubmitting(false);
     }
@@ -109,22 +126,26 @@ export default function KycVerification() {
         <View style={styles.form}>
           <View style={styles.fieldGroup}>
             <Text style={[styles.label, { color: colors.text }]}>Verification Selfie</Text>
-            <TouchableOpacity style={[styles.selfieBox, { borderColor: colors.border, backgroundColor: colors.inputBg }]} onPress={takeSelfie}>
-              {photoUri ? (
-                <Image source={{ uri: photoUri }} style={styles.selfiePreview} />
+            <TouchableOpacity style={[styles.selfieBox, { borderColor: colors.border, backgroundColor: colors.inputBg }]} onPress={() => capture("selfie")}
+              accessibilityRole="button" accessibilityLabel={shots.selfie ? "Retake selfie" : "Take a selfie"}>
+              {shots.selfie ? (
+                <Image source={{ uri: shots.selfie.uri }} style={styles.selfiePreview} />
               ) : (
                 <View style={{ alignItems: "center", gap: 6 }}>
                   <Ionicons name="camera" size={26} color={colors.primary} />
                   <Text style={[styles.selfieHint, { color: colors.textMuted }]}>Tap to take a selfie</Text>
                 </View>
               )}
-              {photoUri && (
+              {shots.selfie && (
                 <View style={[styles.selfieEditBadge, { backgroundColor: colors.primary }]}>
                   <Ionicons name="pencil" size={12} color="#fff" />
                 </View>
               )}
             </TouchableOpacity>
-            <Text style={[styles.selfieSub, { color: colors.textMuted }]}>This becomes your BukkaPay profile picture.</Text>
+            <Text style={[styles.selfieSub, { color: colors.textMuted }]}>
+              Face the camera in good light, no hat or sunglasses. We compare it with your document photo.
+              It also becomes your BukkaPay profile picture.
+            </Text>
           </View>
 
           <View style={styles.fieldGroup}>
@@ -152,7 +173,7 @@ export default function KycVerification() {
                     { borderColor: colors.border, backgroundColor: colors.surface },
                     documentType === d.value && { borderColor: colors.primary, backgroundColor: colors.primaryLight },
                   ]}
-                  onPress={() => setDocumentType(d.value)}
+                  onPress={() => chooseType(d.value)}
                 >
                   <Ionicons name={d.icon} size={20} color={documentType === d.value ? colors.primary : colors.textMuted} />
                   <Text style={[styles.docTypeLabel, { color: colors.textMuted }, documentType === d.value && { color: colors.primary }]}>
@@ -160,6 +181,46 @@ export default function KycVerification() {
                   </Text>
                 </TouchableOpacity>
               ))}
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.label, { color: colors.text }]}>Photos of your document</Text>
+            <View style={[styles.tips, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
+              {["Use the original document, not a copy or a screen",
+                "Lay it flat in good light, with no glare or shadow",
+                "All four corners in the photo, every detail readable",
+                "Not expired"].map((t) => (
+                <View key={t} style={styles.tipRow}>
+                  <Ionicons name="checkmark-circle" size={14} color="#10B981" />
+                  <Text style={[styles.tipText, { color: colors.textMuted }]}>{t}</Text>
+                </View>
+              ))}
+            </View>
+            <View style={styles.docShots}>
+              {sides.map((d) => {
+                const shot = shots[d.slot];
+                return (
+                  <TouchableOpacity key={d.slot} onPress={() => capture(d.slot)} accessibilityRole="button"
+                    accessibilityLabel={shot ? `Retake ${d.label}` : `Take a photo: ${d.label}`}
+                    style={[styles.docShot, { borderColor: shot ? colors.primary : colors.border, backgroundColor: colors.inputBg }]}>
+                    {shot ? (
+                      <Image source={{ uri: shot.uri }} style={styles.docShotImage} resizeMode="cover" />
+                    ) : (
+                      <View style={{ alignItems: "center", gap: 4, paddingHorizontal: 8 }}>
+                        <Ionicons name="camera-outline" size={24} color={colors.primary} />
+                        <Text style={[styles.docShotLabel, { color: colors.text }]}>{d.label}</Text>
+                        <Text style={[styles.docShotHint, { color: colors.textMuted }]}>{d.hint}</Text>
+                      </View>
+                    )}
+                    {shot && (
+                      <View style={[styles.docShotBadge, { backgroundColor: colors.primary }]}>
+                        <Text style={styles.docShotBadgeText}>{d.label} · tap to retake</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </View>
 
@@ -193,7 +254,7 @@ export default function KycVerification() {
 
         <View style={[styles.securityRow, { borderTopColor: colors.border }]}>
           <Ionicons name="lock-closed" size={14} color="#10B981" />
-          <Text style={[styles.securityText, { color: colors.textMuted }]}>Your information is encrypted and only used for verification</Text>
+          <Text style={[styles.securityText, { color: colors.textMuted }]}>Your photos are stored privately, seen only by our verification team, and used only to verify you</Text>
         </View>
       </View>
     </ScrollView>
@@ -242,6 +303,17 @@ const styles = StyleSheet.create({
   docTypeOptionActive: { borderColor: "#7C3AED", backgroundColor: "#F4F3FF" },
   docTypeLabel: { fontSize: 11, fontWeight: "600", color: "#6B7280", textAlign: "center" },
   docTypeLabelActive: { color: "#7C3AED" },
+  tips: { borderWidth: 1, borderRadius: 12, padding: 10, gap: 4, marginBottom: 10 },
+  tipRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  tipText: { fontSize: 12, flexShrink: 1 },
+  docShots: { gap: 10 },
+  docShot: { height: 150, borderRadius: 14, borderWidth: 2, borderStyle: "dashed", alignItems: "center",
+             justifyContent: "center", overflow: "hidden" },
+  docShotImage: { width: "100%", height: "100%" },
+  docShotLabel: { fontSize: 13, fontWeight: "700" },
+  docShotHint: { fontSize: 11, textAlign: "center" },
+  docShotBadge: { position: "absolute", bottom: 8, left: 8, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
+  docShotBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   submitButton: { backgroundColor: "#7C3AED", borderRadius: 12, paddingVertical: 16, alignItems: "center", marginTop: 8 },
   disabledButton: { opacity: 0.6 },
   submitButtonText: { color: "#FFFFFF", fontSize: 18, fontWeight: "600" },

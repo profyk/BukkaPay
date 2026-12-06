@@ -10,6 +10,7 @@ import { API_BASE } from "../lib/config";
 import { biometricDevices, getAuthHeader, removeBiometricDevice, type BiometricDevice } from "../lib/auth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PinPrompt from "../components/PinPrompt";
+import { biometricLabel, biometricPayAvailable, currentBiometricKeyId, biometricPayEnabled, disableBiometricPay, enableBiometricPay } from "../lib/biometricPay";
 
 type LimitRow = { currency: string; perPayment: string | null; daily: string | null; spentToday: string
                   pending: { perPayment: string | null; daily: string | null; effectiveAt: string } | null };
@@ -87,7 +88,9 @@ export default function SecuritySettings() {
     }
     setSavingPin(true);
     try {
+      const changed = !!hasPin;
       await setTransactionPin(newPin, hasPin ? currentPin : undefined);
+      if (changed) await disableBiometricPay(); // a new PIN turns biometric payments off (server revokes too)
       setShowPinModal(false);
       setCurrentPin("");
       setNewPin("");
@@ -222,6 +225,8 @@ export default function SecuritySettings() {
         </View>
       </View>
 
+      {hasPin && <BiometricPayments />}
+
       <BiometricDevices />
 
       <Modal visible={showPinModal} transparent animationType="slide">
@@ -333,6 +338,90 @@ const styles = StyleSheet.create({
   updatePinButtonText: { fontSize: 16, fontWeight: "600", color: "#FFFFFF" },
 });
 
+
+/** Confirm payments with Face ID / fingerprint on this phone (the PIN is still the fallback and the master). */
+function BiometricPayments() {
+  const { colors } = useTheme();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [available, setAvailable] = useState(false);
+  const [on, setOn] = useState(false);
+  const [label, setLabel] = useState("Face ID / fingerprint");
+  const [pinOpen, setPinOpen] = useState(false);
+  const { data: keys } = useQuery({
+    queryKey: ["biometric-pay-keys"],
+    queryFn: async () => {
+      const r = await fetch(`${API_BASE}/api/auth/biometric-pay/keys`, { headers: await getAuthHeader() });
+      return r.ok ? (r.json() as Promise<{ id: string; name: string; platform: string; createdAt: string; lastUsedAt: string | null }[]>) : [];
+    },
+  });
+
+  useEffect(() => {
+    (async () => {
+      setAvailable(await biometricPayAvailable());
+      setOn(await biometricPayEnabled());
+      setLabel(await biometricLabel());
+    })();
+  }, []);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["biometric-pay-keys"] });
+  const toggle = async (next: boolean) => {
+    if (next) { setPinOpen(true); return; }
+    await disableBiometricPay();
+    setOn(false);
+    refresh();
+    toast({ title: "Turned off", description: "Payments on this phone need your PIN again." });
+  };
+  const enable = async (pin: string) => {
+    await enableBiometricPay(pin); // throws → PinPrompt shows the message
+    setPinOpen(false);
+    setOn(true);
+    refresh();
+    toast({ title: `${label} on`, description: `Confirm payments with ${label}. Your PIN still works.` });
+  };
+
+  if (!available && !keys?.length) return null;
+  return (
+    <View style={{ marginTop: 20, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: 14, gap: 10, backgroundColor: colors.card }}>
+      {available && (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Ionicons name={label === "Face ID" ? "scan-outline" : "finger-print"} size={22} color="#7C3AED" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15, fontWeight: "800", color: colors.text }}>Confirm payments with {label}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>
+              Instead of typing your PIN on this phone. Changing your PIN turns this off.
+            </Text>
+          </View>
+          <Switch value={on} onValueChange={toggle} accessibilityLabel={`Confirm payments with ${label}`}
+            trackColor={{ true: "#7C3AED", false: colors.border }} />
+        </View>
+      )}
+      {!!keys?.length && (
+        <>
+          <Text style={{ color: colors.textMuted, fontSize: 12, fontWeight: "700" }}>PHONES THAT CAN CONFIRM PAYMENTS</Text>
+          {keys.map((k) => (
+            <View key={k.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Ionicons name={k.platform === "ios" ? "logo-apple" : "logo-android"} size={18} color={colors.textMuted} />
+              <Text style={{ flex: 1, color: colors.text, fontSize: 13 }}>
+                {k.name} · added {new Date(k.createdAt).toLocaleDateString()}{k.lastUsedAt ? ` · used ${new Date(k.lastUsedAt).toLocaleDateString()}` : ""}
+              </Text>
+              <TouchableOpacity accessibilityLabel={`Remove ${k.name}`} onPress={async () => {
+                if (k.id === (await currentBiometricKeyId())) { await disableBiometricPay(); setOn(false); refresh(); return; }
+                const r = await fetch(`${API_BASE}/api/auth/biometric-pay/keys/${k.id}`, { method: "DELETE", headers: await getAuthHeader() });
+                if (!r.ok) { toast({ title: "Couldn't remove", variant: "destructive" }); return; }
+                refresh();
+              }}>
+                <Text style={{ color: "#DC2626", fontWeight: "700" }}>Remove</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </>
+      )}
+      <PinPrompt visible={pinOpen} allowBiometric={false} title={`Turn on ${label}`}
+        subtitle="Enter your PIN to confirm it's you" onCancel={() => setPinOpen(false)} onSubmit={enable} />
+    </View>
+  );
+}
 
 /** Phones that can sign in with Face ID / fingerprint. Remove a lost or old phone here. */
 function BiometricDevices() {

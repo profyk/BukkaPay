@@ -46,6 +46,11 @@ class User(Base, CreatedOnlyMixin):
     kyc_submitted_at: Mapped[OptionalTimestamp]
     kyc_reviewed_at: Mapped[OptionalTimestamp]
     kyc_rejection_reason: Mapped[str | None] = mapped_column(Text)
+    # Private storage references (storage://documents/kyc/<user>/…) for the reviewer: the ID document's
+    # front (passport: the photo page), its back (ID card / driver's licence) and the live selfie.
+    kyc_document_front_url: Mapped[str | None] = mapped_column(Text)
+    kyc_document_back_url: Mapped[str | None] = mapped_column(Text)
+    kyc_selfie_url: Mapped[str | None] = mapped_column(Text)
 
     # 0 = registered, 1 = contact verified, 2 = identity verified (KYC approved).
     # Limits per level are configured in transaction_limits.

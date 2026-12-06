@@ -431,6 +431,10 @@ class KycRow(CamelModel):
     submitted_at: OptionalJsDateTime = None
     reviewed_at: OptionalJsDateTime = None
     rejection_reason: str | None = None
+    # Private storage references; the admin panel opens them through /api/admin/files/signed-url.
+    document_front_url: str | None = None
+    document_back_url: str | None = None
+    selfie_url: str | None = None
 
 
 class KycListResponse(CamelModel):

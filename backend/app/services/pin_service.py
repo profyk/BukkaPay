@@ -96,16 +96,25 @@ async def set_pin(db: AsyncSession, user_id: uuid.UUID, *, new_pin: str, current
             await _record_failure(user, "Current PIN is incorrect.")
         await _clear_failures(user)
 
+    had_pin = user.transaction_pin is not None
     user.transaction_pin = hash_secret(new_pin)
+    if had_pin:  # a new PIN turns biometric payments off everywhere (they were authorised with the old one)
+        from app.services import biometric_pay
+
+        await biometric_pay.revoke_all(db, user.id, "pin_changed")
     user.pin_failed_attempts = 0
     user.pin_locked_until = None
     await db.flush()
 
 
-async def verify_pin(db: AsyncSession, user_id: uuid.UUID, pin: str | None) -> None:
+async def verify_pin(db: AsyncSession, user_id: uuid.UUID, pin: str | None, *, allow_biometric: bool = True) -> None:
     """Raises ApiError if the PIN is missing, wrong, not set, or the account
     is locked out from too many recent failures. Call this at the top of
-    every payment/transfer service function, before any balance changes."""
+    every payment/transfer service function, before any balance changes.
+
+    `pin` may instead be a Face ID / fingerprint confirmation from the app
+    (app.services.biometric_pay): it needs a PIN to be set, obeys the same
+    lockout, and a wrong one counts as a wrong PIN."""
     user = await _get_user(db, user_id)
 
     if user.transaction_pin is None:
@@ -116,9 +125,17 @@ async def verify_pin(db: AsyncSession, user_id: uuid.UUID, pin: str | None) -> N
     if not pin:
         raise ApiError("Transaction PIN is required", status_code=400)
 
-    valid, _ = verify_secret(pin, user.transaction_pin)
-    if not valid:
-        await _record_failure(user, "Incorrect PIN.")
+    from app.services import biometric_pay
+
+    if biometric_pay.is_assertion(pin):
+        if not allow_biometric:
+            raise ApiError("Enter your PIN for this", status_code=400)
+        if not await biometric_pay.verify_assertion(db, user, pin):
+            await _record_failure(user, "Biometric confirmation failed. Use your PIN.")
+    else:
+        valid, _ = verify_secret(pin, user.transaction_pin)
+        if not valid:
+            await _record_failure(user, "Incorrect PIN.")
 
     await _clear_failures(user)
     user.pin_failed_attempts = 0

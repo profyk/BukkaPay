@@ -210,6 +210,8 @@ async def list_kyc(db: AsyncSession, *, page: int, limit: int,
             "documentType": u.kyc_document_type, "documentNumber": u.kyc_document_number,
             "status": u.kyc_status, "submittedAt": u.kyc_submitted_at,
             "reviewedAt": u.kyc_reviewed_at, "rejectionReason": u.kyc_rejection_reason,
+            "documentFrontUrl": u.kyc_document_front_url, "documentBackUrl": u.kyc_document_back_url,
+            "selfieUrl": u.kyc_selfie_url,
         }
         for u in users
     ]

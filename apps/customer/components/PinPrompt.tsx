@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { View, Text, TouchableOpacity, Modal, StyleSheet, Platform, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../lib/ThemeContext";
+import { biometricLabel, biometricPayEnabled, confirmWithBiometrics } from "../lib/biometricPay";
 
 const PURPLE = "#7C3AED";
 const NUMPAD = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"];
@@ -12,6 +13,8 @@ interface PinPromptProps {
   subtitle?: string;
   onCancel: () => void;
   onSubmit: (pin: string) => Promise<void> | void;
+  /** Offer Face ID / fingerprint when it's on for this phone (default). Off where the typed PIN is required. */
+  allowBiometric?: boolean;
 }
 
 /**
@@ -21,15 +24,43 @@ interface PinPromptProps {
  * (wrong PIN, locked out, no PIN set yet) inline instead of silently
  * failing.
  */
-export default function PinPrompt({ visible, title = "Enter your PIN", subtitle, onCancel, onSubmit }: PinPromptProps) {
+export default function PinPrompt({ visible, title = "Enter your PIN", subtitle, onCancel, onSubmit, allowBiometric = true }: PinPromptProps) {
   const { colors } = useTheme();
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [bio, setBio] = useState<string | null>(null); // "Face ID" / "Fingerprint" when biometric payments are on
 
   useEffect(() => {
     if (visible) { setPin(""); setError(""); setSubmitting(false); }
   }, [visible]);
+
+  // Biometric payments on: ask for Face ID / fingerprint as soon as the sheet opens. The PIN pad stays below
+  // as the fallback (cancelled, failed, or the server asks for the PIN).
+  const useBiometrics = async () => {
+    if (submitting) return;
+    setError("");
+    const assertion = await confirmWithBiometrics();
+    if (!assertion) {
+      setBio(await biometricPayEnabled() ? bio : null);
+      setError("Use your PIN");
+      return;
+    }
+    await handleSubmit(assertion);
+  };
+  useEffect(() => {
+    let live = true;
+    if (!visible || !allowBiometric) { setBio(null); return; }
+    (async () => {
+      if (!(await biometricPayEnabled())) return;
+      const label = await biometricLabel();
+      if (!live) return;
+      setBio(label);
+      setTimeout(() => { if (live) useBiometrics(); }, 300);
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, allowBiometric]);
 
   const handleKey = (key: string) => {
     if (submitting) return;
@@ -59,7 +90,7 @@ export default function PinPrompt({ visible, title = "Enter your PIN", subtitle,
     try {
       await onSubmit(finalPin);
     } catch (e: any) {
-      setError(e.message || "Incorrect PIN");
+      setError(e.message || (finalPin.startsWith("bio1.") ? "Couldn't confirm. Use your PIN." : "Incorrect PIN"));
       setPin("");
     } finally {
       setSubmitting(false);
@@ -126,6 +157,14 @@ export default function PinPrompt({ visible, title = "Enter your PIN", subtitle,
             ))}
           </View>
 
+          {bio && (
+            <TouchableOpacity onPress={useBiometrics} style={styles.bioBtn} disabled={submitting}
+              accessibilityRole="button" accessibilityLabel={`Confirm with ${bio}`}>
+              <Ionicons name={bio === "Face ID" ? "scan-outline" : "finger-print"} size={20} color={PURPLE} />
+              <Text style={styles.bioText}>Use {bio}</Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity onPress={onCancel} style={styles.cancelBtn} disabled={submitting}>
             <Text style={[styles.cancelText, { color: colors.textMuted }]}>Cancel</Text>
           </TouchableOpacity>
@@ -159,6 +198,9 @@ const styles = StyleSheet.create({
   },
   keyHidden: { opacity: 0 },
   keyText: { fontSize: 24, fontWeight: "600" },
+  bioBtn: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8, paddingVertical: 8, paddingHorizontal: 14,
+            borderRadius: 999, backgroundColor: "rgba(124,58,237,0.10)" },
+  bioText: { color: PURPLE, fontWeight: "700", fontSize: 14 },
   cancelBtn: { marginTop: 12, padding: 8 },
   cancelText: { fontSize: 15, fontWeight: "600" },
 });
