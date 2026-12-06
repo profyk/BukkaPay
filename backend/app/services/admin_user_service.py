@@ -204,17 +204,25 @@ async def list_kyc(db: AsyncSession, *, page: int, limit: int,
         .limit(limit).offset((page - 1) * limit)
     )
     users = result.scalars().all()
-    rows = [
-        {
+    from app.kyc import records
+
+    rows = []
+    for u in users:
+        sub = await records.latest(db, u.id)
+        docs = await records.documents_of(db, sub.id) if sub is not None else []
+        rows.append({
             "id": u.id, "userId": u.id, "userEmail": u.email, "fullName": u.kyc_full_name or u.name,
             "documentType": u.kyc_document_type, "documentNumber": u.kyc_document_number,
             "status": u.kyc_status, "submittedAt": u.kyc_submitted_at,
             "reviewedAt": u.kyc_reviewed_at, "rejectionReason": u.kyc_rejection_reason,
-            "documentFrontUrl": u.kyc_document_front_url, "documentBackUrl": u.kyc_document_back_url,
-            "selfieUrl": u.kyc_selfie_url,
-        }
-        for u in users
-    ]
+            # Images are opened one at a time through POST /api/admin/kyc/documents/{id}/view (logged).
+            "documents": [{"id": str(d.id), "kind": d.kind, "source": d.source, "destroyed": d.purged_at is not None}
+                          for d in docs if d.kind],
+            "submissionId": str(sub.id) if sub else None, "method": sub.method if sub else None,
+            "providerStatus": sub.provider_status if sub else None,
+            "reviewReason": sub.decision_reason if sub and sub.status == "review" else None,
+            "legalHold": bool(sub and sub.legal_hold), "retainUntil": sub.retain_until if sub else None,
+        })
     return rows, total
 
 

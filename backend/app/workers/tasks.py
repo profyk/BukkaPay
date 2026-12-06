@@ -480,3 +480,23 @@ async def poll_paynow_payments(ctx: dict) -> dict:
         n = await paynow_service.poll_pending(db)
         await db.commit()
     return {"polled": n}
+
+
+async def purge_expired_kyc_records(ctx: dict) -> dict:
+    """Daily: identity images and personal fields past their FICA retention period are destroyed (POPIA s14);
+    legal holds are skipped; never-submitted uploads go after KYC_ORPHAN_UPLOAD_DAYS. app.kyc.records."""
+    from app.kyc import records
+
+    async with get_session_factory()() as db:
+        done = await records.purge_expired(db)
+    if any(done.values()):
+        log.info("kyc_purge", **done)
+    return done
+
+
+async def reconcile_smile_verifications(ctx: dict) -> int:
+    """Every 10 minutes: Smile ID verdicts whose webhook didn't arrive (app.kyc.smile.reconcile)."""
+    from app.kyc import smile
+
+    async with get_session_factory()() as db:
+        return await smile.reconcile(db)

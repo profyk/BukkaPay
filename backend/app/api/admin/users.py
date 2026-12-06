@@ -191,6 +191,11 @@ async def approve_kyc(
     if user is None:
         raise ApiError("User not found", status_code=404)
     updated = await svc.approve_kyc(db, user)
+    from app.kyc import records
+    from app.models.enums import KycStatus
+
+    if updated.kyc_status == KycStatus.APPROVED:
+        await records.record_decision(db, user.id, status="approved", by=_admin_id(_ctx))
     return {"success": True, "user": _user_row(updated).model_dump(by_alias=True, mode="json")}
 
 
@@ -202,7 +207,61 @@ async def reject_kyc(
     if user is None:
         raise ApiError("User not found", status_code=404)
     reason = await svc.reject_kyc(db, user, body.reason)
+    from app.kyc import records
+
+    await records.record_decision(db, user.id, status="rejected", by=_admin_id(_ctx), reason=reason)
     return {"success": True, "reason": reason}
+
+
+def _admin_id(ctx: AdminContext) -> str:
+    return str(ctx.admin.id) if ctx.admin is not None else "master-key"
+
+
+class KycViewIn(CamelModel):
+    reason: str | None = None
+
+
+@router.post("/kyc/documents/{document_id}/view")
+async def view_kyc_document(document_id: str, body: KycViewIn, ctx: AdminContext = Depends(require("kyc.view")),
+                            db: AsyncSession = Depends(get_db)) -> dict:
+    """A 2-minute signed link to one identity image. Every opening is logged (who, when, why)."""
+    from app.kyc import records
+
+    url = await records.open_document(db, document_id, admin_id=_admin_id(ctx), ip=ctx.ip, reason=body.reason)
+    return {"url": url, "expiresIn": records.SIGNED_LINK_SECONDS}
+
+
+class LegalHoldIn(CamelModel):
+    hold: bool
+    reason: str
+
+
+@router.post("/kyc/submissions/{submission_id}/legal-hold")
+async def kyc_legal_hold(submission_id: str, body: LegalHoldIn, ctx: AdminContext = Depends(require("compliance.manage")),
+                         db: AsyncSession = Depends(get_db)) -> dict:
+    """Keep an identity record beyond its retention period (an FIC request, an investigation, litigation)."""
+    from app.kyc import records
+
+    try:
+        sub = await records.set_legal_hold(db, submission_id, hold=body.hold, reason=body.reason,
+                                           admin_id=_admin_id(ctx), ip=ctx.ip)
+    except ValueError as e:
+        raise ApiError("Record not found", status_code=404) from e
+    return {"id": str(sub.id), "legalHold": sub.legal_hold}
+
+
+@router.get("/kyc/{user_id}/access-log")
+async def kyc_access_log(user_id: str, _ctx: AdminContext = Depends(require("compliance.view")),
+                         db: AsyncSession = Depends(get_db)) -> list[dict]:
+    import uuid as _uuid
+
+    from app.kyc import records
+
+    try:
+        uid = _uuid.UUID(user_id)
+    except ValueError as e:
+        raise ApiError("User not found", status_code=404) from e
+    return await records.access_log(db, uid)
 
 
 # ─── Contact changes: admins facilitate, they never change ───────────────────

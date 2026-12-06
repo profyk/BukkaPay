@@ -27,6 +27,7 @@ from app.models.contribution import Contribution, ContributionGroup
 from app.models.dormant import FamilyMember, SecuritySetting
 from app.models.features import FeatureFlag  # noqa: F401
 from app.models.gamification import Achievement, Challenge
+from app.models.kyc import KycAccessLog, KycDocument, KycSubmission  # noqa: F401
 from app.models.ledger import (
     CustodianBalanceSnapshot,
     FundingRequest,

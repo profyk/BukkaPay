@@ -3,9 +3,11 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator,
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
+import * as WebBrowser from "expo-web-browser";
+import { useQuery } from "@tanstack/react-query";
 import { useToast } from "../hooks/use-toast";
 import { getCurrentUser, getAuthHeader } from "../lib/auth";
-import { submitKyc } from "../lib/api";
+import { fetchKycOptions, getKycStatus, startSmileKyc, submitKyc } from "../lib/api";
 import { API_BASE } from "../lib/config";
 import { useTheme } from "../lib/ThemeContext";
 
@@ -36,6 +38,11 @@ export default function KycVerification() {
   const [documentNumber, setDocumentNumber] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [shots, setShots] = useState<Partial<Record<Slot, Shot>>>({});
+  const [consent, setConsent] = useState(false);
+  // How this customer verifies: Smile ID (selfie with liveness + document, checked automatically) or photos
+  // reviewed by the compliance team. Plus the consent wording the server records (POPIA).
+  const { data: options, isLoading: optionsLoading } = useQuery({ queryKey: ["kyc-options"], queryFn: fetchKycOptions });
+  const smile = options?.method === "smileid";
 
   useEffect(() => {
     (async () => {
@@ -86,11 +93,43 @@ export default function KycVerification() {
     ...sides.filter((d) => !shots[d.slot]).map((d) => d.label.toLowerCase()),
   ].filter(Boolean) as string[];
 
+  const done = (title: string, description: string) => {
+    toast({ title, description });
+    router.replace((returnTo || "/(tabs)") as any);
+  };
+
+  /** Smile ID: open the one-time verification page; Smile captures the selfie (with liveness) and document. */
+  const verifyWithSmile = async () => {
+    setSubmitting(true);
+    try {
+      const { url } = await startSmileKyc(fullName.trim(), documentType, documentNumber.trim(), consent);
+      if (Platform.OS === "web") {
+        window.open(url, "_blank", "noopener");
+        toast({ title: "Verification opened in a new tab", description: "Come back here when you've finished." });
+        return;
+      }
+      await WebBrowser.openAuthSessionAsync(url, "bukkapay://kyc-verification");
+      const status = await getKycStatus().catch(() => null);
+      if (status?.kycStatus === "approved") done("Identity verified", "Your BukkaPay account is fully active.");
+      else if (status?.kycStatus === "pending") done("Verification submitted", "We'll let you know as soon as it's checked.");
+      else toast({ title: "Not finished", description: "Verification wasn't completed. You can try again." });
+    } catch (error: any) {
+      toast({ title: "Couldn't start verification", description: error.message, variant: "destructive" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!fullName.trim() || !documentNumber.trim()) {
       toast({ title: "Almost there", description: "Enter your full legal name and document number.", variant: "destructive" });
       return;
     }
+    if (!consent) {
+      toast({ title: "Your consent is needed", description: "Tick the box to agree to how we handle your identity information.", variant: "destructive" });
+      return;
+    }
+    if (smile) { await verifyWithSmile(); return; }
     if (missing.length) {
       toast({ title: "Photos needed", description: `Add ${missing.join(" and ")}.`, variant: "destructive" });
       return;
@@ -100,9 +139,8 @@ export default function KycVerification() {
       const photoUrl = await upload("selfie", shots.selfie!);
       const front = await upload("front", shots.front!);
       const back = documentType === "passport" ? null : await upload("back", shots.back!);
-      await submitKyc(fullName.trim(), documentType, documentNumber.trim(), photoUrl, front, back);
-      toast({ title: "Verification submitted", description: "We'll review your details shortly." });
-      router.replace((returnTo || "/(tabs)") as any);
+      await submitKyc(fullName.trim(), documentType, documentNumber.trim(), photoUrl, front, back, consent);
+      done("Verification submitted", "We'll review your details shortly.");
     } catch (error: any) {
       toast({ title: "Couldn't submit", description: error.message, variant: "destructive" });
     } finally {
@@ -124,7 +162,7 @@ export default function KycVerification() {
         </Text>
 
         <View style={styles.form}>
-          <View style={styles.fieldGroup}>
+          {!smile && !optionsLoading && (<View style={styles.fieldGroup}>
             <Text style={[styles.label, { color: colors.text }]}>Verification Selfie</Text>
             <TouchableOpacity style={[styles.selfieBox, { borderColor: colors.border, backgroundColor: colors.inputBg }]} onPress={() => capture("selfie")}
               accessibilityRole="button" accessibilityLabel={shots.selfie ? "Retake selfie" : "Take a selfie"}>
@@ -144,9 +182,9 @@ export default function KycVerification() {
             </TouchableOpacity>
             <Text style={[styles.selfieSub, { color: colors.textMuted }]}>
               Face the camera in good light, no hat or sunglasses. We compare it with your document photo.
-              It also becomes your BukkaPay profile picture.
+              It is kept only as verification evidence, never shown as your profile picture.
             </Text>
-          </View>
+          </View>)}
 
           <View style={styles.fieldGroup}>
             <Text style={[styles.label, { color: colors.text }]}>Full Legal Name</Text>
@@ -184,7 +222,7 @@ export default function KycVerification() {
             </View>
           </View>
 
-          <View style={styles.fieldGroup}>
+          {!smile && !optionsLoading && (<View style={styles.fieldGroup}>
             <Text style={[styles.label, { color: colors.text }]}>Photos of your document</Text>
             <View style={[styles.tips, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
               {["Use the original document, not a copy or a screen",
@@ -222,7 +260,7 @@ export default function KycVerification() {
                 );
               })}
             </View>
-          </View>
+          </View>)}
 
           <View style={styles.fieldGroup}>
             <Text style={[styles.label, { color: colors.text }]}>Document Number</Text>
@@ -239,22 +277,43 @@ export default function KycVerification() {
             </View>
           </View>
 
+          {smile && (
+            <View style={[styles.tips, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
+              <View style={styles.tipRow}>
+                <Ionicons name="scan-outline" size={16} color={colors.primary} />
+                <Text style={[styles.tipText, { color: colors.text, fontWeight: "700" }]}>Next: a quick face scan and your document</Text>
+              </View>
+              <Text style={[styles.tipText, { color: colors.textMuted }]}>
+                Our verification partner Smile ID opens a secure page: you'll take a short selfie video and photograph
+                your {documentType === "passport" ? "passport photo page" : "ID (front and back)"}. Have it with you, in good light.
+              </Text>
+            </View>
+          )}
+
+          {options?.consent && (
+            <TouchableOpacity onPress={() => setConsent((c) => !c)} style={styles.consentRow} accessibilityRole="checkbox"
+              accessibilityState={{ checked: consent }} accessibilityLabel="I agree to how BukkaPay handles my identity information">
+              <Ionicons name={consent ? "checkbox" : "square-outline"} size={22} color={consent ? colors.primary : colors.textMuted} />
+              <Text style={[styles.consentText, { color: colors.textMuted }]}>{options.consent.text}</Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity
-            style={[styles.submitButton, submitting && styles.disabledButton]}
+            style={[styles.submitButton, (submitting || !consent) && styles.disabledButton]}
             onPress={handleSubmit}
-            disabled={submitting}
+            disabled={submitting || optionsLoading}
           >
             {submitting ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={styles.submitButtonText}>Submit for Verification</Text>
+              <Text style={styles.submitButtonText}>{smile ? "Continue to verification" : "Submit for Verification"}</Text>
             )}
           </TouchableOpacity>
         </View>
 
         <View style={[styles.securityRow, { borderTopColor: colors.border }]}>
           <Ionicons name="lock-closed" size={14} color="#10B981" />
-          <Text style={[styles.securityText, { color: colors.textMuted }]}>Your photos are stored privately, seen only by our verification team, and used only to verify you</Text>
+          <Text style={[styles.securityText, { color: colors.textMuted }]}>Stored privately, opened only by our verification team (every access is logged), kept as the law requires, then destroyed</Text>
         </View>
       </View>
     </ScrollView>
@@ -307,6 +366,8 @@ const styles = StyleSheet.create({
   tipRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   tipText: { fontSize: 12, flexShrink: 1 },
   docShots: { gap: 10 },
+  consentRow: { flexDirection: "row", gap: 10, alignItems: "flex-start", paddingVertical: 4 },
+  consentText: { flex: 1, fontSize: 12, lineHeight: 17 },
   docShot: { height: 150, borderRadius: 14, borderWidth: 2, borderStyle: "dashed", alignItems: "center",
              justifyContent: "center", overflow: "hidden" },
   docShotImage: { width: "100%", height: "100%" },

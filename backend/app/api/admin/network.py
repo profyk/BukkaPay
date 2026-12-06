@@ -1174,6 +1174,9 @@ async def file_signed_url(ref: str = Query(...), _=Depends(require("kyc.view")))
     """Short-lived link to a private KYC/KYB document."""
     from app.integrations import supabase_client
 
+    if ref.startswith("storage://documents/kyc/"):
+        # Identity images open only through the logged, per-document endpoint (POPIA s19 / FICA).
+        raise ApiError("Open identity images from the KYC page", status_code=403)
     if ref.startswith("data:"):
         return {"url": ref}
     try:

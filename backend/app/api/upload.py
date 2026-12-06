@@ -12,11 +12,13 @@ import binascii
 import uuid
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.rate_limit import rate_limit
+from app.db.deps import get_db
 from app.integrations import supabase_client
 from app.schemas.notification import UploadRequest, UploadResponse
 
@@ -41,7 +43,8 @@ def _matches(mime: str, data: bytes) -> bool:
 
 
 @router.post("/upload", dependencies=[Depends(rate_limit("upload", 30, 3600))])
-async def upload(body: UploadRequest, user_id=Depends(get_current_user_id)) -> UploadResponse:
+async def upload(body: UploadRequest, user_id=Depends(get_current_user_id),
+                 db: AsyncSession = Depends(get_db)) -> UploadResponse:
     if not body.base64 or not body.mime_type:
         raise ApiError("base64 and mimeType are required")
     if body.mime_type not in ALLOWED:
@@ -67,4 +70,11 @@ async def upload(body: UploadRequest, user_id=Depends(get_current_user_id)) -> U
         url = f"data:{body.mime_type};base64,{raw}"  # development only — not persisted to storage
     else:
         raise ApiError("File storage is not configured", status_code=503)
+    if purpose == "kyc":
+        if not body.mime_type.startswith("image/"):
+            raise ApiError("Identity photos must be images (JPEG, PNG or WebP)")
+        # Identity evidence: recorded with its fingerprint, under the FICA/POPIA rules (app.kyc.records).
+        from app.kyc import records
+
+        await records.record_upload(db, user_id=user_id, storage_ref=url, data=data, mime_type=body.mime_type)
     return UploadResponse.model_validate({"url": url, "filename": body.filename or "file", "mimeType": body.mime_type})

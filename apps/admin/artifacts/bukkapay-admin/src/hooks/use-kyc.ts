@@ -12,10 +12,14 @@ export interface KycSubmission {
   submitted_at: string | null;
   reviewed_at?: string;
   rejection_reason?: string;
-  // Private storage references; open them with a short-lived signed link (never shown directly).
-  document_front_url?: string | null;
-  document_back_url?: string | null;
-  selfie_url?: string | null;
+  // Identity images: opened one at a time through POST /admin/kyc/documents/{id}/view (logged, 2-minute link).
+  documents?: { id: string; kind: string; source: "customer" | "smileid"; destroyed: boolean }[];
+  submission_id?: string | null;
+  method?: "manual" | "smileid" | null;
+  provider_status?: string | null;   // Smile ID: clear | attention | block | error
+  review_reason?: string | null;
+  legal_hold?: boolean;
+  retain_until?: string | null;
 }
 
 export const KYC_QUERY_KEY = ["kyc"];

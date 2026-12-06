@@ -48,3 +48,14 @@ async def upload_to_storage(bucket_name: str, object_name: str, file_bytes: byte
     if isinstance(result, dict) and "Key" in result:
         return str(result["Key"])
     return object_name
+
+
+async def delete_from_storage(reference: str) -> None:
+    """Destroy a stored file (storage://<bucket>/<path>), e.g. an identity image after its retention period."""
+    if not reference.startswith("storage://"):
+        return
+    bucket, _, path = reference[len("storage://"):].partition("/")
+    client = get_supabase_client()
+    if client is None:
+        raise RuntimeError("Supabase credentials are not configured")
+    client.storage.from_(bucket).remove([path])

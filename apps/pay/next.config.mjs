@@ -20,6 +20,12 @@ const nextConfig = {
         { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
         { key: "Cache-Control", value: "no-store" },
       ],
+    }, {
+      // Identity verification needs the camera (Smile ID's selfie with liveness and document capture).
+      source: "/verify/:path*",
+      headers: [
+        { key: "Permissions-Policy", value: "camera=(self \"https://*.usesmileid.com\" \"https://*.smileidentity.com\"), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
+      ],
     }]
   },
 }

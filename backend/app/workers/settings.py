@@ -28,7 +28,9 @@ from app.workers.tasks import (
     process_outbox,
     prune_api_request_logs,
     purge_closed_accounts,
+    purge_expired_kyc_records,
     reconcile_payouts,
+    reconcile_smile_verifications,
     refresh_fx_rates,
     release_due_escrows,
     renew_merchant_plans,
@@ -77,6 +79,9 @@ class WorkerSettings:
         cron(release_due_escrows, minute=set(range(0, 60, 10))),
         # hourly: merchant plan renewals and scheduled downgrades
         cron(renew_merchant_plans, minute=50),
+        # identity records: retention-period destruction (daily) and Smile ID verdict reconciliation
+        cron(purge_expired_kyc_records, hour=3, minute=45),
+        cron(reconcile_smile_verifications, minute=set(range(3, 60, 10))),
         cron(bill_customer_subscriptions, minute={5, 35}),
         cron(subscription_renewal_reminders, hour=8, minute=15),
         cron(prune_api_request_logs, hour=3, minute=40),

@@ -10,7 +10,7 @@ the commercial onboarding is done — never a silent fake.
                          Mobile money (BW…)      → MobileMoneyRail
     Cross-border rails   PAPSS / sandbox         → app.network.rails
     Treasury rebalancing Yellow Card / ADLA      → TreasuryRail
-    KYC                  Smile ID                → KycProvider
+    KYC                  Smile ID (V3)           → app.integrations.smileid, app.kyc.smile
 """
 
 from __future__ import annotations
@@ -171,60 +171,3 @@ def treasury(provider: str) -> TreasuryRail:
     if provider == "adla":
         return UnavailableTreasury("adla", "ADLA settlement runs through the sponsoring bank's treasury desk")
     raise PartnerUnavailable(f"Unknown treasury rail {provider}")
-
-
-# ─── KYC (Smile ID) ─────────────────────────────────────────────────────────
-
-
-@dataclass
-class KycJob:
-    provider: str
-    job_id: str
-    status: str  # submitted | verified | rejected | review
-    result: dict
-
-
-class KycProvider:
-    code = "base"
-
-    async def verify_id(self, *, user_id: str, country: str, id_type: str, id_number: str,
-                        first_name: str, last_name: str, dob: str | None) -> KycJob:
-        raise NotImplementedError
-
-
-class SmileIdKyc(KycProvider):
-    """Smile ID Enhanced KYC (ID number lookup against the issuing authority).
-    Signature: base64(HMAC-SHA256(api_key, timestamp + partner_id + "sid_request"))."""
-
-    code = "smileid"
-
-    def __init__(self, partner_id: str, api_key: str, sandbox: bool):
-        self.partner_id, self.api_key = partner_id, api_key
-        self.base = "https://testapi.smileidentity.com/v1" if sandbox else "https://api.smileidentity.com/v1"
-
-    def signature(self, timestamp: str) -> str:
-        msg = (timestamp + self.partner_id + "sid_request").encode()
-        return base64.b64encode(hmac.new(self.api_key.encode(), msg, hashlib.sha256).digest()).decode()
-
-    async def verify_id(self, *, user_id, country, id_type, id_number, first_name, last_name, dob):
-        ts = datetime.now(UTC).isoformat()
-        job_id = f"bkp-{secrets.token_hex(8)}"
-        payload = {"partner_id": self.partner_id, "timestamp": ts, "signature": self.signature(ts),
-                   "country": country, "id_type": id_type, "id_number": id_number, "first_name": first_name,
-                   "last_name": last_name, "dob": dob, "partner_params": {"user_id": user_id, "job_id": job_id,
-                                                                          "job_type": 5}}
-        async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.post(self.base + "/id_verification", json=payload)
-        if r.status_code >= 400:
-            raise PartnerRejected(f"Smile ID refused the request ({r.status_code})")
-        data = r.json()
-        code = str(data.get("ResultCode", ""))
-        status = "verified" if code in ("1012", "1020") else "rejected" if code in ("1013", "1022") else "review"
-        return KycJob("smileid", job_id, status, {"resultCode": code, "resultText": data.get("ResultText")})
-
-
-def kyc() -> KycProvider:
-    s = get_settings()
-    if not (s.smile_id_partner_id and s.smile_id_api_key):
-        raise PartnerUnavailable("Smile ID isn't configured (SMILE_ID_PARTNER_ID / SMILE_ID_API_KEY)")
-    return SmileIdKyc(s.smile_id_partner_id, s.smile_id_api_key, sandbox=s.smile_id_sandbox)
