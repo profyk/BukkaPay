@@ -9,12 +9,15 @@ One monorepo, five deployables:
 | Merchant app | `apps/merchant/` | Vercel → merchant.bukkapay.com | `deploy-web.yml` |
 | Admin | `apps/admin/` | Vercel Git integration (`apps/admin/vercel.json`) | Vercel builds on push |
 | Customer web | `apps/customer/` | Vercel → app.bukkapay.com | `deploy-frontend-web.yml` |
+| POS Developer Portal | `apps/pos-portal/` | Vercel → developers.bukkapay.com | Vercel Git integration (`main`) |
 
 `ci-security.yml` runs on every PR and every push to `main`. It covers backend lint, types and tests against Postgres and Redis; lockfile-exact typecheck and build for all four apps; a Trivy dependency scan; and secret detection.
 
 ## Database migrations
 
 The Railway API service runs `alembic upgrade head` as its **pre-deploy command** (`backend/railway.json`). The new version only starts if the migration succeeds; otherwise the previous version keeps serving. The worker doesn't run migrations.
+
+Railway stops reading `railway.json` on 2027-01-01; from then on the pre-deploy command must be set on the service itself. See "Railway service settings" in `docs/qa/BUKKAPAY_DEPLOYMENT_GUIDE.md`.
 
 Before merging a branch that adds migrations, rehearse them on a copy of production first (see `docs/pan-african-plan.md`). In particular, `0016`–`0020` have not been applied to production yet.
 

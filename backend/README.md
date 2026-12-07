@@ -105,6 +105,9 @@ Two Railway services from this one repo, sharing the same build:
 - **API**: `railway.json` — `uvicorn server:app --host 0.0.0.0 --port $PORT --workers ${WEB_CONCURRENCY:-4}`
 - **Worker**: `railway.worker.json` — `arq worker.WorkerSettings`
 
+Railway stops reading these files on 2027-01-01; the same settings must be stored on each service. See
+"Railway service settings" in `docs/qa/BUKKAPAY_DEPLOYMENT_GUIDE.md`.
+
 ## License
 
 MIT
