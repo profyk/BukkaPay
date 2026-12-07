@@ -46,6 +46,8 @@ SYSTEM_ACCOUNTS: tuple[SystemAccount, ...] = (
                   purpose="The spread BukkaPay earns on currency swaps"),
     SystemAccount("SYS_REVENUE_MERCHANT_FEES", "revenue:merchant_fees:{ccy}", "Merchant fee revenue", "revenue",
                   purpose="Fees merchants pay on QR and checkout payments"),
+    SystemAccount("SYS_REVENUE_POS_CUSTOMER_FEES", "revenue:pos_customer_fees:{ccy}", "POS customer fee revenue",
+                  "revenue", purpose="Customer-facing fees on POS Connect checkout payments (only where configured)"),
     SystemAccount("SYS_REVENUE_CASHOUT", "revenue:cashout:{ccy}", "Cash-out fee revenue", "revenue",
                   purpose="Flat fees on withdrawals to bank or mobile money"),
     SystemAccount("SYS_REVENUE_INTERCHANGE", "revenue:interchange:{ccy}", "Card interchange revenue", "revenue",

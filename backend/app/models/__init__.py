@@ -85,6 +85,13 @@ from app.models.platform import (
     TransactionLimit,
     Transfer,
 )
+from app.models.pos import (  # noqa: F401
+    PosIntegration,
+    PosPaymentSession,
+    PosRefund,
+    PosStore,
+    PosTerminal,
+)
 from app.models.push import NotificationPreference, PushDevice
 from app.models.reference import Currency
 from app.models.regulatory import (  # noqa: F401

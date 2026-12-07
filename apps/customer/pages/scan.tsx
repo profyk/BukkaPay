@@ -66,7 +66,10 @@ export default function Scan() {
     const tradeMatch = data.match(/\/trade\/(TINV-[A-Z0-9-]+)/i);
     const payLinkMatch = data.match(/\/pay\/([^/?#]+)/);
 
-    if (data.startsWith("bukkapay:qr:v1:")) {
+    if (data.startsWith("bukkapay:pos:v1:")) {
+      // POS Connect: a retailer's till shows a one-time checkout code (merchant-presented dynamic QR).
+      router.push(`/(screens)/pos-pay?payload=${encodeURIComponent(data)}` as any);
+    } else if (data.startsWith("bukkapay:qr:v1:")) {
       // Signed merchant QR — amount/currency come from the server, never the code.
       router.push(`/(screens)/qr-pay?merchantQr=${encodeURIComponent(data)}` as any);
     } else if (data.startsWith("bukkapay://pay/")) {

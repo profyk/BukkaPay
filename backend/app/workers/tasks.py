@@ -494,6 +494,14 @@ async def purge_expired_kyc_records(ctx: dict) -> dict:
     return done
 
 
+async def expire_pos_sessions(ctx: dict) -> int:
+    """Every minute: POS Connect checkout codes past their lifetime → expired (+ webhook)."""
+    from app.pos import service as pos
+
+    async with get_session_factory()() as db:
+        return await pos.expire_due(db)
+
+
 async def track_customs_documents(ctx: dict) -> dict:
     """Daily: reminders and overdue alerts for post-import customs documents (app.trade_compliance.customs)."""
     from app.trade_compliance import customs

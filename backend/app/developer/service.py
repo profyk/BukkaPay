@@ -35,6 +35,9 @@ SCOPES = {
     "subscriptions:read": "Read subscriptions and invoices",
     "subscriptions:write": "Cancel subscriptions",
     "reports:read": "Read transactions and reports",
+    "pos:read": "POS Connect: read checkout payments and refunds",
+    "pos:write": "POS Connect: create, show and cancel checkout payments",
+    "pos:refund": "POS Connect: refund checkout payments",
 }
 LEGACY_SCOPES = ["checkout:read", "checkout:write"]
 ROTATION_GRACE = timedelta(hours=24)
