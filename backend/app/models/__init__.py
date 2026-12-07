@@ -107,6 +107,15 @@ from app.models.trade import (
     TradeInvoiceItem,
     TradeReceipt,
 )
+from app.models.trade_compliance import (  # noqa: F401
+    BeneficialOwner,
+    BopCode,
+    ConsentRecord,
+    KycKybRecord,
+    TradeDocument,
+    TradePayment,
+    TradePaymentEvent,
+)
 from app.models.travel import TravelDeparture, TravelOperator, TravelRoute
 from app.models.user import User, UserSession
 from app.models.virtual_card import VirtualCard

@@ -76,6 +76,9 @@ api_router.include_router(stitch.router)
 api_router.include_router(bank_partner.router)
 api_router.include_router(kyc.router)
 api_router.include_router(kyc.public_router)
+from app.api import trade_compliance as trade_compliance_api  # noqa: E402
+
+api_router.include_router(trade_compliance_api.router)
 api_router.include_router(travel.router)
 api_router.include_router(chat.router)
 api_router.include_router(public.router)

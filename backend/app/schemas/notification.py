@@ -32,3 +32,4 @@ class UploadResponse(CamelModel):
     url: str
     filename: str
     mime_type: str
+    document_id: str | None = None  # purpose "trade": the trade_documents record to classify and attach
