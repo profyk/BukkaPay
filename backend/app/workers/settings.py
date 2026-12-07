@@ -40,6 +40,7 @@ from app.workers.tasks import (
     sweep_expired_claim_payments,
     sweep_expired_payment_requests,
     sweep_expired_rent_payment_links,
+    track_customs_documents,
     treasury_rebalance,
     weekly_settlement_run,
 )
@@ -82,6 +83,7 @@ class WorkerSettings:
         # identity records: retention-period destruction (daily) and Smile ID verdict reconciliation
         cron(purge_expired_kyc_records, hour=3, minute=45),
         cron(reconcile_smile_verifications, minute=set(range(3, 60, 10))),
+        cron(track_customs_documents, hour=7, minute=30),
         cron(bill_customer_subscriptions, minute={5, 35}),
         cron(subscription_renewal_reminders, hour=8, minute=15),
         cron(prune_api_request_logs, hour=3, minute=40),

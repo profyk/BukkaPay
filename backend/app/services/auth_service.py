@@ -68,6 +68,9 @@ async def signup(db: AsyncSession, *, name: str, email: str, username: str, pass
     )
     db.add(user)
     await db.flush()
+    from app.trade_compliance import consents
+
+    await consents.at_signup(db, user.id)
 
     await _issue_default_card(db, user, currency=country.default_currency)
     try:

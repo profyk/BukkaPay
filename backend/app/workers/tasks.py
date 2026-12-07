@@ -494,6 +494,14 @@ async def purge_expired_kyc_records(ctx: dict) -> dict:
     return done
 
 
+async def track_customs_documents(ctx: dict) -> dict:
+    """Daily: reminders and overdue alerts for post-import customs documents (app.trade_compliance.customs)."""
+    from app.trade_compliance import customs
+
+    async with get_session_factory()() as db:
+        return await customs.run(db)
+
+
 async def reconcile_smile_verifications(ctx: dict) -> int:
     """Every 10 minutes: Smile ID verdicts whose webhook didn't arrive (app.kyc.smile.reconcile)."""
     from app.kyc import smile

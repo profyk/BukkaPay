@@ -83,6 +83,9 @@ async def start(db: AsyncSession, user: User, *, full_name: str, document_type: 
                         consent_version=records.CONSENT_VERSION, consent_at=now)
     db.add(sub)
     await db.flush()
+    from app.trade_compliance import consents
+
+    await consents.record(db, user.id, "s72_cross_border", version=f"kyc-{records.CONSENT_VERSION}")
     session = secrets.token_urlsafe(24)
     await get_redis().set(f"smile_session:{session}", str(sub.id), ex=SESSION_TTL)
     return {"sessionId": session, "url": f"{get_settings().pay_web_url.rstrip('/')}/verify/{session}",

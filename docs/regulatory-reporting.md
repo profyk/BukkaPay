@@ -67,3 +67,34 @@ lines at export time; any difference is a finding.
   "pending review". For each, record the countries, the s72 ground and the agreement; only then can it be active.
 
 Registers can't be deleted (database guards, `app/db/regulatory_guard.py`).
+
+## Trade compliance (Compliance Center)
+
+Admin → Risk & Governance → **Compliance Center** (`/trade-compliance`).
+
+**Tiers** (`kyc_kyb_records`, recomputed from evidence, never set by hand):
+
+| Tier | Needs | Unlocks |
+|---|---|---|
+| 1 Individual basic | ID / passport number + selfie verified | local wallet and trade payments up to `TIER1_DAILY_LIMIT_ZAR` / `TIER1_MONTHLY_LIMIT_ZAR` |
+| 2 Individual full / sole trader | Tier 1 + Smile ID liveness + verified address + verified source of funds | cross-border within the SDA (`SARB_SDA_ZAR`); a verified SARS TCS PIN adds the FIA (`SARB_FIA_ZAR`) |
+| 3 Verified trade business | KYB approved + CIPC verified + SARS tax number + bank proof + beneficial owners verified and screened | trade at any size; pre-approved per-trade and monthly limits set by the Compliance Officer |
+
+**Trade payments** (`/api/trade-payments`) gate the existing flows — trade invoices (instant or escrow) and transfers
+abroad. Nothing is hard-blocked: a payment is approved automatically (Tier 3 repeat beneficiary within limits, or an
+individual within their tier/allowance and below `TRADE_EDD_THRESHOLD_ZAR`), or it waits in the **Priority
+Compliance Review** queue (`pending_edd_review`). Required evidence: commercial / pro-forma invoice always; a verified
+BoP category for cross-border; source of funds for first-time high-value, high-risk or over-limit payments. The
+reviewer's decision, time, reasons and the documents reviewed are recorded permanently.
+
+**BoP categories** must be entered from the Authorised Dealer's BoP reporting manual and marked verified before
+customers can use them (the brief's examples are seeded unverified). Categories marked "advance import" start the
+customs tracker: bill of lading / airway bill and SARS SAD 500 due `CUSTOMS_DOCS_DUE_DAYS` after payment, reminders at
+30/14/7/1 days, an FIC-register alert when overdue.
+
+**Downloads**: 1 RMCP (draft from configuration, needs board approval) · 2 POPIA & PAIA pack · 3 FIC / SARB / bank
+audit bundle (CDD register, beneficial ownership register, cross-border trade BoP log, ledger reconciliation, AML
+register, attestation PDF; filtered by period, corridor, BoP code, risk and trade status) · 4 goAML XML (FIC reports)
+· 5 POPIA audit register (now including the consent log).
+
+Views for reporting: `ledger_transactions`, `aml_alerts_register`, `popia_compliance_logs`.

@@ -217,6 +217,12 @@ async def popia_register(db: AsyncSession, start: date, end: date, *, by: str, b
                                                            KycSubmission.consent_at < b))).scalars():
         consents.append([s.user_id, "identity_verification_biometric_and_cross_border", s.consent_version,
                          s.method, s.consent_at, s.id])
+    from app.models.trade_compliance import ConsentRecord
+
+    for c in (await db.execute(select(ConsentRecord).where(ConsentRecord.accepted_at >= a,
+                                                           ConsentRecord.accepted_at < b))).scalars():
+        consents.append([c.user_id, c.kind + (" (withdrawn " + c.withdrawn_at.isoformat() + ")" if c.withdrawn_at else ""),
+                         c.version, c.channel, c.accepted_at, c.id])
     consents.sort(key=lambda r: str(r[4]))
     consent_csv = _csv(["data_subject_id", "consent_type", "notice_version", "channel", "given_at", "record_id"],
                        consents)
@@ -287,7 +293,7 @@ def attestation_pdf(export: ComplianceExport) -> bytes:
     from reportlab.lib.units import mm  # type: ignore[import-untyped]
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle  # type: ignore[import-untyped]
 
-    fica = export.kind == "fica_pack"
+    fica = export.kind in ("fica_pack", "audit_bundle")
     styles = getSampleStyleSheet()
     mono = styles["Code"].clone("mono", fontSize=7, leading=9)
     buf = io.BytesIO()
@@ -310,11 +316,25 @@ def attestation_pdf(export: ComplianceExport) -> bytes:
         return t
 
     tot = export.totals or {}
-    if fica:
+    if export.kind == "audit_bundle":
+        f = tot.get("filters") or {}
+        story.append(Paragraph("Filters: " + (", ".join(f"{k} = {v}" for k, v in f.items()) or "none"), styles["Normal"]))
+        story.append(Paragraph("Customer and business due diligence (CDD / KYB)", styles["Heading3"]))
+        story.append(table([["Tier", "Records"]] + [[k, v] for k, v in sorted((tot.get("cdd") or {}).items())]
+                           or [["Tier", "Records"], ["none", 0]]))
+        story.append(Paragraph(f"Beneficial owners on the register: {tot.get('beneficialOwners', 0)}.", styles["Normal"]))
+        story.append(Spacer(1, 4 * mm))
+        story.append(Paragraph("Trade payments by corridor and BoP category", styles["Heading3"]))
+        tr = tot.get("trade") or {}
+        story.append(table([["Corridor / BoP", "Payments", "ZAR"]] + [[k, v["count"], v["zar"]] for k, v in sorted(tr.items())]
+                           or [["Corridor / BoP", "Payments", "ZAR"], ["none", 0, "0.00"]]))
+        story.append(Spacer(1, 4 * mm))
+    if fica and export.kind == "fica_pack":
         story.append(Paragraph("Transfers abroad by corridor", styles["Heading3"]))
         cb = tot.get("crossBorder") or {}
         story.append(table([["Corridor", "Transfers", "Sent"]] + [[k, v["count"], v["send"]] for k, v in sorted(cb.items())]
                            or [["Corridor", "Transfers", "Sent"], ["none", 0, "0.00"]]))
+    if fica:
         story.append(Spacer(1, 4 * mm))
         story.append(Paragraph("Client-money reconciliation", styles["Heading3"]))
         rec = tot.get("reconciliation") or {}
@@ -374,7 +394,7 @@ async def sign_off(db: AsyncSession, export_id: str, *, by: str, name: str, mani
         export = await db.get(ComplianceExport, uuid.UUID(export_id), with_for_update=True)
     except ValueError:
         export = None
-    if export is None or export.kind == "goaml_xml":
+    if export is None or export.kind not in ("fica_pack", "popia_register", "audit_bundle"):
         raise ApiError("Export not found", status_code=404)
     if export.signed_off_at:
         raise ApiError("This export is already signed off", status_code=409)
@@ -397,3 +417,117 @@ async def history(db: AsyncSession, kind: str | None = None, limit: int = 100) -
              "generatedAt": e.generated_at.isoformat(), "signedOffBy": e.signed_off_name,
              "signedOffAt": e.signed_off_at.isoformat() if e.signed_off_at else None}
             for e in (await db.execute(q)).scalars()]
+
+
+# ─── Download 3 (trade): FIC / SARB / sponsor-bank audit bundle ────────────
+
+
+async def _cdd_register(db: AsyncSession, risk: str | None, tier: int | None) -> tuple[bytes, dict]:
+    from app.core import crypto
+    from app.models.merchant import Merchant
+    from app.models.trade_compliance import KycKybRecord
+    from app.models.user import User
+
+    q = select(KycKybRecord, User, Merchant).outerjoin(User, User.id == KycKybRecord.user_id) \
+        .outerjoin(Merchant, Merchant.id == KycKybRecord.merchant_id).order_by(KycKybRecord.created_at)
+    if risk:
+        q = q.where(KycKybRecord.risk_rating == risk)
+    if tier is not None:
+        q = q.where(KycKybRecord.tier == tier)
+    rows: list[list] = []
+    by_tier: dict[str, int] = defaultdict(int)
+    for r, u, m in (await db.execute(q)).all():
+        rows.append([r.id, r.subject_type, (m.business_name if m else (u.kyc_full_name or u.name) if u else ""),
+                     u.wallet_id if u else "", u.kyc_document_type if u else "", u.kyc_document_number if u else "",
+                     r.tier, r.id_verification_status, r.liveness_status, r.address_verified_at,
+                     "yes" if r.residential_address_enc and crypto.decrypt(r.residential_address_enc) else "",
+                     r.source_of_funds, r.source_of_funds_verified_at, r.cipc_registration_number, r.cipc_verified_at,
+                     r.sars_tax_number, r.sars_customs_code, "yes" if r.tcs_pin_verified_at else "",
+                     r.pre_approved_trade_limit_zar, r.monthly_trade_limit_zar, r.limits_set_by, r.allowance_year,
+                     r.annual_sda_used_zar, r.annual_fia_used_zar, r.screening_status, r.risk_rating, r.risk_reason])
+        by_tier[f"tier{r.tier}"] += 1
+    header = ["record_id", "subject_type", "name", "wallet_id", "id_type", "id_number", "tier", "id_verification",
+              "liveness", "address_verified_at", "address_on_file", "source_of_funds", "source_of_funds_verified_at",
+              "cipc_registration", "cipc_verified_at", "sars_tax_number", "sars_customs_code", "tcs_pin_verified",
+              "pre_approved_trade_limit_zar", "monthly_trade_limit_zar", "limits_set_by", "allowance_year",
+              "annual_sda_used_zar", "annual_fia_used_zar", "screening_status", "risk_rating", "risk_reason"]
+    return _csv(header, rows), dict(by_tier)
+
+
+async def _bo_register(db: AsyncSession) -> tuple[bytes, int]:
+    from app.core import crypto
+    from app.models.merchant import Merchant
+    from app.models.trade_compliance import BeneficialOwner
+
+    rows = []
+    for b, m in (await db.execute(select(BeneficialOwner, Merchant).join(Merchant, Merchant.id == BeneficialOwner.merchant_id)
+                                  .order_by(Merchant.business_name, BeneficialOwner.ownership_percent.desc()))).all():
+        rows.append([m.business_name, m.id, b.full_name, b.id_type, crypto.decrypt(b.id_number_enc), b.nationality,
+                     b.ownership_percent, b.control_type, "yes" if b.is_director else "", "yes" if b.is_pep else "",
+                     b.screening_status, b.verified_at, b.removed_at])
+    header = ["business", "merchant_id", "owner_name", "id_type", "id_number", "nationality", "ownership_percent",
+              "control_type", "director", "pep", "screening_status", "verified_at", "removed_at"]
+    return _csv(header, rows), len(rows)
+
+
+async def _bop_log(db: AsyncSession, a: datetime, b: datetime, corridor: str | None, bop: str | None,
+                   status: str | None) -> tuple[bytes, dict]:
+    from app.models.trade_compliance import BopCode, TradePayment
+
+    q = select(TradePayment, BopCode).outerjoin(BopCode, BopCode.code == TradePayment.bop_code).where(
+        TradePayment.created_at >= a, TradePayment.created_at < b).order_by(TradePayment.created_at)
+    if corridor:
+        q = q.where(TradePayment.corridor == corridor)
+    if bop:
+        q = q.where(TradePayment.bop_code == bop)
+    if status:
+        q = q.where(TradePayment.status == status)
+    rows: list[list] = []
+    counts: dict[str, int] = defaultdict(int)
+    sums: dict[str, Decimal] = defaultdict(Decimal)
+    for tp, code in (await db.execute(q)).all():
+        o, bn = tp.originator_details or {}, tp.beneficiary_details or {}
+        rows.append([tp.reference, tp.created_at, tp.executed_at, tp.kind, tp.status, o.get("name"), o.get("type"),
+                     o.get("wallet_id"), o.get("registration"), bn.get("name"), bn.get("country"), bn.get("institution"),
+                     bn.get("account"), tp.corridor, tp.currency, tp.amount, tp.amount_zar, tp.bop_code,
+                     code.description if code else "", tp.invoice_ref, tp.settlement,
+                     {"held_in_escrow": "HELD_IN_ESCROW", "released_on_milestone": "RELEASED_ON_MILESTONE"}.get(tp.status, ""),
+                     tp.customs_status, tp.customs_due_at, tp.allowance, tp.aml_flag_status, tp.route,
+                     ";".join(tp.route_reasons or []), tp.reviewed_by, tp.reviewed_at, tp.review_note])
+        k = f"{tp.corridor or '?'} {tp.bop_code or 'domestic'}"
+        counts[k] += 1
+        sums[k] += tp.amount_zar
+    header = ["reference", "created_at", "executed_at", "kind", "status", "originator_name", "originator_type",
+              "originator_wallet_id", "originator_registration", "beneficiary_name", "beneficiary_country",
+              "beneficiary_institution", "beneficiary_account", "corridor", "currency", "amount", "amount_zar",
+              "bop_code", "bop_description", "invoice_ref", "settlement", "escrow_status", "customs_doc_status",
+              "customs_due_at", "sarb_allowance", "aml_flag_status", "route", "route_reasons", "reviewed_by",
+              "reviewed_at", "review_note"]
+    return _csv(header, rows), {k: {"count": counts[k], "zar": _money(sums[k])} for k in counts}
+
+
+async def audit_bundle(db: AsyncSession, start: date, end: date, *, by: str, by_name: str, corridor: str | None = None,
+                       bop_code: str | None = None, risk: str | None = None, tier: int | None = None,
+                       trade_status: str | None = None) -> tuple[bytes, ComplianceExport]:
+    a, b = _window(start, end)
+    cdd, cdd_totals = await _cdd_register(db, risk, tier)
+    bo, bo_count = await _bo_register(db)
+    bop, bop_totals = await _bop_log(db, a, b, corridor, bop_code, trade_status)
+    rec, rec_totals = await _reconciliation(db, a, b)
+    aml, aml_totals = await _aml_register(db, a, b)
+    files = {"kyc_kyb_cdd_register.csv": cdd, "beneficial_ownership_register.csv": bo,
+             "cross_border_trade_bop_log.csv": bop, "internal_ledger_reconciliation.csv": rec,
+             "aml_str_ctr_register.csv": aml}
+    hashes, manifest_sha, manifest_text = manifest(files)
+    filters = {k: v for k, v in {"corridor": corridor, "bopCode": bop_code, "riskRating": risk, "tier": tier,
+                                 "tradeStatus": trade_status}.items() if v not in (None, "")}
+    export = ComplianceExport(kind="audit_bundle", period_start=start, period_end=end, files=hashes,
+                              manifest_sha256=manifest_sha, generated_by=by[:80],
+                              totals={"cdd": cdd_totals, "beneficialOwners": bo_count, "trade": bop_totals,
+                                      "reconciliation": rec_totals, "aml": aml_totals, "filters": filters,
+                                      "rows": {n: max(0, d.count(b"\n") - 1) for n, d in files.items()},
+                                      "generatedByName": by_name})
+    db.add(export)
+    await db.flush()
+    return _zip({**files, "compliance_attestation_summary.pdf": attestation_pdf(export),
+                 "SHA256SUMS.txt": manifest_text}), export
