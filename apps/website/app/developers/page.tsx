@@ -19,6 +19,7 @@ const blocks = [
       ["Refunds", "Refund an order in full; the customer gets their money back at once."],
       ["Subscriptions & invoices", "Read subscribers, invoices and cancel on request."],
       ["Reports", "Pull your transactions into your own accounting."],
+      ["POS Connect (coming soon)", "From your POS: create a checkout payment, show its one-time QR, check status, cancel or refund — /api/v1/pos with pos:* scopes."],
     ],
   },
   {

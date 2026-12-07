@@ -9,13 +9,14 @@ export const NAV = [
   { href: "/subscriptions", label: "Subscriptions" },
   { href: "/cross-border", label: "Global payments" },
   { href: "/merchants", label: "For businesses" },
+  { href: "/pos-connect", label: "Pay at the till" },
   { href: "/trade", label: "Trade" },
   { href: "/developers", label: "Developers" },
   { href: "/pricing", label: "Pricing" },
 ]
 
 export const PAGES = [
-  "", "/about", "/how-it-works", "/marketplace", "/subscriptions", "/developers", "/wallet", "/merchants", "/trade", "/travel", "/cross-border", "/payment-links", "/contributions",
+  "", "/about", "/how-it-works", "/marketplace", "/subscriptions", "/developers", "/wallet", "/merchants", "/pos-connect", "/trade", "/travel", "/cross-border", "/payment-links", "/contributions",
   "/countries", "/pricing", "/partners", "/security", "/faq", "/contact", "/delete-account",
   "/legal",
 ]

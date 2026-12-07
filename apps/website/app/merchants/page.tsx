@@ -25,6 +25,10 @@ const blocks = [
       [
         "API & webhooks",
         "Create checkout links from your website and receive signed webhooks when payments succeed."
+      ],
+      [
+        "POS Connect (coming soon)",
+        "Accept BukkaPay at your own tills: your POS shows a one-time QR, the customer scans and approves. See /pos-connect."
       ]
     ]
   },

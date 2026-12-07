@@ -21,6 +21,10 @@ const blocks = [
         "Find people by BukkaPay ID, username, phone number or by scanning their code."
       ],
       [
+        "Scan & Pay at the till",
+        "Where a shop accepts BukkaPay, scan the one-time code on its screen, check the amount and pay from your local or USD wallet — any conversion shown first."
+      ],
+      [
         "Request money",
         "Send a request with an amount and note. Track it, cancel it, get notified when it's paid."
       ],
@@ -44,8 +48,12 @@ const blocks = [
     "cols": 2,
     "items": [
       [
-        "Transaction PIN on every payment",
-        "Plus biometric unlock on supported devices and alerts on new logins."
+        "PIN or Face ID on every payment",
+        "Approve payments with your PIN, or with Face ID / fingerprint on your phone. Alerts on new logins."
+      ],
+      [
+        "Balance hidden until you tap",
+        "Your wallet card opens on its BukkaPay side; tap it to see your balance, and it flips back by itself."
       ],
       [
         "Limits that fit your verification",
