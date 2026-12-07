@@ -81,6 +81,7 @@ import EnquiriesPage from "@/pages/enquiries"
 import TreasuryPage from "@/pages/treasury"
 import CardTopUpsPage from "@/pages/card-topups"
 import FicReportsPage from "@/pages/fic-reports"
+import TradeCompliancePage from "@/pages/trade-compliance"
 import RegulatoryExportsPage from "@/pages/regulatory-exports"
 import PopiaRegisterPage from "@/pages/popia-register"
 import StokvelsPage from "@/pages/stokvels"
@@ -150,6 +151,7 @@ function Router() {
       <Route path="/treasury"         component={TreasuryPage} />
       <Route path="/card-topups"      component={CardTopUpsPage} />
       <Route path="/fic-reports"      component={FicReportsPage} />
+      <Route path="/trade-compliance" component={TradeCompliancePage} />
       <Route path="/regulatory-exports" component={RegulatoryExportsPage} />
       <Route path="/popia-register"   component={PopiaRegisterPage} />
       <Route path="/stokvels"         component={StokvelsPage} />

@@ -42,6 +42,12 @@ get_settings.cache_clear()
 async def _create_schema():
     engine = get_engine()
     async with engine.begin() as conn:
+        from sqlalchemy import text as _text
+
+        from app.db import trade_compliance_guard as _tcg
+
+        for stmt in _tcg.DOWN[:3]:  # the reporting views depend on tables drop_all removes
+            await conn.execute(_text(stmt))
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     from app.reference.bootstrap import seed_reference_data
@@ -91,6 +97,11 @@ async def _create_schema():
         from app.db import regulatory_guard
 
         for stmt in regulatory_guard.STATEMENTS:
+            await conn.execute(text(stmt))
+        # Trade compliance: no deletes, append-only review log, kept decisions, reporting views (migration 0075).
+        from app.db import trade_compliance_guard
+
+        for stmt in trade_compliance_guard.STATEMENTS:
             await conn.execute(text(stmt))
         # Boardroom: append-only audit and votes, immutable published reports (migration 0045).
         from app.db import board_guard

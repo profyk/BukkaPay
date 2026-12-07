@@ -190,5 +190,6 @@ class ComplianceExport(Base):
     signed_off_at: Mapped[OptionalTimestamp]
 
     __table_args__ = (
-        CheckConstraint("kind IN ('fica_pack','popia_register','goaml_xml')", name="ck_compliance_exports_kind"),
+        CheckConstraint("kind IN ('fica_pack','popia_register','goaml_xml','audit_bundle','rmcp','popia_paia_pack')",
+                        name="ck_compliance_exports_kind"),
     )

@@ -99,6 +99,9 @@ async def create_manual(db: AsyncSession, *, user_id: uuid.UUID, country: str | 
                         submitted_at=now)
     db.add(sub)
     await db.flush()
+    from app.trade_compliance import consents
+
+    await consents.record(db, user_id, "s72_cross_border", version=f"kyc-{CONSENT_VERSION}")
     for kind, doc in docs.items():
         doc.submission_id, doc.kind = sub.id, kind
     await db.flush()

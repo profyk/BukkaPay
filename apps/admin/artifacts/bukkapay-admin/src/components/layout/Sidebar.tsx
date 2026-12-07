@@ -149,6 +149,7 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
     label: "Risk & Governance",
     links: [
       { href: "/compliance",       label: "Compliance",       icon: ShieldAlert, perm: "compliance.view" },
+      { href: "/trade-compliance", label: "Compliance Center", icon: Scale,       perm: "compliance.view" },
       { href: "/fic-reports",      label: "FIC Reports (goAML)", icon: FileWarning, perm: "compliance.view" },
       { href: "/regulatory-exports", label: "Regulatory Exports", icon: FileArchive, perm: "compliance.view" },
       { href: "/popia-register",   label: "POPIA Register",   icon: Lock,        perm: "compliance.view" },

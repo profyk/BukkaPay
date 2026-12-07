@@ -60,7 +60,7 @@ async def upload(body: UploadRequest, user_id=Depends(get_current_user_id),
         raise ApiError("The file's contents don't match its type. Upload a real JPEG, PNG, WebP or PDF.")
 
     purpose = (body.purpose or "other").lower()
-    if purpose not in ("kyc", "kyb", "avatar", "invoice", "other"):
+    if purpose not in ("kyc", "kyb", "avatar", "invoice", "trade", "other"):
         purpose = "other"
     if supabase_client.is_storage_configured():
         path = f"{purpose}/{user_id}/{uuid.uuid4().hex}.{ALLOWED[body.mime_type]}"
@@ -77,4 +77,12 @@ async def upload(body: UploadRequest, user_id=Depends(get_current_user_id),
         from app.kyc import records
 
         await records.record_upload(db, user_id=user_id, storage_ref=url, data=data, mime_type=body.mime_type)
-    return UploadResponse.model_validate({"url": url, "filename": body.filename or "file", "mimeType": body.mime_type})
+    document_id = None
+    if purpose == "trade":
+        # Trade evidence (invoices, customs, SARS, CIPC, source of funds): recorded with its fingerprint.
+        from app.trade_compliance import documents as trade_documents
+
+        document_id = str((await trade_documents.record_upload(db, user_id=user_id, storage_ref=url, data=data,
+                                                               mime_type=body.mime_type)).id)
+    return UploadResponse.model_validate({"url": url, "filename": body.filename or "file", "mimeType": body.mime_type,
+                                          "documentId": document_id})

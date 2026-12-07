@@ -257,6 +257,23 @@ class Settings(BaseSettings):
     kyc_retention_years: int = Field(default=5, alias="KYC_RETENTION_YEARS")
     # Identity photos uploaded but never submitted are destroyed after this many days (POPIA minimality).
     kyc_orphan_upload_days: int = Field(default=30, alias="KYC_ORPHAN_UPLOAD_DAYS")
+    # Trade compliance (app.trade_compliance). Amounts in ZAR.
+    # Tier 1 (basic individual): local wallet and trade payments per day / month.
+    tier1_daily_limit_zar: Decimal = Field(default=Decimal("5000"), alias="TIER1_DAILY_LIMIT_ZAR")
+    tier1_monthly_limit_zar: Decimal = Field(default=Decimal("25000"), alias="TIER1_MONTHLY_LIMIT_ZAR")
+    # SARB allowances for individuals per calendar year: single discretionary allowance, and the foreign investment
+    # allowance that needs a SARS Tax Compliance Status PIN. Confirm current figures with the Authorised Dealer.
+    sarb_sda_zar: Decimal = Field(default=Decimal("1000000"), alias="SARB_SDA_ZAR")
+    sarb_fia_zar: Decimal = Field(default=Decimal("10000000"), alias="SARB_FIA_ZAR")
+    # Trade payments at or above this go to enhanced due diligence unless pre-approved (never hard-blocked).
+    trade_edd_threshold_zar: Decimal = Field(default=Decimal("1000000"), alias="TRADE_EDD_THRESHOLD_ZAR")
+    # Advance import payments: days to provide the bill of lading / airway bill and SARS SAD 500 after paying.
+    # Set this to the period the Authorised Dealer's import-verification rules require.
+    customs_docs_due_days: int = Field(default=120, alias="CUSTOMS_DOCS_DUE_DAYS")
+    # Beneficial ownership: natural persons holding at least this share (%). 5 follows the Companies Act
+    # beneficial-ownership register (2023); keep it at or below what the FIC / sponsor bank require.
+    beneficial_ownership_threshold_percent: Decimal = Field(default=Decimal("5"),
+                                                            alias="BENEFICIAL_OWNERSHIP_THRESHOLD_PERCENT")
     # Admin panel origin, used in admin invitation links.
     admin_web_url: str = Field(default="https://admin.bukkapay.com", alias="ADMIN_WEB_URL")
     board_web_url: str = Field(default="https://board.bukkapay.com", alias="BOARD_WEB_URL")
