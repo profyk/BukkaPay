@@ -23,7 +23,10 @@ EVENTS = ("payment.succeeded", "refund.succeeded", "payout.submitted", "payment_
           # marketplace & subscriptions
           "order.paid", "order.completed", "payment.refunded",
           "subscription.created", "subscription.renewed", "subscription.cancelled", "subscription.payment_failed",
-          "subscription.expired", "payout.completed", "payout.failed", "ping")
+          "subscription.expired", "payout.completed", "payout.failed", "ping",
+          # POS Connect (merchant-presented dynamic QR at retail checkouts)
+          "pos.payment.pending", "pos.payment.succeeded", "pos.payment.failed", "pos.payment.expired",
+          "pos.payment.cancelled", "pos.refund.succeeded", "pos.refund.failed")
 
 
 async def emit(db: AsyncSession, merchant_id: uuid.UUID, event: str, data: dict) -> int:

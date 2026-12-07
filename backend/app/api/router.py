@@ -79,6 +79,9 @@ api_router.include_router(kyc.public_router)
 from app.api import trade_compliance as trade_compliance_api  # noqa: E402
 
 api_router.include_router(trade_compliance_api.router)
+from app.api import pos as pos_api  # noqa: E402
+
+api_router.include_router(pos_api.router)
 api_router.include_router(travel.router)
 api_router.include_router(chat.router)
 api_router.include_router(public.router)
@@ -118,6 +121,7 @@ from app.api.admin import network as admin_network
 from app.api.admin import org as admin_org
 from app.api.admin import plans as admin_plans
 from app.api.admin import platform as admin_platform
+from app.api.admin import pos as admin_pos
 from app.api.admin import regulatory as admin_regulatory
 from app.api.admin import revenue as admin_revenue
 from app.api.admin import settlements as admin_settlements
@@ -137,6 +141,7 @@ admin_router.include_router(admin_travel.router)
 admin_router.include_router(admin_chat.router)
 admin_router.include_router(admin_network.router)
 admin_router.include_router(admin_regulatory.router)
+admin_router.include_router(admin_pos.router)
 admin_router.include_router(admin_cards.router)
 admin_router.include_router(admin_website.router)
 admin_router.include_router(admin_legal.router)

@@ -17,6 +17,7 @@ const NAV: { href: string; label: string; cap?: "collect" | "finance" | "setting
   { href: "/customers", label: "Customers" },
   { href: "/transactions", label: "Transactions" },
   { href: "/qr", label: "QR codes", cap: "collect" },
+  { href: "/pos", label: "POS Connect", cap: "collect" },
   { href: "/links", label: "Checkout links", cap: "collect" },
   { href: "/trade", label: "Trade invoices", cap: "collect" },
   { href: "/marketplace", label: "Marketplace" },
