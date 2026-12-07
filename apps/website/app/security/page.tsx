@@ -44,7 +44,15 @@ const blocks = [
     "items": [
       [
         "PIN, biometrics & sessions",
-        "Transaction PIN on every payment, biometric unlock, and device/session controls."
+        "Every payment is approved with your PIN or with Face ID / fingerprint (a key that never leaves your phone and works once per payment), plus device and session controls."
+      ],
+      [
+        "Identity checks that resist fraud",
+        "We verify your identity with photos of your ID or passport and a selfie; with our partner Smile ID, a live face scan checks it's really you."
+      ],
+      [
+        "Identity records kept safely",
+        "ID photos are stored privately, opened by our verification team one at a time with every access logged, kept as FICA requires and then destroyed."
       ],
       [
         "Encryption",

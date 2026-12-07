@@ -86,6 +86,14 @@ export default function TradePage() {
           </Grid>
         </Section>
       </section>
+      <Section eyebrow="Compliance built in" title="Large trade payments, without the paperwork maze"
+        intro="Big deals are never simply blocked: BukkaPay asks for the right documents, and verified businesses get limits that make repeat trade instant.">
+        <Grid cols={3}>
+          <Feature title="Verified business limits" badge={<Badge>Coming soon</Badge>}>Once your business is fully verified (registration, tax, owners), our compliance team can pre-approve your limits — repeat trades within them go through with just the supplier invoice.</Feature>
+          <Feature title="The right documents, once" badge={<Badge>Coming soon</Badge>}>Invoices for every trade, proof of where the money comes from only when it&apos;s needed, and the Balance of Payments category for payments abroad.</Feature>
+          <Feature title="Import paperwork reminders" badge={<Badge>Coming soon</Badge>}>Paying in advance for imports? We remind you when the bill of lading or airway bill and the SARS customs declaration are due.</Feature>
+        </Grid>
+      </Section>
       <CtaBand />
     </>
   )
