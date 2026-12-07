@@ -87,6 +87,11 @@ async def _create_schema():
 
         for stmt in kyc_guard.STATEMENTS:
             await conn.execute(text(stmt))
+        # Regulatory registers: no deletes, filed FIC reports and signed-off exports frozen (migration 0074).
+        from app.db import regulatory_guard
+
+        for stmt in regulatory_guard.STATEMENTS:
+            await conn.execute(text(stmt))
         # Boardroom: append-only audit and votes, immutable published reports (migration 0045).
         from app.db import board_guard
 

@@ -301,7 +301,8 @@ async def test_cash_out_only_in_a_currency_agents_pay(client: AsyncClient, admin
 
 
 async def test_cash_aml_controls(client: AsyncClient, admin: dict):
-    """Self-dealing blocked, daily cash limit by KYC level, CTR case at the FIC threshold, open case pauses cash."""
+    """Self-dealing blocked, daily cash limit by KYC level, aggregated cash over the FIC threshold flagged (possible
+    STR), open case pauses cash. (Single-transaction CTRs: tests/test_regulatory.py.)"""
     from sqlalchemy import select
 
     from app.models.platform import ComplianceCase, RiskEvent
@@ -325,7 +326,8 @@ async def test_cash_aml_controls(client: AsyncClient, admin: dict):
                           "amount": "3500", "pin": TEST_PIN}, headers=owner["headers"])
     assert r.status_code == 409 and "Daily cash limit" in r.json()["error"]
 
-    # Fully verified (level 3): R50,000 a day; reaching the FIC threshold opens a CTR case.
+    # Fully verified (level 3): R50,000 a day. Two deposits that only exceed the FIC threshold together are NOT a
+    # CTR (FICA s28 is per transaction, FIC Guidance Note 5C) but a possible structuring STR: a high-priority case.
     full = await signup(client, "ZA", kyc_level=3)
     async with get_session_factory()() as db:  # an established customer (not the new-account rule)
         await db.execute(text("UPDATE users SET created_at = now() - interval '90 days' WHERE id=:i"),
@@ -338,7 +340,7 @@ async def test_cash_aml_controls(client: AsyncClient, admin: dict):
     async with get_session_factory()() as db:
         rules = {e.rule for e in (await db.execute(select(RiskEvent).where(
             RiskEvent.user_id == uuid.UUID(full["user"]["id"])))).scalars()}
-        assert "cash_threshold_report_cash_in" in rules
+        assert "cash_aggregate_over_threshold_cash_in" in rules and "cash_threshold_report_cash_in" not in rules
         case = (await db.execute(select(ComplianceCase).where(
             ComplianceCase.user_id == uuid.UUID(full["user"]["id"]), ComplianceCase.priority == "high"))).scalars().first()
         assert case is not None and case.status == "open"
