@@ -15,9 +15,9 @@ One monorepo, five deployables:
 
 ## Database migrations
 
-The Railway API service runs `alembic upgrade head` as its **pre-deploy command** (`backend/railway.json`). The new version only starts if the migration succeeds; otherwise the previous version keeps serving. The worker doesn't run migrations.
+The Railway API service runs `alembic upgrade head` as its **pre-deploy command** (set on the Railway service). The new version only starts if the migration succeeds; otherwise the previous version keeps serving. The worker doesn't run migrations.
 
-Railway stops reading `railway.json` on 2027-01-01; from then on the pre-deploy command must be set on the service itself. See "Railway service settings" in `docs/qa/BUKKAPAY_DEPLOYMENT_GUIDE.md`.
+All Railway build and deploy settings are stored on the services; see "Railway service settings" in `docs/qa/BUKKAPAY_DEPLOYMENT_GUIDE.md`.
 
 Before merging a branch that adds migrations, rehearse them on a copy of production first (see `docs/pan-african-plan.md`). In particular, `0016`–`0020` have not been applied to production yet.
 

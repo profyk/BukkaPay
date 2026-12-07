@@ -81,9 +81,7 @@ backend/
 ├── alembic/               # schema migrations
 ├── tests/                  # pytest suite
 ├── Dockerfile
-├── docker-compose.yml       # postgres + redis + api + worker, for local dev
-├── railway.json              # Railway API service config
-└── railway.worker.json        # Railway worker service config
+└── docker-compose.yml       # postgres + redis + api + worker, for local dev
 ```
 
 ## API Endpoints
@@ -102,11 +100,11 @@ See `.env.example` for the full list, including `DATABASE_URL`, `REDIS_URL`, `ST
 
 Two Railway services from this one repo, sharing the same build:
 
-- **API**: `railway.json` — `uvicorn server:app --host 0.0.0.0 --port $PORT --workers ${WEB_CONCURRENCY:-4}`
-- **Worker**: `railway.worker.json` — `arq worker.WorkerSettings`
+- **API** (`BukkaPay-Backend`): `uvicorn server:app --host 0.0.0.0 --port $PORT --workers ${WEB_CONCURRENCY:-4}`
+- **Worker** (`worker`): `arq worker.WorkerSettings`
 
-Railway stops reading these files on 2027-01-01; the same settings must be stored on each service. See
-"Railway service settings" in `docs/qa/BUKKAPAY_DEPLOYMENT_GUIDE.md`.
+The build and deploy settings live on each Railway service (no `railway.json`). See "Railway service settings" in
+`docs/qa/BUKKAPAY_DEPLOYMENT_GUIDE.md`.
 
 ## License
 

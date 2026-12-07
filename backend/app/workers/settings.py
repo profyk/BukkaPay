@@ -2,7 +2,7 @@
 
     arq app.workers.settings.WorkerSettings
 
-Runs as a separate Railway service from the API (see railway.worker.json)
+Runs as a separate Railway service from the API (Railway service `worker`, start command `arq worker.WorkerSettings`)
 so periodic sweeps and any future enqueued jobs don't compete with
 request-handling capacity.
 """
