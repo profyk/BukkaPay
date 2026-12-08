@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react"
 import { useParams } from "next/navigation"
 import { QrImage } from "@/components/QrImage"
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, Select, Table } from "@/components/ui"
-import { api, getEnv, idempotencyKey, sandboxAvailable } from "@/lib/api"
+import { SANDBOX_APP_URL, api, getEnv, idempotencyKey, sandboxAvailable } from "@/lib/api"
 import { when } from "@/lib/format"
 import { useData } from "@/lib/hooks"
 
@@ -85,6 +85,8 @@ export default function Simulator() {
   return (
     <>
       <PageHeader title="POS simulator" subtitle="A checkout till against the sandbox. Pay the QR with the BukkaPay app signed in to a sandbox customer." />
+      <Notice tone="info">Test customer: create one at <a className="underline" href={SANDBOX_APP_URL} target="_blank" rel="noreferrer">{SANDBOX_APP_URL.replace("https://", "")}</a> (codes are 000000),
+        then Add money → any amount → Simulate paid.</Notice>
       <Card>
         <Field label="Sandbox test key (bkp_…) — kept in this tab only">
           <Input type="password" value={key} onChange={(e) => setKey(e.target.value.trim())} placeholder="bkp_xxxxxxxxxxxx_…" />
@@ -115,6 +117,11 @@ export default function Simulator() {
             </div>
             <p className="mt-3 text-center text-sm"><Badge value={tx.status} /></p>
             {["qr_generated", "pending_customer"].includes(tx.status) && <p className="mt-1 text-center text-xs text-ink-muted">Expires in {secondsLeft}s</p>}
+            {tx.qrPayload && ["qr_generated", "pending_customer"].includes(tx.status) && (
+              <p className="mt-2 text-center text-xs">Scan with the sandbox app on your phone, or{" "}
+                <a className="font-semibold underline" target="_blank" rel="noreferrer"
+                  href={`${SANDBOX_APP_URL}/pos-pay?payload=${encodeURIComponent(tx.qrPayload)}`}>pay it in the sandbox app here</a>
+                {" "}(sign in there as a test customer first).</p>)}
             <div className="mt-4 grid gap-2">
               <Button variant="secondary" disabled={!last.current} onClick={() => last.current && send(last.current.body, last.current.idem, "Retried (same Idempotency-Key)")}>Retry same request</Button>
               <Button variant="secondary" onClick={() => call("QR fetched again", () => api(`/pos/transactions/${tx.transactionId}/qr`, { method: "POST", apiKey: key }))}>Fetch QR again</Button>

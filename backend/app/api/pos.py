@@ -176,6 +176,11 @@ async def pos_apply(merchant_id: str, body: ApplyIn, user_id=Depends(get_current
     elif i.status in ("active", "suspended"):
         raise ApiError(f"POS Connect is already {i.status}", status_code=409)
     i.status, i.applied_by = "pending_approval", user_id
+    from app.core import sandbox
+
+    if sandbox.enabled():  # the sandbox approves at once: test keys, test money
+        i.status, i.approved_by, i.approved_at = "active", "sandbox", datetime.now(UTC)
+        i.status_reason = "Approved automatically in the sandbox"
     i.pos_vendor = (body.pos_vendor or "")[:200] or None
     i.allowed_currencies = sorted({c.upper()[:3] for c in body.currencies if len(c) == 3}) or [m.settlement_currency]
     await db.flush()

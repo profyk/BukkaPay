@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation"
 import { AuthShell } from "@/components/auth-shell"
 import { EnvSwitch } from "@/components/portal-shell"
 import { Button, Field, Input, Modal, Notice, PasswordInput } from "@/components/ui"
-import { type Env, api, getEnv, setToken } from "@/lib/api"
+import Link from "next/link"
+import { type Env, SANDBOX_CODE, api, getEnv, setToken } from "@/lib/api"
 
 const MERCHANT_URL = process.env.NEXT_PUBLIC_MERCHANT_URL ?? "https://merchant.bukkapay.com"
 
@@ -63,11 +64,18 @@ export default function LoginPage() {
         <Field label="Email"><Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label="Password"><PasswordInput autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
-        <p className="text-sm text-ink-muted">No business account yet? <a className="font-medium text-brand-700 underline" href={`${MERCHANT_URL}/signup`}>Create one</a>, verify the business, then come back here.</p>
+        {env === "sandbox" ? (
+          <p className="text-sm text-ink-muted">New to the sandbox? <Link className="font-medium text-brand-700 underline" href="/signup">Create a sandbox account</Link> — separate from
+            production, test money only, every code is <strong>{SANDBOX_CODE}</strong>.</p>
+        ) : (
+          <p className="text-sm text-ink-muted">No business account yet? <a className="font-medium text-brand-700 underline" href={`${MERCHANT_URL}/signup`}>Create one</a>, verify the business, then come back here.
+            To try things first, switch to Sandbox.</p>
+        )}
       </form>
       <Modal open={!!confirm} title="Confirm your email" onClose={() => setConfirm(null)}>
         <div className="space-y-3">
-          <p className="text-sm text-ink-muted">We sent a 6-digit code to <strong>{confirm}</strong>.</p>
+          <p className="text-sm text-ink-muted">{env === "sandbox" ? <>Sandbox: no email is sent — enter <strong>{SANDBOX_CODE}</strong>.</>
+            : <>We sent a 6-digit code to <strong>{confirm}</strong>.</>}</p>
           <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} aria-label="6-digit code" className="text-center text-2xl tracking-[0.5em]"
             value={code} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 6); setCode(v); if (v.length === 6) verify(v) }} />
         </div>

@@ -14,6 +14,11 @@ const ENV_KEY = "bukkapay_pos_portal_env"
 
 export const sandboxAvailable = () => !!URLS.sandbox
 
+/** The sandbox build of the BukkaPay app, where a test customer pays a sandbox QR. */
+export const SANDBOX_APP_URL = (process.env.NEXT_PUBLIC_SANDBOX_APP_URL ?? "https://sandbox.bukkapay.com").replace(/\/$/, "")
+/** One-time codes in the sandbox (no email or SMS is sent there). */
+export const SANDBOX_CODE = "000000"
+
 export function getEnv(): Env {
   if (typeof window === "undefined") return "production"
   try { return window.localStorage.getItem(ENV_KEY) === "sandbox" && sandboxAvailable() ? "sandbox" : "production" } catch { return "production" }

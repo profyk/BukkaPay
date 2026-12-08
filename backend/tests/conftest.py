@@ -49,65 +49,10 @@ async def _create_schema():
         for stmt in _tcg.DOWN[:3]:  # the reporting views depend on tables drop_all removes
             await conn.execute(_text(stmt))
         await conn.run_sync(Base.metadata.drop_all)
-        await conn.run_sync(Base.metadata.create_all)
-    from app.reference.bootstrap import seed_reference_data
+    # Same build as a new sandbox database (app.db.bootstrap): tables, reference data, RLS and the guards.
+    from app.db import bootstrap
 
-    async with engine.begin() as conn:
-        await seed_reference_data(conn)
-    from sqlalchemy import text
-
-    from app.db import rls
-
-    async with engine.begin() as conn:
-        # Same deny-by-default RLS as production (migration 0022).
-        await conn.execute(text(
-            "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') "
-            "THEN CREATE ROLE anon NOLOGIN; END IF; END $$"
-        ))
-        await conn.execute(text(rls.FUNCTION))
-        await conn.execute(text(rls.ENABLE))
-        # Same sole-super-admin guard as production (migration 0024).
-        from app.db import admin_guard
-
-        await conn.execute(text(admin_guard.SINGLE_SUPER_ADMIN_INDEX))
-        await conn.execute(text(admin_guard.FUNCTION))
-        await conn.execute(text(admin_guard.DROP_TRIGGER))
-        await conn.execute(text(admin_guard.TRIGGER))
-        await conn.execute(text(admin_guard.INVITES_NOT_SUPER))
-        for stmt in admin_guard.INVITES_OWNER_ONLY_SUPER:
-            await conn.execute(text(stmt))
-        # Admin and customer/business emails never overlap (migration 0027).
-        from app.db import account_guard
-
-        await conn.execute(text(account_guard.ACCOUNT_TYPE_CHECK))
-        await conn.execute(text(account_guard.FUNCTION))
-        for stmt in account_guard.TRIGGERS:
-            await conn.execute(text(stmt))
-        # Escrow history and trade receipts are append-only (migration 0030).
-        from app.db import trade_guard
-
-        for stmt in trade_guard.TRIGGERS:
-            await conn.execute(text(stmt))
-        # Identity records: no deletes, purge only after retention, append-only access log (migration 0073).
-        from app.db import kyc_guard
-
-        for stmt in kyc_guard.STATEMENTS:
-            await conn.execute(text(stmt))
-        # Regulatory registers: no deletes, filed FIC reports and signed-off exports frozen (migration 0074).
-        from app.db import regulatory_guard
-
-        for stmt in regulatory_guard.STATEMENTS:
-            await conn.execute(text(stmt))
-        # Trade compliance: no deletes, append-only review log, kept decisions, reporting views (migration 0075).
-        from app.db import trade_compliance_guard
-
-        for stmt in trade_compliance_guard.STATEMENTS:
-            await conn.execute(text(stmt))
-        # Boardroom: append-only audit and votes, immutable published reports (migration 0045).
-        from app.db import board_guard
-
-        for stmt in board_guard.STATEMENTS:
-            await conn.execute(text(stmt))
+    await bootstrap.build(engine.begin)
     yield
     await engine.dispose()
 

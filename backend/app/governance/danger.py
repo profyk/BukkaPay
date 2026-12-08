@@ -138,7 +138,7 @@ async def confirm(request: Request, ctx: AdminContext) -> str | None:
         return None
     admin = ctx.admin
     if not admin.danger_code_hash:
-        if get_settings().is_production:
+        if get_settings().strict:
             raise _err("Set your danger code (Security → Danger code) before doing this.",
                        "danger_code_setup_required")
         return None

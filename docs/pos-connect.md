@@ -83,9 +83,10 @@ two apart.
 
 ## Sandbox
 
-Test-mode API keys create `mode = test` sessions and are refused in production. Sandbox testing therefore runs on a
-**separate sandbox deployment** (its own API and database), so simulated money never touches production wallets.
-Setting up that deployment is an operational step (not done yet).
+Test-mode API keys create `mode = test` sessions and are refused in production. Sandbox testing runs on a
+**separate sandbox deployment** (sandbox-api.bukkapay.com: its own API, worker, database and Redis), so simulated money
+never touches production wallets. In the sandbox, codes are `000000`, a test business is verified instantly and POS
+Connect is activated on applying. See `docs/sandbox.md`.
 
 ## Status
 

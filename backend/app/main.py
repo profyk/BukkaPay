@@ -88,7 +88,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=settings.trusted_hosts_list if settings.is_production else ["*"],
+        allowed_hosts=settings.trusted_hosts_list if settings.strict else ["*"],
     )
 
     app.add_middleware(

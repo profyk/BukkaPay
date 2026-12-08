@@ -29,6 +29,9 @@ export const APP_URL =
  */
 export const apiUrl = (endpoint: string) => `${API_BASE}${endpoint}`;
 
+/** The developer sandbox build (sandbox.bukkapay.com → sandbox-api.bukkapay.com): test money, fixed codes. */
+export const SANDBOX = process.env.EXPO_PUBLIC_SANDBOX === "1";
+
 /**
  * PAY_URL: the separate public app where anyone pays a link, claims money
  * or views a trade invoice (pay.bukkapay.com). Every link we share uses it.

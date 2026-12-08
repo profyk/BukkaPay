@@ -82,6 +82,9 @@ api_router.include_router(trade_compliance_api.router)
 from app.api import pos as pos_api  # noqa: E402
 
 api_router.include_router(pos_api.router)
+from app.api import sandbox as sandbox_api  # noqa: E402
+
+api_router.include_router(sandbox_api.router)
 api_router.include_router(travel.router)
 api_router.include_router(chat.router)
 api_router.include_router(public.router)

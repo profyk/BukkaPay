@@ -103,11 +103,15 @@ async def send_code(db: AsyncSession, user: User) -> dict:
     if await _count(f"phoneotp-number:{target}", 86400) > int(cfg["maxPerNumberPerDay"]):
         raise ApiError("Too many codes sent to this number today. Try again tomorrow.", status_code=429)
 
-    code = f"{secrets.randbelow(1_000_000):06d}"
+    from app.core import sandbox
+
+    code = sandbox.CODE if sandbox.enabled() else f"{secrets.randbelow(1_000_000):06d}"
     body = (f"Your BukkaPay code is {code}. It expires in 10 minutes. "
             "Never share it: BukkaPay will never ask you for it.")
     settings = get_settings()
-    if bulksms.is_configured():
+    if sandbox.enabled():
+        pass  # sandbox: nothing is texted; the code is always sandbox.CODE
+    elif bulksms.is_configured():
         try:
             await sms.send(target, body, purpose="phone_verification", user_id=user.id, secret=True)
         except bulksms.SmsUnavailable as e:

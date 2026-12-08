@@ -125,13 +125,16 @@ async def _send(req: ContactChangeRequest, side: str, channel: str, destination:
             log.error("contact_change_email_code_failed", error=type(e).__name__)
             raise ApiError("We couldn't email the code just now. Please try again in a minute.", status_code=503) from e
         return
+    from app.core import sandbox
     from app.sms import service as sms
 
-    code = f"{secrets.randbelow(1_000_000):06d}"
+    code = sandbox.CODE if sandbox.enabled() else f"{secrets.randbelow(1_000_000):06d}"
     what = "to confirm it's you" if side == "old" else "to confirm your new number"
     body = (f"BukkaPay code {code} {what}. It expires in 15 minutes. "
             "Never share it: BukkaPay staff will never ask for it.")
-    if not bulksms.is_configured() and not get_settings().is_production:
+    if sandbox.enabled():
+        pass  # sandbox: nothing is texted; the code is always sandbox.CODE
+    elif not bulksms.is_configured() and not get_settings().is_production:
         log.warning("contact_change_code_dev", side=side, to=bulksms.mask(destination), code=code)
     else:
         try:
