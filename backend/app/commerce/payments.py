@@ -115,6 +115,12 @@ async def refund(db: AsyncSession, order: MarketplaceOrder, *, reason: str, amou
     The merchant's balance must cover its share. Returns the amount refunded."""
     from datetime import UTC, datetime
 
+    from sqlalchemy import select
+
+    # Lock the order and re-read it: two refunds at once (dashboard + API, a retry with a new key, a refund request
+    # being decided) must not both see the full amount as refundable and pay it back twice.
+    order = (await db.execute(select(MarketplaceOrder).where(MarketplaceOrder.id == order.id).with_for_update()
+                              .execution_options(populate_existing=True))).scalar_one()
     if order.status != "paid" or order.journal_entry_id is None:
         raise ApiError(f"This order is {order.status}; only paid orders can be refunded")
     already = order.refunded_amount or Decimal("0.00")
