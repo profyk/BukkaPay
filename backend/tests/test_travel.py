@@ -164,3 +164,45 @@ async def test_wrong_pin_or_currency_is_refused(client: AsyncClient, admin: dict
 async def test_admin_travel_crud_requires_admin_auth(client: AsyncClient):
     r = await client.get("/api/admin/travel/operators")
     assert r.status_code == 401
+
+
+async def test_two_cancels_at_once_refund_the_ticket_once(client: AsyncClient, admin: dict, funded_user: dict):
+    """A double tap on Cancel: the second cancel waits on the first one's lock and then sees the ticket refunded."""
+    import asyncio
+    import uuid
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.core.config import get_settings
+    from app.core.errors import ApiError
+    from app.db.base import get_session_factory
+    from app.services import travel_service
+
+    seed = await _seed_flight(client, admin, price="300.00")
+    offer = (await _search(client, funded_user, seed))[0]
+    r = await client.post("/api/travel/flights/book", json={
+        "pin": TEST_PIN, "offerId": offer["id"], "fromCardId": funded_user["card_id"], "adults": 1,
+        "travellers": [_traveller()]}, headers=funded_user["headers"])
+    assert r.status_code == 201, r.text
+    booking_id, user_id = r.json()["id"], uuid.UUID(funded_user["user"]["id"])
+    other = create_async_engine(get_settings().sqlalchemy_database_url)
+    async with get_session_factory()() as a, async_sessionmaker(other, expire_on_commit=False)() as b:
+        await travel_service.cancel_booking(a, user_id, booking_id)  # row locked, not committed
+
+        async def second():
+            try:
+                await travel_service.cancel_booking(b, user_id, booking_id)
+                await b.commit()
+                return "refunded again"
+            except ApiError as e:
+                await b.rollback()
+                return e.status_code
+
+        task = asyncio.create_task(second())
+        await asyncio.sleep(0.5)
+        await a.commit()
+        outcome = await asyncio.wait_for(task, timeout=20)
+    await other.dispose()
+    assert outcome != "refunded again", "the ticket was refunded twice"
+    cards = (await client.get("/api/cards", headers=funded_user["headers"])).json()
+    assert next(c for c in cards if c["id"] == funded_user["card_id"])["balance"] == "1000.00"  # refunded once
