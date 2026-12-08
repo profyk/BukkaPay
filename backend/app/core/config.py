@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     stitch_wallet_rails: bool | None = Field(default=None, alias="STITCH_WALLET_RAILS")  # None = auto
     # Payout rail used for bank / mobile-wallet payouts: mock | onafriq | yellowcard
     payout_rail: str = Field(default="mock", alias="PAYOUT_RAIL")
+    # Sponsor-bank rail (app.banking): bank-account payouts to these countries go out in ISO 20022 payment files
+    # from BukkaPay's own bank account instead of a PSP. Empty = off. e.g. "ZA,BW".
+    bank_rail_countries: str = Field(default="", alias="BANK_RAIL_COUNTRIES")
 
     # Yellow Card Payments API (local fiat on/off-ramps). mode: mock (no keys; refused in
     # production) | sandbox | production. Docs: https://docs.yellowcard.engineering

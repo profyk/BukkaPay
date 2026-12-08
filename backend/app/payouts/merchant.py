@@ -162,10 +162,9 @@ async def _price(db: AsyncSession, merchant: Merchant, recipient: PayoutRecipien
     fee = engine._minor((await fees.compute(db, "payout", _dec(send, source_ccy), currency=source_ccy,
                                             country=merchant.country_code, method=recipient.method,
                                             customer_type="business")).fee, source_ccy)
-    rail_code = rails_mod.code_for_country(recipient.country)
-    try:  # the rail must serve this corridor before anything is promised
-        await rails_mod.by_code(rail_code).quote(send=Minor(send, source_ccy), receive_currency=recipient.currency,
-                                                 country=recipient.country, method=recipient.method)
+    try:  # a rail must serve this corridor before anything is promised (failover to the next rail)
+        rail_code = await rails_mod.choose(send=Minor(send, source_ccy), receive_currency=recipient.currency,
+                                           country=recipient.country, method=recipient.method)
     except rails_mod.RailUnavailable as e:
         raise ApiError(f"Payouts to this country are temporarily unavailable: {e}", status_code=503) from e
     return {"send": send, "receive": receive, "fee": fee, "rate": rate, "spread": spread, "rail": rail_code}

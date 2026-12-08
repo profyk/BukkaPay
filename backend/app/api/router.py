@@ -112,6 +112,7 @@ api_router.include_router(global_payouts_api.router)
 api_router.include_router(developer_api.router)
 
 from app.api.admin import auth as admin_auth
+from app.api.admin import bank_rail as admin_bank_rail
 from app.api.admin import board as admin_board
 from app.api.admin import cards as admin_cards
 from app.api.admin import chat as admin_chat
@@ -145,6 +146,7 @@ admin_router.include_router(admin_chat.router)
 admin_router.include_router(admin_network.router)
 admin_router.include_router(admin_regulatory.router)
 admin_router.include_router(admin_pos.router)
+admin_router.include_router(admin_bank_rail.router)
 admin_router.include_router(admin_cards.router)
 admin_router.include_router(admin_website.router)
 admin_router.include_router(admin_legal.router)

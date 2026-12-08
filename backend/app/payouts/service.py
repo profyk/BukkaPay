@@ -85,7 +85,7 @@ async def quote(db: AsyncSession, user: User, *, source_wallet_id: str, recipien
     recipient = await _own_recipient(db, user, recipient_id)
     w_ccy, r_ccy = wallet.currency, recipient.currency
     internal = await _in_network_user(db, recipient, user.id)
-    rail_code = INTERNAL if internal else rails_mod.code_for_country(recipient.country)
+    rail_code = INTERNAL
 
     from app.services import swap_service
 
@@ -120,9 +120,9 @@ async def quote(db: AsyncSession, user: User, *, source_wallet_id: str, recipien
     if not internal:
         fee = _minor((await fees.compute(db, "payout", _dec(send, w_ccy), currency=w_ccy, country=user.residence_country,
                                          method=recipient.method)).fee, w_ccy)
-        try:  # ask the rail early: a corridor it can't serve fails here, not after money moved
-            await rails_mod.by_code(rail_code).quote(send=Minor(send, w_ccy), receive_currency=r_ccy,
-                                                     country=recipient.country, method=recipient.method)
+        try:  # ask the rails early (failover to the next one): a corridor none can serve fails here, before money moves
+            rail_code = await rails_mod.choose(send=Minor(send, w_ccy), receive_currency=r_ccy,
+                                               country=recipient.country, method=recipient.method)
         except rails_mod.RailUnavailable as e:
             raise ApiError(f"Payouts to this country are temporarily unavailable: {e}", status_code=503) from e
     await limits.check(db, user, "cross_border", _dec(send + fee, w_ccy), currency=w_ccy, country=user.residence_country)

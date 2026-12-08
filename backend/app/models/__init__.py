@@ -9,6 +9,7 @@ from app.models import (
     developer,  # noqa: F401  (API request logs, webhook deliveries)
 )
 from app.models.admin import AdminInvite, AdminSession, AdminUser
+from app.models.bank_rail import BankAccount, BankFileImport, BankPaymentFile  # noqa: F401
 from app.models.biometric import BiometricDevice, BiometricPaymentKey  # noqa: F401
 from app.models.board import BoardAccessLog, BoardFinancial, BoardMember, BoardSession, BoardUpdate
 from app.models.cards import (

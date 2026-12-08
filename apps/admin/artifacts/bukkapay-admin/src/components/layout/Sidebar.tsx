@@ -109,6 +109,7 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
       { href: "/treasury",       label: "Treasury",           icon: Landmark,        perm: "ledger.view" },
       { href: "/safeguarding",   label: "Safeguarding",       icon: ShieldCheck,     perm: "ledger.view" },
       { href: "/card-topups",    label: "Card Top-ups & Banks", icon: CreditCard,    perm: "reconciliation.view" },
+      { href: "/bank-payments",  label: "Bank Payments",      icon: Landmark,        perm: "reconciliation.view" },
       { href: "/ledger",         label: "Ledger",             icon: BookOpen,        perm: "ledger.view" },
       { href: "/reconciliation", label: "Reconciliation",     icon: Scale,           perm: "reconciliation.view" },
       { href: "/money-controls", label: "Money Controls",     icon: ShieldAlert,     perm: "ledger.view" },

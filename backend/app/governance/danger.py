@@ -55,6 +55,12 @@ DANGEROUS: set[tuple[str, str]] = {
     ("POST", "/contributions/{campaign_id}/suspend"),
     # Merchant global payouts: BukkaPay's release/rejection of large payouts, and the review thresholds.
     ("POST", "/global-payouts/{payout_id}/review"),
+    # Sponsor-bank rail: a payment file instructs the bank to pay; an imported bank file settles or reverses payouts;
+    # the accounts are where money is paid from.
+    ("POST", "/bank-rail/files"),
+    ("POST", "/bank-rail/imports"),
+    ("POST", "/bank-rail/accounts"),
+    ("PATCH", "/bank-rail/accounts/{account_id}"),
     ("PUT", "/global-payouts/thresholds"),
     ("POST", "/kyc/{user_id}/reject"),
     ("POST", "/merchants/{merchant_id}/kyb"),
