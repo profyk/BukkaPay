@@ -20,6 +20,8 @@ with production (accounts, keys, balances, data).
   portal drives them.
 - **Test money**: Add money → any amount → "Simulate paid" (mock Yellow Card rail, `POST /api/dev/yellowcard/simulate`),
   posted through the normal ledger.
+  Each deploy's launch sync opens the mock rail in every open country (`sandbox.open_mock_rails`; never a real
+  provider, never outside the sandbox).
 - **Everything else is production's rules**: secrets required, admin MFA, danger code, admin origin checks, trusted
   hosts, CORS allow-list, PINs, ledger, limits.
 - **Never live**: the API refuses to start in the sandbox with a live provider configured (`Settings.sandbox_never_live`:

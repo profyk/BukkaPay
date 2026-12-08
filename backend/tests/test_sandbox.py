@@ -103,3 +103,49 @@ async def test_sandbox_phone_code_is_fixed_and_never_texted(client: AsyncClient,
     assert (await client.post("/api/auth/phone/send-code", json={}, headers=user["headers"])).status_code == 200
     r = await client.post("/api/auth/phone/verify", json={"code": sandbox.CODE}, headers=user["headers"])
     assert r.status_code == 200, r.text
+
+
+async def test_mock_rail_opens_only_in_the_sandbox_and_tops_up(client: AsyncClient, user: dict, monkeypatch):
+    from sqlalchemy import select
+
+    from app.db.base import get_session_factory
+    from app.models.platform import PaymentProvider, ProviderCountry
+
+    async def _coverage() -> tuple[str, str]:
+        async with get_session_factory()() as db:
+            p = (await db.execute(select(PaymentProvider).where(PaymentProvider.code == sandbox.MOCK_RAIL))).scalar_one()
+            za = (await db.execute(select(ProviderCountry).where(ProviderCountry.provider_id == p.id,
+                                                                 ProviderCountry.country_code == "ZA"))).scalar_one()
+            return p.status, za.status
+
+    async def _open() -> list[str]:
+        async with get_session_factory()() as db:
+            out = await sandbox.open_mock_rails(db)
+            await db.commit()
+            return out
+
+    before = await _coverage()
+    assert await _open() == []  # not the sandbox: nothing changes
+    assert await _coverage() == before
+    monkeypatch.setattr(sandbox, "enabled", lambda: True)
+    try:
+        changes = await _open()
+        assert await _coverage() == ("active", "live") and changes
+        assert await _open() == []  # idempotent
+        r = await client.post("/api/wallet/topup/yellowcard", json={"amount": "250.00", "channel": "bank"},
+                              headers={**user["headers"], "Idempotency-Key": "sbx-topup-1"})
+        assert r.status_code in (200, 201), r.text
+        ref = r.json()["reference"]
+        r = await client.post("/api/dev/yellowcard/simulate", json={"reference": ref, "status": "complete"},
+                              headers=user["headers"])
+        assert r.status_code == 200, r.text
+        r = await client.get(f"/api/wallet/topup/yellowcard/{ref}", headers=user["headers"])
+        assert r.json()["status"] == "completed", r.text
+    finally:
+        async with get_session_factory()() as db:  # leave the shared test database as seeded
+            p = (await db.execute(select(PaymentProvider).where(PaymentProvider.code == sandbox.MOCK_RAIL))).scalar_one()
+            p.status = before[0]
+            for row in (await db.execute(select(ProviderCountry).where(ProviderCountry.provider_id == p.id))).scalars():
+                if row.country_code == "ZA":
+                    row.status = before[1]
+            await db.commit()
