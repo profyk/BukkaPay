@@ -55,6 +55,10 @@ DANGEROUS: set[tuple[str, str]] = {
     ("POST", "/contributions/{campaign_id}/suspend"),
     # Merchant global payouts: BukkaPay's release/rejection of large payouts, and the review thresholds.
     ("POST", "/global-payouts/{payout_id}/review"),
+    # Manual money moves: settling a withdrawal by hand, and failing (refunding) a cross-border transfer — a wrong
+    # refund pays the sender twice if the rail did deliver.
+    ("POST", "/withdrawal-requests/{withdrawal_id}/confirm"),
+    ("POST", "/cross-border-transfers/{reference}/fail"),
     ("PUT", "/global-payouts/thresholds"),
     ("POST", "/kyc/{user_id}/reject"),
     ("POST", "/merchants/{merchant_id}/kyb"),
