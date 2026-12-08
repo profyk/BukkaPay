@@ -116,7 +116,8 @@ async def pay_payment_request(db: AsyncSession, request_id: str, payer_id: uuid.
 
 
 async def cancel_payment_request(db: AsyncSession, request_id: str, user_id: uuid.UUID) -> PaymentRequest:
-    request = await get_payment_request(db, request_id)
+    # Locked like pay_payment_request: without it a cancel racing a payment could overwrite PAID with CANCELLED.
+    request = await get_payment_request(db, request_id, for_update=True)
     if request is None or request.user_id != user_id:
         raise ApiError("Payment request not found", status_code=404)
     if request.status != PaymentRequestStatus.PENDING:
@@ -127,7 +128,7 @@ async def cancel_payment_request(db: AsyncSession, request_id: str, user_id: uui
 
 
 async def decline_payment_request(db: AsyncSession, request_id: str, user_id: uuid.UUID) -> PaymentRequest:
-    request = await get_payment_request(db, request_id)
+    request = await get_payment_request(db, request_id, for_update=True)
     if request is None or request.payer_user_id != user_id:
         raise ApiError("Payment request not found", status_code=404)
     if request.status != PaymentRequestStatus.PENDING:
@@ -137,12 +138,13 @@ async def decline_payment_request(db: AsyncSession, request_id: str, user_id: uu
     return request
 
 
-async def get_payment_request(db: AsyncSession, request_id: str) -> PaymentRequest | None:
+async def get_payment_request(db: AsyncSession, request_id: str, *, for_update: bool = False) -> PaymentRequest | None:
     try:
         request_uuid = uuid.UUID(request_id)
     except ValueError:
         return None
-    result = await db.execute(select(PaymentRequest).where(PaymentRequest.id == request_uuid))
+    q = select(PaymentRequest).where(PaymentRequest.id == request_uuid)
+    result = await db.execute(q.with_for_update() if for_update else q)
     return result.scalar_one_or_none()
 
 
