@@ -66,7 +66,7 @@ bypasses RLS. An event trigger applies it to tables created later.
 ## 7. Load and resilience
 
 - [ ] Load test the API at 5× expected pilot peak (login, balance, send, QR pay) and watch DB connections against the Supabase pool limit (Nano: 60)
-- [ ] Worker running (`railway.worker.json`): outbox, settlement, card holds, reconciliation crons
+- [ ] Worker running (Railway service `worker`): outbox, settlement, card holds, reconciliation crons
 - [ ] Uptime check on `https://api.bukkapay.com/health`, alerts to the on-call phone
 
 ## 8. Before opening the doors

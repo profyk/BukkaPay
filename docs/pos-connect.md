@@ -87,6 +87,27 @@ Test-mode API keys create `mode = test` sessions and are refused in production. 
 **separate sandbox deployment** (its own API and database), so simulated money never touches production wallets.
 Setting up that deployment is an operational step (not done yet).
 
+## Developer portal (developers.bukkapay.com)
+
+Separate Next.js app (`apps/pos-portal`, Vercel project `bukkapay-pos-portal`, deploys from `main`). Sign-in with
+BukkaPay Business accounts; an organisation is a business, and owners, admins and managers can use it (others see it
+greyed out). Production and Sandbox are separate environments with separate sessions; the Sandbox switch appears once
+`NEXT_PUBLIC_SANDBOX_API_URL` is set.
+
+| Page | What it does |
+|---|---|
+| Overview | integration status, request production access (the POS Connect application) |
+| Credentials | `pos:*` API keys: create (shown once), rotate (old key valid 24 h), revoke; test keys only in the sandbox |
+| Webhooks | endpoints (signing secret shown once), send test, delivery history, payload, replay |
+| Activity | 30-day request counts, errors, recent requests and response times |
+| POS simulator | sandbox only; a till that creates a payment, shows the QR, follows the status, retries, cancels, refunds |
+| Stores & tills | register store and till codes, suspend / activate tills |
+| Team | who has access (invites stay in the merchant dashboard) |
+| Docs (`/docs`, public) | the POS Connect API, webhook verification in Node and Python |
+
+The API only accepts browser calls from listed origins: `https://developers.bukkapay.com` is in `ALLOWED_ORIGINS` on
+the API service (and must be added to the sandbox API's list too).
+
 ## Status
 
 | Area | Status |
@@ -95,7 +116,8 @@ Setting up that deployment is an operational step (not done yet).
 | Customer app Scan & Pay (review, wallets, PIN/biometric, result) | COMPLETED (type-checked; not yet run on a device) |
 | Merchant dashboard POS Connect page | COMPLETED (type-checked) |
 | Admin POS Connect page | COMPLETED (type-checked) |
-| POS developer portal (separate app), POS simulator | NOT IMPLEMENTED — next phase |
+| POS developer portal (`apps/pos-portal`, developers.bukkapay.com) | COMPLETED AND DEPLOYED (2026-12-08, PR #71) |
+| POS simulator (in the portal) | COMPLETED — usable once the sandbox exists (needs `NEXT_PUBLIC_SANDBOX_API_URL`) |
 | Sandbox deployment | BLOCKED: needs a separate sandbox environment |
 | Retailer / POS-vendor adapters | BLOCKED BY EXTERNAL DEPENDENCY (partner specifications, agreements) |
 | Regulatory: acting as a payment facilitator for third-party retailers | Needs legal / SARB-PASA confirmation before live merchants |

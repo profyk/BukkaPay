@@ -4,13 +4,14 @@
 
 | Component | Host | Deployed by | Source |
 |---|---|---|---|
-| API (FastAPI, uvicorn) | Railway service `BukkaPay-Backend` → api.bukkapay.com | `.github/workflows/deploy-backend.yml` (`railway up`) **after CI passes** | `backend/`, `backend/railway.json` |
-| Worker (arq: crons, outbox, Paynow polling…) | Railway service `worker` | same workflow | `backend/railway.worker.json` |
-| Database | Supabase Postgres (pooler 6543) | migrations run by Railway pre-deploy `alembic upgrade head` (`railway.json`) | `backend/alembic/versions` |
+| API (FastAPI, uvicorn) | Railway service `BukkaPay-Backend` → api.bukkapay.com | `.github/workflows/deploy-backend.yml` (`railway up`) **after CI passes** | `backend/` (settings on the Railway service) |
+| Worker (arq: crons, outbox, Paynow polling…) | Railway service `worker` | same workflow | `backend/` (settings on the Railway service) |
+| Database | Supabase Postgres (pooler 6543) | migrations run by Railway pre-deploy `alembic upgrade head` | `backend/alembic/versions` |
 | Redis | Railway | — | `REDIS_URL` |
 | Website www.bukkapay.com, merchant.bukkapay.com | Vercel | `.github/workflows/deploy-web.yml` (typecheck + `vercel build` + smoke test) | `apps/website`, `apps/merchant` |
 | Customer web app.bukkapay.com | Vercel | `.github/workflows/deploy-frontend-web.yml` (Expo web export) | `apps/customer` |
 | Pay page pay.bukkapay.com | Vercel | Vercel Git integration (main) | `apps/pay` |
+| POS Developer Portal developers.bukkapay.com | Vercel project `bukkapay-pos-portal` | Vercel Git integration (main) | `apps/pos-portal` |
 | Admin admin.bukkapay.com, Boardroom board.bukkapay.com | Vercel | Vercel Git integration (main) | `apps/admin/artifacts/bukkapay-admin` |
 | Mobile apps | App/Play stores | EAS (manual) | `apps/customer` |
 
@@ -50,3 +51,24 @@ DATABASE_URL=<read-only> python backend/scripts/check_ledger_invariants.py      
 API/worker: redeploy the previous successful commit from Railway's deployment list (or workflow_dispatch on
 that ref). Migrations are additive, so the previous code runs on the newer schema; only run `alembic downgrade`
 with the owner's approval. Vercel: "Promote" the previous deployment.
+
+## Railway service settings
+
+Build and deploy settings are stored on each Railway service (Settings tab). There is no `railway.json`: Railway's
+Config as Code ends on 2027-01-01, so the files were removed on 2026-12-08 after the same settings were written to the
+services. Change settings on the service and update this table in the same change.
+
+| Setting | API (`BukkaPay-Backend`) | Worker (`worker`) |
+|---|---|---|
+| Builder | Dockerfile (`Dockerfile`), root directory `backend` | same |
+| Build command | none (the Dockerfile builds) | none |
+| Start command | `sh -c "uvicorn server:app --host 0.0.0.0 --port $PORT --workers ${WEB_CONCURRENCY:-4}"` | `arq worker.WorkerSettings` |
+| Pre-deploy | `sh -c "alembic upgrade head && python -m app.launch sync"` | none |
+| Health check | `/healthz`, 120 s | none |
+| Restart | on failure, 3 retries | same |
+| Replicas | 1 in `europe-west4-drams3a` | same |
+| Sleep when idle | on | on |
+
+Railway's `railway config migrate` generator copied wrong values (an `npm` build) and skipped the worker, and its
+`.railway/railway.ts` format documents no Dockerfile builder, so it isn't used. Check a deploy used the right settings
+in the deployment's details (builder DOCKERFILE, pre-deploy ran).
