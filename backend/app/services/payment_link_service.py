@@ -149,8 +149,12 @@ async def get_saved_links(db: AsyncSession, user_id: uuid.UUID) -> list[PaymentL
 
 
 async def save_link(db: AsyncSession, user_id: uuid.UUID, link_id: uuid.UUID) -> None:
-    db.add(SavedPaymentLink(user_id=user_id, payment_link_id=link_id))
-    await db.flush()
+    """Idempotent: saving an already-saved link does nothing (a second row used to break the lookups → 500)."""
+    exists = (await db.execute(select(SavedPaymentLink.id).where(
+        SavedPaymentLink.user_id == user_id, SavedPaymentLink.payment_link_id == link_id))).first()
+    if exists is None:
+        db.add(SavedPaymentLink(user_id=user_id, payment_link_id=link_id))
+        await db.flush()
 
 
 async def unsave_link(db: AsyncSession, user_id: uuid.UUID, link_id: str) -> None:
@@ -163,10 +167,9 @@ async def unsave_link(db: AsyncSession, user_id: uuid.UUID, link_id: str) -> Non
             SavedPaymentLink.user_id == user_id, SavedPaymentLink.payment_link_id == link_uuid
         )
     )
-    saved = result.scalar_one_or_none()
-    if saved:
+    for saved in result.scalars().all():  # all of them: older duplicates included
         await db.delete(saved)
-        await db.flush()
+    await db.flush()
 
 
 async def has_payments(db: AsyncSession, link: PaymentLink) -> bool:

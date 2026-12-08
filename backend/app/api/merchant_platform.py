@@ -615,11 +615,18 @@ async def list_checkout_links(merchant_id: str, user_id=Depends(get_current_user
 async def cancel_checkout_link(merchant_id: str, link_id: str, user_id=Depends(get_current_user_id),
                                db: AsyncSession = Depends(get_db)):
     from app.models.enums import PaymentLinkStatus
+    from app.services import payment_link_service
 
     merchant, _ = await merchant_access(db, merchant_id, user_id, "collect")
-    link = await db.get(PaymentLink, uuid.UUID(link_id))
-    if link is None or link.merchant_id != merchant.id:
+    try:
+        lid = uuid.UUID(link_id)
+    except ValueError:
+        raise ApiError("Link not found", status_code=404) from None
+    existing = await db.get(PaymentLink, lid)
+    if existing is None or existing.merchant_id != merchant.id:
         raise ApiError("Link not found", status_code=404)
+    # Locked like a payment: a cancel racing a customer's payment must not overwrite PAID.
+    link = await payment_link_service.lock_link(db, lid)
     if link.status != PaymentLinkStatus.PENDING:
         raise ApiError("Only unpaid links can be cancelled", status_code=409)
     link.status = PaymentLinkStatus.CANCELLED
