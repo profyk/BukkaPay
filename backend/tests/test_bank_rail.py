@@ -174,6 +174,9 @@ async def test_file_status_report_and_statement_end_to_end(client: AsyncClient, 
         snap = (await db.execute(select(CustodianBalanceSnapshot).where(
             CustodianBalanceSnapshot.custodian_id == uuid.UUID(acct["custodianId"])))).scalar_one()
         assert snap.balance == Decimal("125000.00") and snap.source == "statement"
+        # Proof of reserve sums every custodian's latest balance: don't leave this test bank's R125 000 behind.
+        await db.delete(snap)
+        await db.commit()
     detail = (await client.get(f"/api/admin/bank-rail/files/{f['id']}", headers=admin["headers"])).json()
     assert detail["status"] == "partially_accepted"
     await assert_ledger_consistent()
