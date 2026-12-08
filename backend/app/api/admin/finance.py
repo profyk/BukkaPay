@@ -239,7 +239,7 @@ async def update_payment_link_status(
     link = await svc.get_payment_link(db, link_id)
     if link is None:
         raise ApiError("Payment link not found", status_code=404)
-    await svc.update_payment_link_status(link, body.status)
+    link = await svc.update_payment_link_status(db, link, body.status)
     await db.flush()
     await db.refresh(link)
     return {"success": True, "paymentLink": {c.name: getattr(link, c.name) for c in link.__table__.columns}}
