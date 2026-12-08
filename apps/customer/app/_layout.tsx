@@ -8,6 +8,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { installIdempotency } from "../lib/idempotency";
 import { installSessionGuard } from "../lib/sessionGuard";
 import PushBridge from "../components/PushBridge";
+import SandboxBanner from "../components/SandboxBanner";
 
 // Every payment request carries an Idempotency-Key (see lib/idempotency).
 installIdempotency();
@@ -22,6 +23,7 @@ export default function RootLayout() {
           <ThemeProvider>
             <CurrencyProvider>
               <PushBridge />
+              <SandboxBanner />
               <Stack screenOptions={{ headerShown: false }}>
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="(auth)" />

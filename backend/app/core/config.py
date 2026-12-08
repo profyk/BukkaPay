@@ -292,6 +292,18 @@ class Settings(BaseSettings):
         return self.env.lower() == "production"
 
     @property
+    def is_sandbox(self) -> bool:
+        """The public developer sandbox (ENV=sandbox): its own database, test money only, every payment provider on
+        mock or test. Not production, so test API keys work, but it keeps production's security rules for admins,
+        secrets and hosts (see `strict`)."""
+        return self.env.lower() == "sandbox"
+
+    @property
+    def strict(self) -> bool:
+        """Production security rules: production, and the public sandbox."""
+        return self.is_production or self.is_sandbox
+
+    @property
     def allowed_origins_list(self) -> list[str]:
         origins = [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
         if not self.is_production:
@@ -332,7 +344,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_profile(self):
-        if self.is_production:
+        if self.strict:
             import os
 
             if not os.environ.get("OWNER_EMAIL"):
@@ -352,6 +364,29 @@ class Settings(BaseSettings):
                     "Production requires secure secrets and CORS settings: "
                     + ", ".join(missing)
                 )
+        return self
+
+    @model_validator(mode="after")
+    def sandbox_never_live(self):
+        """The sandbox must never reach a live payment, card, KYC or SMS provider: refuse to start if one is set."""
+        if not self.is_sandbox:
+            return self
+        live = {
+            "YELLOWCARD_ENV": self.yellowcard_env == "production",
+            "RAIN_ENV": self.rain_env == "production",
+            "PAYMENTOLOGY_ENV": self.paymentology_env == "production",
+            "ONAFRIQ_ENV": self.onafriq_env == "production",
+            "ZIM_MOMO_ENV": self.zim_momo_env == "production",
+            "PAYNOW_MODE": (self.paynow_mode or "").lower() == "live",
+            "CARD_TOPUP_MODE": (self.card_topup_mode or "").lower() == "live",
+            "ACQUIRER_ENV": (self.acquirer_env or "").lower() == "live",
+            "STITCH_WALLET_RAILS": bool(self.stitch_wallet_rails),
+            "SMILE_ID_SANDBOX": bool(self.smile_id_partner_id) and not self.smile_id_sandbox,
+            "BULKSMS_TOKEN_ID": bool(self.bulksms_token_id),
+        }
+        bad = sorted(k for k, on in live.items() if on)
+        if bad:
+            raise ValueError("The sandbox can't use live providers; unset or switch to test: " + ", ".join(bad))
         return self
 
 

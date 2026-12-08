@@ -65,7 +65,7 @@ async def admin_auth(
         # The master key skips login and MFA, so in production it can do one
         # thing only: email the owner a recovery invite. Everything else needs
         # a real admin session.
-        if settings.is_production and not request.url.path.rstrip("/").endswith("/owner-invite"):
+        if settings.strict and not request.url.path.rstrip("/").endswith("/owner-invite"):
             raise ApiError("The master key can only send the owner's recovery invite", status_code=403)
         return AdminContext(is_master_key=True, ip=_client_ip(request))
 
@@ -80,7 +80,7 @@ async def admin_auth(
             raise ApiError("Admin account inactive", status_code=401)
         # MFA is mandatory for every privileged account in production: until
         # it's enrolled, the session can only enrol it.
-        if (settings.is_production and not admin.mfa_enabled
+        if (settings.strict and not admin.mfa_enabled
                 and not request.url.path.endswith(("/auth/mfa/setup", "/auth/mfa/confirm", "/auth/me",
                                                     "/auth/logout"))):
             raise ApiError("Set up multi-factor authentication to continue", status_code=403)
@@ -168,7 +168,7 @@ def is_allowed_admin_origin(request: Request) -> bool:
     *.vercel.app rule would let anyone's Vercel deployment through. Preview
     deployments that need admin access are listed in ADMIN_ALLOWED_ORIGINS."""
     settings = get_settings()
-    if not settings.is_production:
+    if not settings.strict:
         return True
     origin = request.headers.get("origin", "").rstrip("/")
     if not origin:

@@ -18,6 +18,7 @@ import re
 
 import httpx
 
+from app.core import sandbox
 from app.core.config import get_settings
 
 
@@ -52,7 +53,7 @@ def _project_url() -> str | None:
 
 
 def is_configured() -> bool:
-    return bool(_api_key() and _project_url())
+    return sandbox.enabled() or bool(_api_key() and _project_url())
 
 
 def _endpoint(path: str) -> tuple[str, dict]:
@@ -65,6 +66,8 @@ def _endpoint(path: str) -> tuple[str, dict]:
 async def send_email_otp(email: str) -> None:
     """Ask Supabase to email a one-time code. `create_user` lets Supabase keep
     its own auth record for the address; BukkaPay accounts stay in our DB."""
+    if sandbox.enabled():
+        return  # sandbox: no email is sent; the code is always sandbox.CODE
     url, headers = _endpoint("otp")
     async with httpx.AsyncClient(timeout=10) as client:
         r = await client.post(url, headers=headers, json={"email": email, "create_user": True})
@@ -75,6 +78,8 @@ async def send_email_otp(email: str) -> None:
 
 async def verify_email_otp(email: str, code: str) -> bool:
     """True only if Supabase accepts the code for this email."""
+    if sandbox.enabled():
+        return code == sandbox.CODE
     url, headers = _endpoint("verify")
     async with httpx.AsyncClient(timeout=10) as client:
         r = await client.post(url, headers=headers, json={"type": "email", "email": email, "token": code})

@@ -12,7 +12,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { API_BASE } from "../lib/config";
+import { API_BASE, SANDBOX } from "../lib/config";
 import { getAuthHeader } from "../lib/auth";
 import { bankingOptions, cardTopUpOptions, startYcTopUp, ycOptions, ycTopUpStatus, type YcTopUp } from "../lib/money";
 import PaynowTopUp from "../components/PaynowTopUp";
@@ -23,7 +23,8 @@ import { useToast } from "../hooks/use-toast";
 
 const PRIMARY = "#7C3AED";
 const PENDING_KEY = "yc_pending_topup";
-const LOCAL_API = /localhost|127\.0\.0\.1/.test(API_BASE);
+// Mock top-ups can be finished by hand locally and in the sandbox (never in production: the API refuses).
+const LOCAL_API = SANDBOX || /localhost|127\.0\.0\.1/.test(API_BASE);
 
 export default function TopUp() {
   const router = useRouter();

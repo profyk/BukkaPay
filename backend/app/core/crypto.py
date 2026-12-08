@@ -25,8 +25,8 @@ def _fernet() -> Fernet:
     key = get_settings().card_data_key
     if key:
         return Fernet(key.encode())
-    if get_settings().is_production:
-        raise RuntimeError("CARD_DATA_KEY must be set in production")
+    if get_settings().strict:
+        raise RuntimeError("CARD_DATA_KEY must be set in production and the sandbox")
     # Deterministic development key so local data stays readable.
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(_DEV_KEY_SEED).digest()))
 
@@ -65,8 +65,8 @@ def _signing_key() -> bytes:
     settings = get_settings()
     secret = settings.secret_key
     if not secret:
-        if settings.is_production:
-            raise RuntimeError("SECRET_KEY must be set in production")
+        if settings.strict:
+            raise RuntimeError("SECRET_KEY must be set in production and the sandbox")
         secret = "bukkapay-development-only-signing-key"
     return hashlib.sha256(("bukkapay-signing:" + secret).encode()).digest()
 
