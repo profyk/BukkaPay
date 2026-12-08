@@ -124,6 +124,7 @@ from app.api.admin import network as admin_network
 from app.api.admin import org as admin_org
 from app.api.admin import plans as admin_plans
 from app.api.admin import platform as admin_platform
+from app.api.admin import bank_rail as admin_bank_rail
 from app.api.admin import pos as admin_pos
 from app.api.admin import regulatory as admin_regulatory
 from app.api.admin import revenue as admin_revenue
@@ -145,6 +146,7 @@ admin_router.include_router(admin_chat.router)
 admin_router.include_router(admin_network.router)
 admin_router.include_router(admin_regulatory.router)
 admin_router.include_router(admin_pos.router)
+admin_router.include_router(admin_bank_rail.router)
 admin_router.include_router(admin_cards.router)
 admin_router.include_router(admin_website.router)
 admin_router.include_router(admin_legal.router)

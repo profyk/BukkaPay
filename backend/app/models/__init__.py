@@ -85,6 +85,7 @@ from app.models.platform import (
     TransactionLimit,
     Transfer,
 )
+from app.models.bank_rail import BankAccount, BankFileImport, BankPaymentFile  # noqa: F401
 from app.models.pos import (  # noqa: F401
     PosIntegration,
     PosPaymentSession,

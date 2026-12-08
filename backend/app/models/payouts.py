@@ -111,6 +111,9 @@ class Payout(Base, TimestampMixin):
     fx_spread_amount: Mapped[int] = mapped_column(BigInteger, default=0)
     quote_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     provider_reference: Mapped[str | None] = mapped_column(String(120))
+    # Sponsor-bank rail: the ISO 20022 payment file that carries this payout (app.banking).
+    bank_file_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("bank_payment_files.id"),
+                                                           index=True)
     failure_reason: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     debit_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("journal_entries.id"))

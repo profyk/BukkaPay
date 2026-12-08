@@ -214,24 +214,58 @@ def by_code(code: str) -> PayoutRail:
         from app.payouts.africa_rails import ZimMomoRail
 
         return ZimMomoRail()
+    if code == "bank":
+        from app.payouts.bank_rail import BankFileRail
+
+        return BankFileRail()
     raise RailUnavailable(f"No payout rail '{code}'")
 
 
-def code_for_country(country: str | None) -> str:
-    """Each destination uses its own rail: Zimbabwe → USD mobile money aggregator,
-    Yellow Card's payout countries → Yellow Card (once connected), else PAYOUT_RAIL."""
+def bank_rail_countries() -> set[str]:
+    return {c.strip().upper() for c in get_settings().bank_rail_countries.split(",") if c.strip()}
+
+
+def code_for_country(country: str | None, method: str | None = None) -> str:
+    """Each destination uses its own rail: bank accounts in BANK_RAIL_COUNTRIES → BukkaPay's sponsor bank (ISO 20022
+    files), Zimbabwe → USD mobile money aggregator, Yellow Card's payout countries → Yellow Card (once connected),
+    else PAYOUT_RAIL."""
+    # A rail is chosen only once it is really connected (keys set, not its mock):
+    # otherwise PAYOUT_RAIL decides (mock in tests/dev; in production an honest "unavailable").
+    return candidates(country, method)[0]
+
+
+def candidates(country: str | None, method: str | None = None) -> list[str]:
+    """Every rail that could carry a payout to `country` by `method`, best first: the sponsor bank (bank accounts in
+    BANK_RAIL_COUNTRIES), the country's own connected rail, then PAYOUT_RAIL."""
     from app.integrations import yellowcard as yc
     from app.payouts.africa_rails import YELLOWCARD_PAYOUT_COUNTRIES
 
     s = get_settings()
     c = (country or "").upper()
-    # A rail is chosen only once it is really connected (keys set, not its mock):
-    # otherwise PAYOUT_RAIL decides (mock in tests/dev; in production an honest "unavailable").
+    out: list[str] = []
+    if method == "bank" and c in bank_rail_countries():
+        out.append("bank")
     if c == "ZW" and s.zim_momo_env != "mock":
-        return "zim_momo"
+        out.append("zim_momo")
     if c in YELLOWCARD_PAYOUT_COUNTRIES and s.yellowcard_env != "mock" and yc.is_available():
-        return "yellowcard"
-    return s.payout_rail
+        out.append("yellowcard")
+    out.append(s.payout_rail)
+    return list(dict.fromkeys(out))
+
+
+async def choose(*, send: Minor, receive_currency: str, country: str | None, method: str | None) -> str:
+    """Failover at quote time, before any money moves: the first rail that will quote this payout carries it. A rail
+    that is down, unconfigured or can't serve the corridor is skipped. (After a payout is sent, an unknown outcome is
+    never moved to another rail: the outbox retries the same rail with the same idempotency key.)"""
+    errors = []
+    for code in candidates(country, method):
+        try:
+            await by_code(code).quote(send=send, receive_currency=receive_currency, country=country or "",
+                                      method=method or "")
+            return code
+        except (RailUnavailable, RailRejected) as e:
+            errors.append(f"{code}: {e}")
+    raise RailUnavailable("; ".join(errors) or "no rail")
 
 
 def configured() -> PayoutRail:
