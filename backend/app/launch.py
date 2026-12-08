@@ -236,6 +236,9 @@ async def sync(db: AsyncSession) -> dict:
     await _compliance(db, report)
     await _limits_and_wallets(db, countries, report)
     blocked = await _open_countries(db, countries, report)
+    from app.core import sandbox
+
+    report.extend(await sandbox.open_mock_rails(db))  # sandbox only: test money through the mock rail
     from app.governance import audit
 
     if report:
