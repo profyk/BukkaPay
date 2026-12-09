@@ -139,6 +139,8 @@ EXPLORE: list[dict] = [
          "description": "Manage your BukkaPay card: freeze, limits and which wallet pays.", "route": "/(tabs)/wallet"},
     ]},
     {"section": "Payment tools", "cards": [
+        {"key": "autopays", "title": "Autopays", "icon": "repeat-outline",
+         "description": "Rent, school fees, allowances — set once, paid on time.", "route": "/(screens)/autopays"},
         {"key": "payment_links", "title": "Payment Links", "icon": "link-outline",
          "description": "Request money with a link anyone can pay.", "route": "/(screens)/payment-links"},
         {"key": "wallet.qr_pay", "title": "Scan to Pay", "icon": "qr-code-outline",

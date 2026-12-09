@@ -52,7 +52,7 @@ async def test_save_and_unsave_a_link(client: AsyncClient):
     assert (await client.delete(f"/api/payment-links/{link['id']}/save", headers=u["headers"])).status_code == 200
 
 
-async def test_autopays_are_records_only_and_validated(client: AsyncClient):
+async def test_autopay_reminders_are_validated_and_move_no_money(client: AsyncClient):
     u = await signup(client)
     await fund_card(u["card_id"], "100.00")
     r = await client.post("/api/autopays", json={"billName": "Electricity", "amount": "not-a-number", "frequency": "monthly",
@@ -64,7 +64,7 @@ async def test_autopays_are_records_only_and_validated(client: AsyncClient):
     for bad in ({"frequency": "hourly"}, {"amount": "-5"}, {"billName": ""}):
         body = {"billName": "Water", "amount": "10.00", "frequency": "monthly", **bad}
         assert (await client.post("/api/autopays", json=body, headers=u["headers"])).status_code == 400, bad
-    assert await card_balance(u["card_id"]) == Decimal("100.00")  # nothing is paid: there's no autopay engine
+    assert await card_balance(u["card_id"]) == Decimal("100.00")  # no payee = reminder only (tests/test_autopays.py pays)
 
 
 async def test_subscription_wallet_must_be_own_and_same_currency(client: AsyncClient, admin: dict, business_user: dict,
@@ -92,7 +92,7 @@ async def test_trade_payment_cancel_is_own_and_open_only(client: AsyncClient):
     owner, mid = await _supplier(client)
     buyer, other = await _verified(client), await _verified(client)
     before = await card_balance(buyer["card_id"])
-    inv = await _invoice(client, owner, mid, qty="2", price="40")
+    inv = await _invoice(client, owner, mid, qty="1", price="6000")  # above the Tier 1 day limit: waits for documents
     r = await _pay_invoice(client, buyer, inv)
     assert r.status_code == 201 and r.json()["status"] == "pending_documents", r.text
     tp = r.json()["id"]

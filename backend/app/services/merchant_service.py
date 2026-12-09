@@ -374,6 +374,7 @@ def require_can_transact(merchant: Merchant) -> None:
 async def merchant_pay(
     db: AsyncSession, merchant: Merchant, *, amount: str | None, payer_id: uuid.UUID,
     payer_name: str | None, reference: str | None, qr_payload: str | None = None,
+    from_card_id: uuid.UUID | None = None,
 ) -> tuple[MerchantTransaction, Decimal]:
     """A signed-in customer pays a verified merchant from their wallet.
     With a signed QR payload, the amount/currency/reference of a dynamic QR
@@ -395,13 +396,20 @@ async def merchant_pay(
     if parsed_amount > merchant.daily_limit:
         raise ApiError(f"This exceeds the merchant's per-payment limit of {currency} {merchant.daily_limit}")
     await check_collection_cap(db, merchant, parsed_amount)
-    card = (
-        await db.execute(
-            select(WalletCard)
-            .where(WalletCard.user_id == payer_id, WalletCard.currency == currency)
-            .order_by(WalletCard.is_default.desc(), WalletCard.created_at)
-        )
-    ).scalars().first()
+    if from_card_id is not None:  # the payer chose the wallet (e.g. an autopay's source wallet)
+        card = await db.get(WalletCard, from_card_id)
+        if card is None or card.user_id != payer_id:
+            raise ApiError("Wallet not found", status_code=404)
+        if card.currency != currency:
+            raise ApiError(f"This business is paid in {currency}; choose a {currency} wallet")
+    else:
+        card = (
+            await db.execute(
+                select(WalletCard)
+                .where(WalletCard.user_id == payer_id, WalletCard.currency == currency)
+                .order_by(WalletCard.is_default.desc(), WalletCard.created_at)
+            )
+        ).scalars().first()
     if card is None:
         raise ApiError(f"You need a {currency} wallet to pay this merchant")
     if card.frozen or card.blocked or card.flagged:

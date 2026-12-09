@@ -39,7 +39,7 @@ from app.models.ledger import (
     WithdrawalRequest,
 )
 from app.models.legal import LegalDocument, LegalDocumentVersion
-from app.models.loyalty import AutoPay, Beneficiary, LoyaltyReward
+from app.models.loyalty import AutoPay, AutoPayRun, Beneficiary, LoyaltyReward
 from app.models.merchant import (
     BillingLink,
     Merchant,
@@ -203,6 +203,7 @@ __all__ = [
     "AdminUser",
     "AdminInvite",
     "AutoPay",
+    "AutoPayRun",
     "Beneficiary",
     "BillingLink",
     "Challenge",
