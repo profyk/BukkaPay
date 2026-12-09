@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
 
 from app.core.config import get_settings
@@ -15,6 +17,7 @@ async def send_resend_email(
     from_email: str | None = None,
     reply_to: str | None = None,
     headers: dict | None = None,
+    attachments: list[dict] | None = None,
 ) -> dict:
     settings = get_settings()
     if not settings.resend_api_key or not settings.resend_from_email:
@@ -27,7 +30,7 @@ async def send_resend_email(
     if not is_branded(html):
         html = layout(html, preheader=subject)
 
-    payload = {
+    payload: dict[str, Any] = {
         "from": f"{from_name} <{from_email or settings.resend_from_email}>",
         "to": [to],
         "subject": subject,
@@ -38,6 +41,8 @@ async def send_resend_email(
         payload["reply_to"] = reply_to
     if headers:
         payload["headers"] = headers
+    if attachments:  # [{"filename": "...pdf", "content": "<base64>"}]
+        payload["attachments"] = attachments
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         response = await client.post(

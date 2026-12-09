@@ -271,6 +271,17 @@ async def reconcile_payouts(ctx: dict) -> dict:
     return summary
 
 
+async def send_merchant_fee_statements(ctx: dict) -> int:
+    """Daily: last month's BukkaPay fee statement to every business that paid fees (each emailed once)."""
+    from app.merchants import statements
+
+    async with get_session_factory()() as db:
+        sent = await statements.send_monthly_fee_statements(db)
+        await db.commit()
+    log.info("merchant_fee_statements", sent=sent)
+    return sent
+
+
 async def rescreen_customers(ctx: dict) -> int:
     """Sanctions lists change daily: rescreen verified customers monthly."""
     from app.network import compliance

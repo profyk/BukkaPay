@@ -89,6 +89,29 @@ export default function GlobalPayouts() {
         </div>
       </Card>}
 
+      {!!bens?.length && (
+        <Card className="mb-6">
+          <p className="font-semibold mb-3">Saved beneficiaries</p>
+          <Table head={["Name", "Country", "Paid by", "Account", ""]}>
+            {bens.map((x) => (
+              <tr key={x.id} className="border-t border-line dark:border-white/10">
+                <td className="px-4 py-3">{x.nickname || x.name}{x.nickname && <div className="text-xs text-ink-muted">{x.name}</div>}</td>
+                <td className="px-4 py-3">{x.country} · {x.currency}</td>
+                <td className="px-4 py-3 capitalize">{x.method === "bank" ? x.bankName ?? "Bank" : x.operator ?? "Mobile wallet"}</td>
+                <td className="px-4 py-3 font-mono text-xs">{x.account ?? "—"}</td>
+                <td className="px-4 py-3 text-right">
+                  <Button variant="ghost" onClick={() => {
+                    if (!window.confirm(`Remove ${x.nickname || x.name}? Past payouts keep their details.`)) return
+                    void run(async () => { await api(`/merchants/${id}/global-payouts/beneficiaries/${x.id}`, { method: "DELETE" }); reloadBens() },
+                      "Beneficiary removed.")
+                  }}>Remove</Button>
+                </td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
+
       <Modal open={!!quote} title={`Confirm payout ${quote?.reference ?? ""}`} onClose={() => setQuote(null)}>
         {quote && <div className="grid gap-2 text-sm">
           <p>To <b>{quote.beneficiary?.name}</b> ({quote.beneficiary?.country}, {quote.beneficiary?.method})</p>

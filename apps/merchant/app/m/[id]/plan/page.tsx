@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useParams } from "next/navigation"
-import { api } from "@/lib/api"
+import { api, downloadFile } from "@/lib/api"
 import { useData } from "@/lib/hooks"
 import { money, when } from "@/lib/format"
 import { Badge, Button, Card, Empty, Modal, Notice, PageHeader, Table } from "@/components/ui"
@@ -218,6 +218,8 @@ export default function PlanPage() {
         </Table>
       )}
 
+      <BukkaPayInvoices merchantId={id} />
+
       <Modal open={!!picked} title={picked ? `Switch to ${picked.name}` : ""} onClose={() => setPicked(null)}>
         {picked && (
           <div className="space-y-4 text-sm">
@@ -231,5 +233,41 @@ export default function PlanPage() {
         )}
       </Modal>
     </>
+  )
+}
+
+
+type BkpInvoice = { number: string; kind: "plan" | "fees"; issuedAt: string; period: string | null; currency: string
+  total: string; status: string; note: string; lines: { description: string; quantity: number; amount: string }[] }
+
+/** BukkaPay's own invoices to this business: plan charges and monthly fee statements (also emailed to the owner). */
+function BukkaPayInvoices({ merchantId }: { merchantId: string }) {
+  const { data, error } = useData<BkpInvoice[]>(`/merchants/${merchantId}/bukkapay-invoices`)
+  const [msg, setMsg] = useState<string | null>(null)
+  const get = async (inv: BkpInvoice) => {
+    setMsg(null)
+    try { await downloadFile(`/merchants/${merchantId}/bukkapay-invoices/${inv.number}/pdf`, `${inv.number}.pdf`) }
+    catch (e: any) { setMsg(e.message) }
+  }
+  return (
+    <div className="mt-8">
+      <h2 className="font-display text-lg font-semibold">BukkaPay invoices &amp; statements</h2>
+      <p className="text-sm text-ink-muted mb-3">Every plan charge, and each month's transaction fees. A copy is emailed to the business owner.</p>
+      {(error || msg) && <Notice tone="error">{error || msg}</Notice>}
+      {!data ? null : !data.length ? <Empty>No invoices yet. They appear after a plan charge or a month with fees.</Empty> : (
+        <Table head={["Number", "Issued", "For", "Amount", "Status", ""]}>
+          {data.map((inv) => (
+            <tr key={inv.number} className="border-t border-line dark:border-white/10">
+              <td className="px-4 py-3 font-mono text-xs">{inv.number}</td>
+              <td className="px-4 py-3">{when(inv.issuedAt)}</td>
+              <td className="px-4 py-3">{inv.lines[0]?.description ?? (inv.kind === "fees" ? "Transaction fees" : "Plan")}</td>
+              <td className="px-4 py-3 tabular-nums">{money(inv.total, inv.currency)}</td>
+              <td className="px-4 py-3"><Badge value={inv.status} /></td>
+              <td className="px-4 py-3"><Button variant="secondary" onClick={() => get(inv)}>PDF</Button></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </div>
   )
 }

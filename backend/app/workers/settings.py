@@ -36,6 +36,7 @@ from app.workers.tasks import (
     release_due_escrows,
     renew_merchant_plans,
     rescreen_customers,
+    send_merchant_fee_statements,
     subscription_renewal_reminders,
     support_housekeeping,
     sweep_expired_claim_payments,
@@ -78,6 +79,8 @@ class WorkerSettings:
         cron(rescreen_customers, hour=3, minute=15),
         cron(expire_payout_quotes, minute=set(range(0, 60, 5))),
         cron(reconcile_payouts, hour=4, minute=0),
+        # BukkaPay fee statements for last month, emailed once per business (idempotent; runs daily)
+        cron(send_merchant_fee_statements, hour=6, minute=30),
         cron(release_due_escrows, minute=set(range(0, 60, 10))),
         # hourly: merchant plan renewals and scheduled downgrades
         cron(renew_merchant_plans, minute=50),

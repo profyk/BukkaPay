@@ -47,6 +47,7 @@ from app.models.merchant import (
     MerchantSubscription,
     MerchantTransaction,
 )
+from app.models.merchant_statements import MerchantStatementSend  # noqa: F401
 from app.models.misc import Contact, PaymentRequest, PurchaseTransaction
 from app.models.notification import Notification
 from app.models.org import Department

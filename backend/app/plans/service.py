@@ -191,6 +191,11 @@ async def _charge(db: AsyncSession, merchant: Merchant, *, sub: MerchantPlanSubs
             )
         charge.journal_entry_id = entry.id
     db.add(charge)
+    if amount > 0:  # the BukkaPay invoice is emailed after commit, by the outbox (a failed email never undoes a charge)
+        from app.network import outbox
+
+        await db.flush()
+        await outbox.enqueue(db, "merchant.plan_invoice", {"merchant_id": str(merchant.id), "charge_id": str(charge.id)})
     return charge
 
 

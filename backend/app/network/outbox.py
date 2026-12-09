@@ -67,6 +67,15 @@ async def _handle(db: AsyncSession, event: OutboxEvent) -> None:
         from app.merchants import webhooks_out
 
         await webhooks_out.deliver(db, event.payload, attempt=event.attempts + 1, max_attempts=MAX_ATTEMPTS)
+    elif event.topic == "merchant.plan_invoice":
+        import uuid as _uuid
+
+        from app.merchants import statements
+        from app.models.merchant import Merchant
+
+        merchant = await db.get(Merchant, _uuid.UUID(event.payload["merchant_id"]))
+        if merchant is not None:
+            await statements.send_plan_invoice(db, merchant, event.payload["charge_id"])
     else:
         raise ValueError(f"unknown outbox topic {event.topic}")
 
