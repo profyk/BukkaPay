@@ -62,6 +62,7 @@ export default function HelpCenter() {
       </View>
       <ScrollView contentContainerStyle={st.body} keyboardShouldPersistTaps="handled">
         <Option icon="chatbubbles-outline" title="Chat with us" sub="Talk to a person in the app" onPress={() => router.push("/(screens)/support-chat" as any)} />
+        <Option icon="bulb-outline" title="Ideas & feedback" sub="Suggest a feature, report a bug, rate the app" onPress={() => router.push("/(screens)/feedback" as any)} />
         <Option icon="create-outline" title="Send a request" sub="Describe the problem; we reply here" onPress={() => setForm(!form)} />
         <Option icon="mail-outline" title="Email us" sub={email} onPress={() => Linking.openURL(`mailto:${email}`)} />
 

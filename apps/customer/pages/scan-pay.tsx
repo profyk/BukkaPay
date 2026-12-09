@@ -9,6 +9,7 @@ import { getCurrentUser } from "../lib/auth";
 import { getCountries, getBanksByCountry } from "../lib/banksData";
 import { useTheme } from "../lib/ThemeContext";
 import PinPrompt from "../components/PinPrompt";
+import { askForRating } from "../lib/feedback";
 
 export default function SendMoney() {
   const router = useRouter();
@@ -105,6 +106,7 @@ export default function SendMoney() {
       setShowPinPrompt(false);
       setStage("success");
       toast({ title: "Payment Sent", description: `R${amount} sent successfully` });
+      askForRating("after_payment");
 
       setTimeout(() => {
         router.push("/(tabs)");

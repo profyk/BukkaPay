@@ -9,6 +9,7 @@ import { Badge, Notice } from "@/components/ui"
 import { MerchantContext, MerchantReloadContext } from "@/components/merchant-context"
 import { PaymentAlert, TillSoundToggle } from "@/components/payment-alert"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { FeedbackButton } from "@/components/feedback-button"
 
 
 type Cap = "collect" | "finance" | "settings" | "developer" | "owner"
@@ -102,6 +103,7 @@ export default function MerchantLayout({ children }: { children: ReactNode }) {
           <div className="hidden lg:flex lg:flex-col lg:items-start p-4 gap-3 border-t border-line dark:border-white/10">
             <ThemeToggle />
             <TillSoundToggle />
+            {id && <FeedbackButton merchantId={String(id)} />}
             <button className="text-xs text-ink-muted hover:text-red-600" onClick={() => void signOut()}>Sign out</button>
           </div>
         </aside>
