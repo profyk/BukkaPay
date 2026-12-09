@@ -35,6 +35,25 @@ Webhook URLs to give partners: Yellow Card `…/api/webhooks/yellowcard`, DPO Pa
 `…/api/webhooks/card-topup/dpo` (top-ups) and `…/api/webhooks/acquirer/dpo` (links), Rain
 `…/api/v1/webhooks/rain/authorize`, Paynow `…/api/webhooks/paynow`.
 
+## Code status (2026-12-09)
+
+The code is ready: every partner below is switched on by its secrets alone, and Admin → Card top-ups → **Launch
+readiness** lists exactly what is still missing (partners, platform secrets, countries). Two features also need the
+partner's API documentation before they can be coded: Stitch **card** checkout and Onafriq payouts (both fail closed
+today). Everything else in this file is secrets, contracts and owner decisions.
+
+Also set before the first real money moves (not partner secrets):
+
+| Secret | Why |
+|---|---|
+| `LEDGER_SEAL_KEY` | Dedicated key for the tamper-evident ledger seal (today it is derived from `SECRET_KEY`). Set it **before** the first real transaction: changing it later breaks verification of earlier seals. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
+| `TURNSTILE_SECRET_KEY` | Human check on merchant / admin / boardroom sign-in (set 2026-12-09). Delete it to switch the check off. |
+| `GOOGLE_CLIENT_IDS` | Google sign-in (already set; either `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_IDS` works). |
+
+Sandbox: payment links point at `PAY_WEB_URL`. A sandbox pay site (the `apps/pay` project with
+`NEXT_PUBLIC_API_URL=https://sandbox-api.bukkapay.com`) and `PAY_WEB_URL` set to it in the sandbox environment close the
+"sandbox links open the live pay page" gap — no code change needed.
+
 ## Defaults that apply unless you change them in Admin
 
 - Card top-up fee 3% (`CARD_TOPUP_FEE_PERCENT`), or the admin's `deposit`/`card` fee rule.
