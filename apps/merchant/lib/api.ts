@@ -1,5 +1,7 @@
 "use client"
 
+import { HUMAN_CHECKED, takeHumanToken } from "@/lib/turnstile"
+
 /** Thin client for the BukkaPay API (api.bukkapay.com). Merchant owners and
  *  staff sign in with their own BukkaPay account; the session token lives in
  *  localStorage and is sent as a Bearer token. Every rule (roles, KYB gate,
@@ -32,6 +34,10 @@ export async function api<T = any>(path: string, init: RequestInit & { json?: un
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
+  if (HUMAN_CHECKED.test(path)) {
+    const human = takeHumanToken()
+    if (human) headers["X-Turnstile-Token"] = human
+  }
   let body = init.body
   if (init.json !== undefined) {
     headers["Content-Type"] = "application/json"

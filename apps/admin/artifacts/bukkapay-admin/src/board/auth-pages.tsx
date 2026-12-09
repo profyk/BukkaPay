@@ -4,6 +4,7 @@ import { Copy, KeyRound, Loader2, Mail } from "lucide-react"
 import { boardApi, errorText, setToken } from "./api"
 import { ErrorBox, Label, PasswordInput, Shell, Submit, TextInput } from "./auth"
 import { copyText } from "@/lib/clipboard"
+import { HumanCheck } from "@/components/HumanCheck"
 
 const codeCls = "h-14 w-full rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] text-center text-2xl tracking-[0.5em] outline-none dark:border-[#2D2D45] dark:bg-[#252538]"
 const linkCls = "w-full text-sm font-semibold text-[#0B8F63] dark:text-[#10B981]"
@@ -77,6 +78,7 @@ export function LoginPage() {
         <Label text="Email"><TextInput icon={Mail} type="email" autoComplete="username" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></Label>
         <Label text="Password"><PasswordInput autoComplete="current-password" required placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} /></Label>
         <div className="text-right -mt-1"><a href="/forgot" className="text-sm font-semibold text-[#0B8F63] dark:text-[#10B981]">Forgot password?</a></div>
+        <HumanCheck />
         <Submit busy={busy} busyText="Checking…">Sign In</Submit>
       </form>
     </Shell>

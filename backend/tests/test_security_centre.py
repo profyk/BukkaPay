@@ -91,3 +91,30 @@ def test_security_officer_role_is_least_privilege():
     assert {"security.view", "security.manage", "audit.view", "users.freeze"} <= so
     assert not so & {"admins.manage", "ledger.adjust_request", "fees.manage", "approvals.decide", "network.manage"}
     assert "security.manage" in ROLE_PERMISSIONS["super_admin"]
+
+
+async def test_turnstile_human_check(client: AsyncClient, monkeypatch):
+    from app.core.config import get_settings
+    from app.security import turnstile
+
+    body = {"email": "human-check@example.com", "password": "wrong-password-123"}
+    web = {"Origin": "https://merchant.bukkapay.com", **_ip(40)}
+    # Not configured: nothing changes.
+    assert (await client.post("/api/auth/login", json=body, headers=web)).status_code == 401
+    monkeypatch.setattr(get_settings(), "turnstile_secret_key", "test-secret")
+    seen: list[str] = []
+
+    async def fake_verify(token, ip):
+        seen.append(token)
+        return token == "good-token"
+
+    monkeypatch.setattr(turnstile, "verify", fake_verify)
+    r = await client.post("/api/auth/login", json=body, headers=web)
+    assert r.status_code == 403 and r.json()["code"] == "human_check_required"
+    r = await client.post("/api/auth/login", json=body, headers={**web, "X-Turnstile-Token": "bad-token"})
+    assert r.status_code == 403 and r.json()["code"] == "human_check_failed"
+    r = await client.post("/api/auth/login", json=body, headers={**web, "X-Turnstile-Token": "good-token"})
+    assert r.status_code == 401  # passed the check; the password is still wrong
+    # The mobile app (no browser Origin) isn't asked; it relies on lockouts and IP blocking.
+    assert (await client.post("/api/auth/login", json=body, headers=_ip(41))).status_code == 401
+    assert seen == ["bad-token", "good-token"]

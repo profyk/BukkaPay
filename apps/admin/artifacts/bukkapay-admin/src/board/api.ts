@@ -1,5 +1,6 @@
 import axios from "axios"
 import { useQuery } from "@tanstack/react-query"
+import { HUMAN_CHECKED, takeHumanToken } from "@/lib/turnstile"
 
 /** Boardroom API client. The session token lives in sessionStorage only:
  *  closing the browser signs the member out. It travels in the
@@ -14,6 +15,10 @@ export const boardApi = axios.create({ baseURL: "/api/board" })
 boardApi.interceptors.request.use((config) => {
   const t = getToken()
   if (t) config.headers.Authorization = `Bearer ${t}`
+  if (HUMAN_CHECKED.test(config.url ?? "")) {
+    const human = takeHumanToken()
+    if (human) config.headers["X-Turnstile-Token"] = human
+  }
   return config
 })
 

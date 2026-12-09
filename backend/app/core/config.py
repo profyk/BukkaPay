@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     trusted_hosts: str = Field(default="localhost,127.0.0.1", alias="TRUSTED_HOSTS")
     # Behind Railway's edge the socket peer is the proxy; the visitor's address is in X-Real-IP. Off = use the socket.
     trust_proxy_headers: bool = Field(default=True, alias="TRUST_PROXY_HEADERS")
+    # Cloudflare Turnstile secret: when set, sign-in / sign-up / forgot-password from the websites need the human check.
+    turnstile_secret_key: str = Field(default="", alias="TURNSTILE_SECRET_KEY")
     # Automatic IP blocking (app.security): this many sign-in / PIN / code failures from one address in 15 minutes
     # blocks it for an hour (a day if it happens again within 24 h).
     security_autoblock_failures: int = Field(default=25, alias="SECURITY_AUTOBLOCK_FAILURES")

@@ -28,6 +28,7 @@ from app.schemas.admin import (
     UpdateAdminRequest,
 )
 from app.schemas.base import CamelModel
+from app.security.turnstile import human_check
 from app.services import admin_auth_service as svc
 
 router = APIRouter(tags=["admin-auth"])
@@ -59,7 +60,7 @@ async def setup(
     return {"message": "Super admin created successfully", "admin": AdminUserResponse.model_validate(admin).model_dump(by_alias=True, mode="json")}
 
 
-@router.post("/auth/login", dependencies=[Depends(rate_limit("admin-login", 10, 900))])
+@router.post("/auth/login", dependencies=[Depends(rate_limit("admin-login", 10, 900)), Depends(human_check)])
 async def login(body: AdminLoginRequest, request: Request, db: AsyncSession = Depends(get_db)) -> AdminLoginResponse:
     if not is_allowed_admin_origin(request):
         raise ApiError("Admin login is only available from admin.bukkapay.com", status_code=403)

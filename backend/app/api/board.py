@@ -30,6 +30,7 @@ from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.models.board import BoardAccessLog, BoardMember, BoardSession
 from app.schemas.base import CamelModel
+from app.security.turnstile import human_check
 
 router = APIRouter(prefix="/api/board", tags=["board"])
 
@@ -133,7 +134,7 @@ async def accept(body: AcceptIn, request: Request, db: AsyncSession = Depends(ge
     return {"email": m.email}
 
 
-@router.post("/auth/login", dependencies=[Depends(rate_limit("board-login", 10, 900))])
+@router.post("/auth/login", dependencies=[Depends(rate_limit("board-login", 10, 900)), Depends(human_check)])
 async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_db)):
     r = await svc.start_login(db, body.email, body.password, _ip(request))
     return {"codeSent": r["method"] == "email", "method": r["method"]}
