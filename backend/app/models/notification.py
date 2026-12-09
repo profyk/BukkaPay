@@ -1,4 +1,11 @@
-from sqlalchemy import Boolean, Enum, ForeignKey, Text
+from sqlalchemy import (
+    Boolean,
+    Enum,
+    ForeignKey,
+    Index,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -9,6 +16,7 @@ from app.models.mixins import CreatedOnlyMixin, OptionalTimestamp, UUIDFk, UUIDP
 
 class Notification(Base, CreatedOnlyMixin):
     __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_user_created", "user_id", text("created_at DESC")),)
 
     id: Mapped[UUIDPk]
     user_id: Mapped[UUIDFk] = mapped_column(

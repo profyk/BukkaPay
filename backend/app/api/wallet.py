@@ -61,17 +61,21 @@ async def list_cards(
     user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
 ) -> list[WalletCardResponse]:
     user = await db.get(User, user_id)
+    cards = await wallet_service.get_wallet_cards(db, user_id)
     if user is not None and user.account_type != "business":
-        # Existing customers get their USD core / local sub-wallet the first time they look.
-        from app.core.logging import log
         from app.wallets import provisioning
 
-        try:
-            async with db.begin_nested():
-                await provisioning.ensure_wallets(db, user)
-        except Exception as e:  # never let a backfill problem hide the customer's wallets
-            log.error("wallet_provisioning_failed", user_id=str(user_id), error=str(e)[:200])
-    cards = await wallet_service.get_wallet_cards(db, user_id)
+        # Existing customers get their USD core / local sub-wallet the first time they look. The usual case (already
+        # set up) needs no savepoint and no row locks — just this one read.
+        if not provisioning.is_complete(user, cards):
+            from app.core.logging import log
+
+            try:
+                async with db.begin_nested():
+                    await provisioning.ensure_wallets(db, user)
+            except Exception as e:  # never let a backfill problem hide the customer's wallets
+                log.error("wallet_provisioning_failed", user_id=str(user_id), error=str(e)[:200])
+            cards = await wallet_service.get_wallet_cards(db, user_id)
     order = {"local_sub": 0, "core_usd": 1}
     cards.sort(key=lambda c: (order.get(c.wallet_type, 2), c.created_at))
     return await _wallet_responses(db, cards)
