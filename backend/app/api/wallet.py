@@ -105,14 +105,61 @@ async def set_default_card(
     return (await _wallet_responses(db, [card]))[0]
 
 
+async def _tx_responses(db: AsyncSession, rows) -> list[TransactionResponse]:
+    from sqlalchemy import select as _select
+
+    from app.models.wallet import WalletCard
+
+    ids = {t.card_id for t in rows if t.card_id}
+    ccy = dict((await db.execute(_select(WalletCard.id, WalletCard.currency).where(WalletCard.id.in_(ids)))).all()) if ids else {}
+    out = []
+    for t in rows:
+        r = TransactionResponse.model_validate(t)
+        r.currency = ccy.get(t.card_id)
+        r.direction = "in" if str(getattr(t.type, "value", t.type)) == "credit" else "out"
+        out.append(r)
+    return out
+
+
 @router.get("/transactions")
 async def list_transactions(
-    limit: int | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=100_000),
+    direction: str | None = Query(default=None, pattern="^(in|out)$"),
+    card_id: str | None = Query(default=None, alias="cardId"),
+    q: str | None = Query(default=None, max_length=60),
     user_id=Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> list[TransactionResponse]:
-    transactions = await wallet_service.get_transactions(db, user_id, limit)
-    return [TransactionResponse.model_validate(t) for t in transactions]
+    import uuid as _uuid
+
+    cid = None
+    if card_id:
+        try:
+            cid = _uuid.UUID(card_id)
+        except ValueError:
+            raise ApiError("Wallet not found", status_code=404) from None
+    transactions = await wallet_service.get_transactions(db, user_id, limit, offset=offset, direction=direction,
+                                                         card_id=cid, q=q)
+    return await _tx_responses(db, transactions)
+
+
+@router.get("/transactions/{transaction_id}")
+async def get_transaction(transaction_id: str, user_id=Depends(get_current_user_id),
+                          db: AsyncSession = Depends(get_db)) -> TransactionResponse:
+    """One of the customer's own transactions (the slip). Anyone else's is "not found"."""
+    import uuid as _uuid
+
+    from app.models.wallet import Transaction
+
+    try:
+        tid = _uuid.UUID(transaction_id)
+    except ValueError:
+        raise ApiError("Transaction not found", status_code=404) from None
+    t = await db.get(Transaction, tid)
+    if t is None or t.user_id != user_id or t.deleted_at is not None:
+        raise ApiError("Transaction not found", status_code=404)
+    return (await _tx_responses(db, [t]))[0]
 
 
 @router.get("/wallet/lookup/{identifier}", dependencies=[Depends(rate_limit("recipient-lookup", 40, 60))])

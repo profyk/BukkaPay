@@ -62,6 +62,8 @@ export type Order = {
   product: { id: string; name: string | null; logoUrl: string | null }; plan: Plan | null;
   fulfilmentStatus: string; delivery?: string | null; createdAt: string; refundedAt: string | null; refundedAmount?: string;
   subscriptionId: string | null; refundPolicy: string | null;
+  refundRequest?: { id: string; status: "open" | "approved" | "declined" | "escalated" | "cancelled"; amount: string;
+                    reason: string; response: string | null; createdAt: string | null } | null;
 };
 export type Subscription = {
   id: string; status: string; productId: string; productName: string | null; logoUrl: string | null; planId: string;
@@ -91,6 +93,9 @@ export const checkout = (body: { planId: string; walletId: string; pin: string; 
   call<{ order: Order | null; subscription: Subscription | null; replayed: boolean }>("POST", "/api/marketplace/checkout",
     { ...body, idempotencyKey });
 export const myOrders = () => call<Order[]>("GET", "/api/marketplace/orders");
+/** Withdraw an open (or escalated) refund request. */
+export const cancelRefundRequest = (requestId: string) =>
+  call<{ id: string; status: string }>("POST", `/api/marketplace/refund-requests/${requestId}/cancel`);
 export const requestRefund = (orderId: string, reason: string, amount?: string) =>
   call<{ id: string; status: string }>("POST", `/api/marketplace/orders/${orderId}/refund-request`, { reason, amount: amount || undefined });
 export const myOrder = (id: string) => call<Order>("GET", `/api/marketplace/orders/${id}`);

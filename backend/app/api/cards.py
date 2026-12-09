@@ -352,6 +352,24 @@ async def remove_from_wallet(card_id: str, token_id: str, user_id=Depends(get_cu
     await cards.delete_token(db, await cards.get_for_user(db, card_id, user_id), token_id)
 
 
+@router.get("/issued-cards/{card_id}/payments")
+async def card_payments(card_id: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
+    """Settled card payments (captures) on the customer's own card, newest first, with any dispute on each: what the
+    card screen lists so a payment can be disputed (POST …/disputes with its clearingId)."""
+    from app.cards.disputes import REASONS
+    from app.models.cards import CardClearing, CardDispute
+
+    card = await cards.get_for_user(db, card_id, user_id)
+    rows = (await db.execute(select(CardClearing).where(CardClearing.issued_card_id == card.id, CardClearing.kind == "capture")
+                             .order_by(CardClearing.created_at.desc()).limit(100))).scalars().all()
+    disputes = {d.clearing_id: d for d in (await db.execute(
+        select(CardDispute).where(CardDispute.issued_card_id == card.id).order_by(CardDispute.created_at))).scalars()}
+    return [{"clearingId": str(c.id), "merchantName": c.merchant_name, "amount": f"{c.amount:.2f}", "currency": c.currency,
+             "createdAt": c.created_at.isoformat(), "dispute": ({"id": str(d.id), "status": d.status, "reason": d.reason}
+                                                                if (d := disputes.get(c.id)) else None),
+             "disputeReasons": sorted(REASONS)} for c in rows]
+
+
 @router.get("/issued-cards/{card_id}/authorizations")
 async def authorizations(card_id: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[AuthorizationResponse]:
     card = await cards.get_for_user(db, card_id, user_id)

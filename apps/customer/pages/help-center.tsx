@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createTicket, fetchTickets, STATUS_LABEL } from "../lib/support";
 import { useTheme } from "../lib/ThemeContext";
@@ -21,10 +21,12 @@ export default function HelpCenter() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["tickets"], queryFn: fetchTickets });
-  const [form, setForm] = useState(false);
+  // Opened from a transaction slip: the form starts filled in with that payment's details.
+  const pre = useLocalSearchParams<{ subject?: string; message?: string }>();
+  const [form, setForm] = useState(!!pre.subject);
   const [category, setCategory] = useState("payments");
-  const [subject, setSubject] = useState("");
-  const [message, setMessage] = useState("");
+  const [subject, setSubject] = useState(pre.subject ? String(pre.subject) : "");
+  const [message, setMessage] = useState(pre.message ? String(pre.message) : "");
   const [busy, setBusy] = useState(false);
   const email = data?.email ?? "support@bukkapay.com";
 

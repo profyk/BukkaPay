@@ -142,8 +142,13 @@ export default function Notifications() {
     payout: "/(tabs)/transfer", refund: "/(tabs)/wallet", contribution: "/(screens)/contributions",
     payment_link: "/(screens)/payment-links", support: "/(screens)/help-center",
   };
+  // A transaction opens its own slip (by id); without one, the full activity list.
+  const slipFor = (n: Notification) =>
+    n.relatedId ? `/(screens)/transaction-slip?id=${encodeURIComponent(n.relatedId)}` : "/(screens)/activity";
   const linkFor = (n: Notification) =>
-    n.url && n.url !== "/notifications" ? n.url : (n.relatedType ? RELATED[n.relatedType] : undefined);
+    n.url && n.url !== "/notifications" ? n.url
+      : n.relatedType === "transaction" ? slipFor(n)
+      : (n.relatedType ? RELATED[n.relatedType] : undefined);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -248,7 +253,7 @@ export default function Notifications() {
                   <View style={styles.actionRow}>
                     {notification.relatedType === "transaction" && (
                       <TouchableOpacity
-                        onPress={() => router.push("/(screens)/transaction-slip")}
+                        onPress={() => router.push(slipFor(notification) as any)}
                         style={styles.getSlipButton}
                       >
                         <Ionicons name="download" size={14} color="#FFFFFF" />

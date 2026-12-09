@@ -42,6 +42,34 @@ export async function fetchTransactions(limit?: number) {
   return res.json();
 }
 
+/** One row of the customer's activity, as the API returns it. */
+export type ActivityItem = {
+  id: string; cardId: string | null; title: string; category: string; amount: string; type: string; icon: string;
+  currency: string | null; direction: "in" | "out" | null; createdAt: string; feeAmount?: string | null;
+  exchangeRate?: string | null; purposeCategory?: string | null; destinationCountryCode?: string | null;
+};
+export type ActivityFilter = { direction?: "in" | "out"; cardId?: string; q?: string };
+export const ACTIVITY_PAGE = 25;
+
+/** A page of activity (newest first), filtered by money in/out, wallet and search text. */
+export async function fetchActivity(offset: number, f: ActivityFilter = {}): Promise<ActivityItem[]> {
+  const p = new URLSearchParams({ limit: String(ACTIVITY_PAGE), offset: String(offset) });
+  if (f.direction) p.set("direction", f.direction);
+  if (f.cardId) p.set("cardId", f.cardId);
+  if (f.q?.trim()) p.set("q", f.q.trim());
+  const res = await fetch(`${API_BASE}/api/transactions?${p.toString()}`, { headers: await getAuthHeader() });
+  if (!res.ok) throw new Error("We couldn't load your activity. Pull down to try again.");
+  return res.json();
+}
+
+/** One of the customer's own transactions (the slip). */
+export async function fetchTransaction(id: string): Promise<ActivityItem> {
+  const res = await fetch(`${API_BASE}/api/transactions/${encodeURIComponent(id)}`, { headers: await getAuthHeader() });
+  if (res.status === 404) throw new Error("This transaction isn't on your account.");
+  if (!res.ok) throw new Error("We couldn't load this transaction. Try again.");
+  return res.json();
+}
+
 export type PublicCountry = {
   code: string; name: string; region: string; status: "planned" | "pilot" | "live" | "suspended";
   currency: string; dialCode?: string | null; flag?: string;
@@ -113,6 +141,16 @@ export type CardAuthorization = {
 
 export const fetchIssuedCards = () => call<IssuedCard[]>("GET", "/api/issued-cards");
 export const fetchIssuedCard = (id: string) => call<IssuedCard>("GET", `/api/issued-cards/${id}`);
+export type CardPayment = {
+  clearingId: string; merchantName: string | null; amount: string; currency: string; createdAt: string;
+  dispute: { id: string; status: string; reason: string } | null; disputeReasons: string[];
+};
+/** Settled card payments (with any dispute), newest first. */
+export const fetchCardPayments = (cardId: string) => call<CardPayment[]>("GET", `/api/issued-cards/${cardId}/payments`);
+export const openCardDispute = (cardId: string, clearingId: string, reason: string, details?: string) =>
+  call<{ id: string; status: string }>("POST", `/api/issued-cards/${cardId}/disputes`, { clearingId, reason, details: details || undefined });
+export const withdrawCardDispute = (cardId: string, disputeId: string) =>
+  call<{ id: string; status: string }>("POST", `/api/issued-cards/${cardId}/disputes/${disputeId}/withdraw`);
 export const requestWalletCard = (walletId: string) => call<IssuedCard>("POST", `/api/wallets/${walletId}/issued-card`);
 /** Choose which wallet the one Visa card spends from (PIN required). */
 export const setCardWallet = (cardId: string, walletId: string, pin: string) =>

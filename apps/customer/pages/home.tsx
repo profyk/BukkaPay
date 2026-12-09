@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { useState, useEffect } from "react";
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,6 +19,7 @@ import { useTheme } from "../lib/ThemeContext";
 
 export default function Home() {
   const { colors } = useTheme();
+  const router = useRouter();
   const [userName, setUserName] = useState("");
   // Unconfirmed mobile number: nobody can pay this account by number until it is confirmed.
   const [phone, setPhone] = useState<{ number: string | null; verified: boolean } | null>(null);
@@ -44,9 +46,9 @@ export default function Home() {
     queryFn: fetchCards,
   });
 
-  const { data: transactions, isLoading: txLoading } = useQuery({
-    queryKey: ["transactions", 3],
-    queryFn: () => fetchTransactions(3),
+  const { data: transactions, isLoading: txLoading, isError: txError, refetch: refetchTx } = useQuery({
+    queryKey: ["transactions", 5],
+    queryFn: () => fetchTransactions(5),
   });
 
   // Wallet switcher: one chip per currency (ZAR, BWP, USD…); balances are never mixed.
@@ -138,8 +140,9 @@ export default function Home() {
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Activity</Text>
-          <TouchableOpacity>
-            <Text style={[styles.seeAllText, { color: colors.primary }]}>See All</Text>
+          <TouchableOpacity onPress={() => router.push("/(screens)/activity" as any)} accessibilityRole="link"
+            accessibilityLabel="See all activity" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <Text style={[styles.seeAllText, { color: colors.primary }]}>See all</Text>
           </TouchableOpacity>
         </View>
         {txLoading && (
@@ -148,8 +151,13 @@ export default function Home() {
           </View>
         )}
         {!txLoading && mappedTransactions.length > 0 && <TransactionList transactions={mappedTransactions} />}
-        {!txLoading && mappedTransactions.length === 0 && (
-          <Text style={[styles.noTransactions, { color: colors.textSecondary }]}>No transactions yet</Text>
+        {!txLoading && txError && (
+          <TouchableOpacity onPress={() => refetchTx()} accessibilityRole="button">
+            <Text style={[styles.noTransactions, { color: colors.textSecondary }]}>Couldn't load your activity. Tap to try again.</Text>
+          </TouchableOpacity>
+        )}
+        {!txLoading && !txError && mappedTransactions.length === 0 && (
+          <Text style={[styles.noTransactions, { color: colors.textSecondary }]}>No transactions yet. Add money to get started.</Text>
         )}
       </View>
 

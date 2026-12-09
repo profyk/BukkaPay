@@ -141,14 +141,25 @@ MAX_TRANSACTIONS_PAGE_SIZE = 100
 
 
 async def get_transactions(
-    db: AsyncSession, user_id: uuid.UUID, limit: int | None = None
+    db: AsyncSession, user_id: uuid.UUID, limit: int | None = None, *, offset: int = 0,
+    direction: str | None = None, card_id: uuid.UUID | None = None, q: str | None = None,
 ) -> list[Transaction]:
-    stmt = (
-        select(Transaction)
-        .where(Transaction.user_id == user_id, Transaction.deleted_at.is_(None))
-        .order_by(Transaction.created_at.desc())
-        .limit(min(limit, MAX_TRANSACTIONS_PAGE_SIZE) if limit else MAX_TRANSACTIONS_PAGE_SIZE)
-    )
+    """The customer's own activity, newest first. direction: "in" (credits) / "out" (debits and transfers out)."""
+    from app.models.enums import TransactionType
+
+    stmt = select(Transaction).where(Transaction.user_id == user_id, Transaction.deleted_at.is_(None))
+    if direction == "in":
+        stmt = stmt.where(Transaction.type == TransactionType.CREDIT)
+    elif direction == "out":
+        stmt = stmt.where(Transaction.type != TransactionType.CREDIT)
+    if card_id is not None:
+        stmt = stmt.where(Transaction.card_id == card_id)
+    if q and q.strip():
+        like = f"%{q.strip()[:60]}%"
+        stmt = stmt.where(Transaction.title.ilike(like) | Transaction.category.ilike(like))
+    stmt = (stmt.order_by(Transaction.created_at.desc(), Transaction.id.desc())
+            .offset(max(offset, 0))
+            .limit(min(limit, MAX_TRANSACTIONS_PAGE_SIZE) if limit else MAX_TRANSACTIONS_PAGE_SIZE))
     result = await db.execute(stmt)
     return list(result.scalars().all())
 
