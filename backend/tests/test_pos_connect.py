@@ -13,8 +13,7 @@ from app.db.base import get_session_factory
 from app.models.developer import WebhookDelivery
 from app.models.ledger import JournalEntry
 from app.models.wallet import WalletCard
-from app.network import outbox
-from tests.conftest import TEST_PIN, fund_card, signup_business
+from tests.conftest import TEST_PIN, drain_outbox, fund_card, signup_business
 from tests.test_developer import _auth, _key, fake_receiver  # noqa: F401
 from tests.test_network import signup
 from tests.test_trade import _rate
@@ -118,7 +117,7 @@ async def test_merchant_presented_qr_payment_end_to_end(client: AsyncClient, adm
         events = {d.event_type for d in (await db.execute(select(WebhookDelivery).where(
             WebhookDelivery.merchant_id == uuid.UUID(mid)))).scalars()}
     assert {"pos.payment.pending", "pos.payment.succeeded"} <= events
-    await outbox.process_due(get_session_factory(), limit=50)
+    await drain_outbox()
     sent = [body for url, body, headers in fake_receiver if body.get("type") == "pos.payment.succeeded"]
     assert sent and sent[0]["data"]["transactionId"] == tx["transactionId"]
     assert any("X-BukkaPay-Signature" in h or "x-bukkapay-signature" in {k.lower() for k in h} for _, _, h in fake_receiver)

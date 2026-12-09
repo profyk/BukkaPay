@@ -8,7 +8,7 @@ from sqlalchemy import text, update
 
 from app.db.base import get_session_factory
 from app.models.platform import MerchantApiKey
-from app.network import outbox
+from tests.conftest import drain_outbox
 
 pytestmark = pytest.mark.asyncio
 
@@ -124,7 +124,7 @@ async def test_webhook_deliveries_history_dead_letter_and_replay(client: AsyncCl
     r = await client.post(f"/api/merchants/{mid}/developer/webhooks/{good['id']}/test", headers=business_user["headers"])
     assert r.status_code == 201
     await client.post(f"/api/merchants/{mid}/developer/webhooks/{bad['id']}/test", headers=business_user["headers"])
-    await outbox.process_due(get_session_factory(), limit=50)
+    await drain_outbox()
 
     hist = (await client.get(f"/api/merchants/{mid}/developer/deliveries", headers=business_user["headers"])).json()
     by_url = {d["url"]: d for d in hist}
@@ -137,7 +137,7 @@ async def test_webhook_deliveries_history_dead_letter_and_replay(client: AsyncCl
 
     # The last retry fails: dead letter.
     await _sql("UPDATE outbox_events SET attempts = 9, available_at = now() - interval '1 minute' WHERE status = 'pending'")
-    await outbox.process_due(get_session_factory(), limit=50)
+    await drain_outbox()
     dead = next(d for d in (await client.get(f"/api/merchants/{mid}/developer/deliveries",
                                              params={"status": "failed"}, headers=business_user["headers"])).json())
     assert dead["eventId"] == failing["eventId"]

@@ -52,18 +52,26 @@ NEEDS_CODE = {
     "onafriq": "Onafriq API adapter (TODO(vendor-docs) in app/payouts/onafriq.py)",
 }
 
-# Server secrets every launch needs, beyond partners (grouped for `check`).
+# Server secrets every launch needs, beyond partners (grouped for `check`). "A|B" = either name will do.
 PLATFORM_SECRETS = {
     "Core": ["DATABASE_URL", "REDIS_URL", "SECRET_KEY", "ADMIN_API_KEY", "CARD_DATA_KEY", "LEDGER_SEAL_KEY",
              "ALLOWED_ORIGINS", "API_BASE_URL", "APP_URL"],
-    "Sign-in": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
+    "Sign-in": ["GOOGLE_CLIENT_ID|GOOGLE_CLIENT_IDS"],  # ID tokens are verified; no client secret is used
     "Flights": ["DUFFEL_ACCESS_TOKEN"],
     "Native push": ["EXPO_ACCESS_TOKEN"],
     "Email & SMS": ["RESEND_API_KEY", "BULKSMS_TOKEN_ID", "BULKSMS_TOKEN_SECRET"],
     "Push": ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"],
     "Screening": ["SCREENING_API_URL", "SCREENING_API_KEY"],
     "Storage & auth": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"],
+    "Security": ["TURNSTILE_SECRET_KEY"],  # human check on website sign-in
 }
+
+
+def _set(name: str) -> bool:
+    import os
+
+    s = get_settings()
+    return any(os.environ.get(n) or getattr(s, n.lower(), None) for n in name.split("|"))
 
 
 def _launch_countries() -> list[str]:
@@ -249,14 +257,13 @@ async def sync(db: AsyncSession) -> dict:
 
 async def check(db: AsyncSession) -> dict:
     """Read-only: what's set, what's missing, which countries can open."""
-    import os
 
     from app.models.platform import Country
     from app.network import countries as svc
 
     s = get_settings()
     partners = [{"provider": code, "ready": ok, "secrets": names} for code, (ok, names) in _creds().items()]
-    platform = {group: [n for n in names if not (os.environ.get(n) or getattr(s, n.lower(), None))]
+    platform = {group: [n.replace("|", " or ") for n in names if not _set(n)]
                 for group, names in PLATFORM_SECRETS.items()}
     countries = []
     for cc in _launch_countries():
