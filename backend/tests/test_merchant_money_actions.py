@@ -4,14 +4,22 @@ buyer), and cancelling trade invoices (unpaid only, own invoices only, a cancell
 import uuid
 from decimal import Decimal
 
+import pytest_asyncio
 from httpx import AsyncClient
 
 from app.db.base import get_session_factory
 from app.models.wallet import WalletCard
-from tests.conftest import TEST_PIN, signup_business
+from tests.conftest import TEST_PIN, approve_kyc, signup_business
 from tests.test_ledger import assert_ledger_consistent
 from tests.test_pos_connect import _checkout, _create, _customer, _merchant, _pay
-from tests.test_trade import _invoice, _key, _supplier
+from tests.test_trade import _invoice, _supplier, pay_invoice
+
+
+@pytest_asyncio.fixture
+async def user(user: dict) -> dict:
+    """Supplier payments go through trade compliance, which needs a verified identity (Tier 1)."""
+    return await approve_kyc(user)
+
 
 
 async def _staff(client: AsyncClient, owner: dict, mid: str, role: str) -> dict:
@@ -62,10 +70,9 @@ async def test_dashboard_pos_refund_needs_the_role_and_pin_and_pays_back_once(cl
 async def test_seller_dispute_is_own_escrows_only_and_blocks_release(client: AsyncClient, funded_user: dict):
     owner, mid = await _supplier(client)
     inv = await _invoice(client, owner, mid, mode="escrow", qty="1", price="80")
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**funded_user["headers"], **_key()},
-                          json={"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "escrow"})
+    r = await pay_invoice(client, funded_user, inv["reference"], "escrow")
     assert r.status_code == 201, r.text
-    ref = r.json()["escrow"]["reference"]
+    ref = r.json()["escrowReference"]
     rival, rival_mid = await _supplier(client)
     r = await client.post(f"/api/merchants/{rival_mid}/escrows/{ref}/dispute", json={"reason": "Not ours at all"},
                           headers=rival["headers"])
@@ -87,13 +94,11 @@ async def test_only_unpaid_own_invoices_can_be_cancelled(client: AsyncClient, fu
                               headers=rival["headers"])).status_code == 404
     r = await client.post(url, headers=owner["headers"])
     assert r.status_code == 200 and r.json()["status"] == "cancelled", r.text
-    r = await client.post(f"/api/trade/invoices/{open_inv['reference']}/pay", headers={**funded_user["headers"], **_key()},
-                          json={"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "instant"})
+    r = await pay_invoice(client, funded_user, open_inv["reference"])
     assert r.status_code == 409, r.text  # cancelled: takes no money
 
     paid = await _invoice(client, owner, mid, qty="1", price="25")
-    r = await client.post(f"/api/trade/invoices/{paid['reference']}/pay", headers={**funded_user["headers"], **_key()},
-                          json={"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "instant"})
+    r = await pay_invoice(client, funded_user, paid["reference"])
     assert r.status_code == 201, r.text
     r = await client.post(f"/api/merchants/{mid}/trade-invoices/{paid['reference']}/cancel", headers=owner["headers"])
     assert r.status_code == 409  # paid: refund it instead

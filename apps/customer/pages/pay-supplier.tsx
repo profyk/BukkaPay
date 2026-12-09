@@ -9,7 +9,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchCards } from "../lib/api";
-import { fetchEscrows, fetchInvoice, fetchMyInvoices, newIdempotencyKey, payInvoice, shareReceipt, type TradeInvoice } from "../lib/trade";
+import { fetchEscrows, fetchInvoice, fetchMyInvoices, newIdempotencyKey, payInvoice, shareReceipt, type TradeInvoice, type TradePayment } from "../lib/trade";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 import { useToast } from "../hooks/use-toast";
@@ -31,7 +31,7 @@ export default function PaySupplier() {
   const [cardId, setCardId] = useState("");
   const [pinOpen, setPinOpen] = useState(false);
   const [key, setKey] = useState(newIdempotencyKey());
-  const [done, setDone] = useState<{ receipt?: string; escrowRef?: string } | null>(null);
+  const [done, setDone] = useState<{ receipt?: string; escrowRef?: string; review?: TradePayment } | null>(null);
 
   const { data: cards = [] } = useQuery({ queryKey: ["cards"], queryFn: fetchCards });
   const { data: escrows = [], refetch } = useQuery({ queryKey: ["escrows"], queryFn: fetchEscrows });
@@ -67,7 +67,10 @@ export default function PaySupplier() {
     setPinOpen(false);
     qc.invalidateQueries({ queryKey: ["cards"] });
     refetch(); refetchInbox();
-    setDone(res.mode === "instant" ? { receipt: res.receipt } : { escrowRef: res.escrow?.reference, receipt: res.receipts?.[0]?.number });
+    if (res.status === "failed") throw new Error(res.failureReason || "The payment couldn't be completed");
+    setKey(newIdempotencyKey());
+    setDone(res.status === "pending_documents" || res.status === "pending_edd_review" || res.status === "approved"
+      ? { review: res } : { escrowRef: res.escrowReference ?? undefined, receipt: res.receipt ?? undefined });
   };
 
   const sym = invoice ? getCurrency(invoice.currency).symbol : "";
@@ -172,7 +175,22 @@ export default function PaySupplier() {
           </>
         )}
 
-        {done && (
+        {done?.review && (
+          <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border, alignItems: "center" }]}>
+            <Ionicons name="hourglass-outline" size={56} color="#F59E0B" />
+            <Text style={[st.title, { color: colors.text, marginTop: 8 }]}>{done.review.status === "pending_documents" ? "One more document needed" : "With BukkaPay compliance"}</Text>
+            <Text style={{ color: colors.textMuted, textAlign: "center", marginTop: 4 }}>
+              {done.review.status === "pending_documents"
+                ? "Nothing has left your wallet. Add the document in Trade payments and it goes ahead."
+                : "Nothing has left your wallet yet. It's paid automatically once approved — we'll notify you."}
+            </Text>
+            {!!done.review.routeReasons?.length && <Text style={{ color: colors.textMuted, textAlign: "center", marginTop: 6, fontSize: 12 }}>{done.review.routeReasons.join(" · ")}</Text>}
+            <TouchableOpacity style={[st.primary, { alignSelf: "stretch", marginTop: 14 }]} onPress={() => router.push("/(screens)/trade-payments" as any)}>
+              <Text style={st.primaryText}>Track in Trade payments</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {done && !done.review && (
           <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border, alignItems: "center" }]}>
             <Ionicons name={done.escrowRef ? "shield-checkmark" : "checkmark-circle"} size={56} color="#10B981" />
             <Text style={[st.title, { color: colors.text, marginTop: 8 }]}>{done.escrowRef ? "Money held in escrow" : "Supplier paid"}</Text>
@@ -191,6 +209,16 @@ export default function PaySupplier() {
             )}
           </View>
         )}
+
+        <TouchableOpacity onPress={() => router.push("/(screens)/trade-payments" as any)} accessibilityRole="button"
+          style={[st.card, st.row, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Ionicons name="shield-checkmark-outline" size={22} color={PRIMARY} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.text, fontWeight: "700" }}>Trade payments</Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>Status of every supplier payment, documents needed and compliance reviews</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        </TouchableOpacity>
 
         <Text style={[st.section, { color: colors.text }]}>My escrows</Text>
         {escrows.length === 0 && <Text style={{ color: colors.textMuted }}>No escrows yet.</Text>}

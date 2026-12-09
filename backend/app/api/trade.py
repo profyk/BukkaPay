@@ -55,10 +55,16 @@ def _contract_out(c: EscrowContract, events=None) -> dict:
                                                         "rate": str(c.fx_rate)},
         "releaseCondition": c.release_condition, "autoReleaseAt": c.auto_release_at.isoformat() if c.auto_release_at else None,
         "disputeReason": c.dispute_reason, "resolutionNote": c.resolution_note, "createdAt": c.created_at.isoformat(),
+        "held": f"{trade.remaining(c):.2f}", "released": f"{c.released_amount or 0:.2f}",
+        "refunded": f"{c.refunded_amount or 0:.2f}", "claimedRefund": f"{c.claimed_refund:.2f}" if c.claimed_refund else None,
+        "shippedAt": c.shipped_at.isoformat() if c.shipped_at else None,
+        "deliveredAt": c.delivered_at.isoformat() if c.delivered_at else None,
+        "deliveryProof": c.delivery_proof or {}, "responseHours": trade.RESPONSE_HOURS,
     }
     if events is not None:
-        out["events"] = [{"event": e.event, "actor": e.actor_type, "note": e.note, "at": e.created_at.isoformat()}
-                         for e in events]
+        out["events"] = [{"event": e.event, "actor": e.actor_type, "note": e.note, "at": e.created_at.isoformat(),
+                          "documents": (e.details or {}).get("documents") or [],
+                          "amount": (e.details or {}).get("amount")} for e in events]
     return out
 
 
@@ -95,37 +101,6 @@ async def verify_receipt(number: str, db: AsyncSession = Depends(get_db)) -> dic
 
 
 # ─── buyers ─────────────────────────────────────────────────────────────────
-
-
-class PayInvoiceIn(CamelModel):
-    from_card_id: str
-    pin: str | None = None
-    mode: str = Field(pattern="^(instant|escrow)$")
-    release_condition: str = "buyer_confirmation"
-
-
-@router.post("/api/trade/invoices/{reference}/pay", status_code=201,
-             dependencies=[Depends(rate_limit("payment", 30, 60))])
-async def pay_invoice(reference: str, body: PayInvoiceIn, user_id=Depends(get_current_user_id),
-                      idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-                      db: AsyncSession = Depends(get_db)) -> dict:
-    if not idempotency_key:
-        raise ApiError("An Idempotency-Key header is required", status_code=400)
-    await pin_service.verify_pin(db, user_id, body.pin)
-    async with idempotency.guard(db, scope=f"trade-pay:{user_id}", key=idempotency_key,
-                                 payload={"ref": reference.upper(), **body.model_dump(exclude={"pin"})}) as g:
-        if g.replay is not None:
-            return g.replay
-        if body.mode == "instant":
-            inv, receipt = await trade.pay_instant(db, user_id, reference, from_card_id=body.from_card_id)
-            result = {"mode": "instant", "invoice": _invoice_out(inv), "receipt": receipt.receipt_number}
-        else:
-            c = await trade.fund_escrow(db, user_id, reference, from_card_id=body.from_card_id,
-                                        idempotency_key=idempotency_key, release_condition=body.release_condition)
-            result = {"mode": "escrow", "escrow": _contract_out(c),
-                      "receipts": await _receipts_for(db, contract_id=c.id)}
-        g.store(result)
-    return result
 
 
 @router.get("/api/trade/invoices")
@@ -177,13 +152,45 @@ async def confirm_goods(reference: str, body: PinIn, user_id=Depends(get_current
 
 class DisputeIn(CamelModel):
     reason: str
+    claimed_refund: str | None = None
+    document_ids: list[str] = []
 
 
 @router.post("/api/trade/escrows/{reference}/dispute")
 async def buyer_dispute(reference: str, body: DisputeIn, user_id=Depends(get_current_user_id),
                         db: AsyncSession = Depends(get_db)) -> dict:
     c = await _my_contract(db, user_id, reference, lock=True)
-    return _contract_out(await trade.open_dispute(db, c, actor_type="buyer", actor_id=str(user_id), reason=body.reason))
+    return _contract_out(await trade.open_dispute(db, c, actor_type="buyer", actor_id=str(user_id), reason=body.reason,
+                                                  claimed_refund=body.claimed_refund, document_ids=body.document_ids))
+
+
+class PartIn(CamelModel):
+    amount: str
+    pin: str | None = None
+    note: str | None = None
+
+
+@router.post("/api/trade/escrows/{reference}/release-part", dependencies=[Depends(rate_limit("payment", 30, 60))])
+async def release_part(reference: str, body: PartIn, user_id=Depends(get_current_user_id),
+                       db: AsyncSession = Depends(get_db)) -> dict:
+    """The buyer pays a deposit or milestone now; the rest stays protected in escrow."""
+    await pin_service.verify_pin(db, user_id, body.pin)
+    c = await _my_contract(db, user_id, reference, lock=True)
+    c, receipt = await trade.release_part(db, c, buyer_id=user_id, amount=body.amount, note=body.note)
+    return {**_contract_out(c), "receipt": receipt.receipt_number}
+
+
+class EvidenceIn(CamelModel):
+    note: str
+    document_ids: list[str] = []
+
+
+@router.post("/api/trade/escrows/{reference}/evidence")
+async def buyer_evidence(reference: str, body: EvidenceIn, user_id=Depends(get_current_user_id),
+                         db: AsyncSession = Depends(get_db)) -> dict:
+    c = await _my_contract(db, user_id, reference, lock=True)
+    return _contract_out(await trade.add_evidence(db, c, actor_type="buyer", actor_id=str(user_id), note=body.note,
+                                                  document_ids=body.document_ids))
 
 
 async def _receipt_for_user(db, user_id, number) -> TradeReceipt:
@@ -304,7 +311,52 @@ async def merchant_dispute(merchant_id: str, reference: str, body: DisputeIn, us
     c = await trade.get_contract(db, reference, lock=True)
     if c.merchant_id != merchant.id:
         raise ApiError("Escrow not found", status_code=404)
-    return _contract_out(await trade.open_dispute(db, c, actor_type="merchant", actor_id=str(user_id), reason=body.reason))
+    return _contract_out(await trade.open_dispute(db, c, actor_type="merchant", actor_id=str(user_id), reason=body.reason,
+                                                  document_ids=body.document_ids))
+
+
+async def _merchant_contract(db, merchant_id, reference, user_id) -> EscrowContract:
+    merchant = await _merchant_access(db, merchant_id, user_id, manager=True)
+    c = await trade.get_contract(db, reference, lock=True)
+    if c.merchant_id != merchant.id:
+        raise ApiError("Escrow not found", status_code=404)
+    return c
+
+
+@router.get("/api/merchants/{merchant_id}/escrows/{reference}")
+async def merchant_escrow(merchant_id: str, reference: str, user_id=Depends(get_current_user_id),
+                          db: AsyncSession = Depends(get_db)) -> dict:
+    merchant = await _merchant_access(db, merchant_id, user_id)
+    c = await trade.get_contract(db, reference)
+    if c.merchant_id != merchant.id:
+        raise ApiError("Escrow not found", status_code=404)
+    events = (await db.execute(select(EscrowEvent).where(EscrowEvent.contract_id == c.id)
+                               .order_by(EscrowEvent.created_at))).scalars().all()
+    return {**_contract_out(c, events), "receipts": await _receipts_for(db, contract_id=c.id)}
+
+
+class DeliveryIn(CamelModel):
+    stage: str
+    note: str | None = None
+    tracking: str | None = None
+    document_ids: list[str] = []
+
+
+@router.post("/api/merchants/{merchant_id}/escrows/{reference}/delivery")
+async def merchant_delivery(merchant_id: str, reference: str, body: DeliveryIn, user_id=Depends(get_current_user_id),
+                            db: AsyncSession = Depends(get_db)) -> dict:
+    """Record shipping, or prove delivery: the buyer then has 72 hours to confirm or dispute, or it releases."""
+    c = await _merchant_contract(db, merchant_id, reference, user_id)
+    return _contract_out(await trade.mark_delivery(db, c, stage=body.stage, actor_id=str(user_id), note=body.note,
+                                                   tracking=body.tracking, document_ids=body.document_ids))
+
+
+@router.post("/api/merchants/{merchant_id}/escrows/{reference}/evidence")
+async def merchant_evidence(merchant_id: str, reference: str, body: EvidenceIn, user_id=Depends(get_current_user_id),
+                            db: AsyncSession = Depends(get_db)) -> dict:
+    c = await _merchant_contract(db, merchant_id, reference, user_id)
+    return _contract_out(await trade.add_evidence(db, c, actor_type="merchant", actor_id=str(user_id), note=body.note,
+                                                  document_ids=body.document_ids))
 
 
 # ─── currency swaps ─────────────────────────────────────────────────────────

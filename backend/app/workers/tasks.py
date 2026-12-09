@@ -8,11 +8,8 @@ payment link lookups) already enforces expiry at request time regardless
 of what's stored in `status`. That was also true of the original Node app,
 which never ran any sweep at all.
 
-Deliberately NOT included here: autopay execution. `autopays` rows are
-pure CRUD in the original app with no execution engine anywhere — building
-one means inventing real product/financial decisions (what happens on
-insufficient funds, retry policy, which notifications fire) that aren't
-this rewrite's call to make unilaterally.
+Autopays run here too (run_autopays every 15 minutes, remind_autopays daily): the
+engine and its rules (retries, pausing, reminders) live in app.autopays.service.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -527,3 +524,26 @@ async def reconcile_smile_verifications(ctx: dict) -> int:
 
     async with get_session_factory()() as db:
         return await smile.reconcile(db)
+
+
+async def run_autopays(ctx: dict) -> dict:
+    """Every 15 minutes: pay due autopays and retries (each due date at most once)."""
+    from app.autopays import service as autopays
+
+    async with get_session_factory()() as db:
+        counts = await autopays.run_due(db)
+        await db.commit()
+    if counts:
+        log.info("autopays_run", **counts)
+    return counts
+
+
+async def remind_autopays(ctx: dict) -> int:
+    """Daily: reminders ahead of autopay due dates."""
+    from app.autopays import service as autopays
+
+    async with get_session_factory()() as db:
+        sent = await autopays.remind_upcoming(db)
+        await db.commit()
+    log.info("autopay_reminders", sent=sent)
+    return sent

@@ -27,6 +27,7 @@ from app.models.contact_change import ContactChangeRequest  # noqa: F401
 from app.models.contribution import Contribution, ContributionGroup
 from app.models.dormant import FamilyMember, SecuritySetting
 from app.models.features import FeatureFlag  # noqa: F401
+from app.models.feedback import Feedback, FeedbackPromptState
 from app.models.gamification import Achievement, Challenge
 from app.models.kyc import KycAccessLog, KycDocument, KycSubmission  # noqa: F401
 from app.models.ledger import (
@@ -39,10 +40,11 @@ from app.models.ledger import (
     WithdrawalRequest,
 )
 from app.models.legal import LegalDocument, LegalDocumentVersion
-from app.models.loyalty import AutoPay, Beneficiary, LoyaltyReward
+from app.models.loyalty import AutoPay, AutoPayRun, Beneficiary, LoyaltyReward
 from app.models.merchant import (
     BillingLink,
     Merchant,
+    MerchantLogo,
     MerchantStaff,
     MerchantSubscription,
     MerchantTransaction,
@@ -203,6 +205,9 @@ __all__ = [
     "AdminUser",
     "AdminInvite",
     "AutoPay",
+    "AutoPayRun",
+    "Feedback",
+    "FeedbackPromptState",
     "Beneficiary",
     "BillingLink",
     "Challenge",
@@ -218,6 +223,7 @@ __all__ = [
     "InvoicePayment",
     "LoyaltyReward",
     "Merchant",
+    "MerchantLogo",
     "MerchantStaff",
     "MerchantSubscription",
     "MerchantTransaction",

@@ -4,10 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user_id
 from app.db.deps import get_db
 from app.schemas.loyalty import (
-    AutoPayResponse,
     BeneficiaryResponse,
     ChallengeResponse,
-    CreateAutoPayRequest,
     CreateBeneficiaryRequest,
     CreateChallengeRequest,
     LoyaltyRewardResponse,
@@ -23,23 +21,6 @@ async def get_loyalty(user_id=Depends(get_current_user_id), db: AsyncSession = D
     if reward is None:
         return LoyaltyRewardResponse.model_validate({"userId": user_id, "totalPoints": 0, "tier": "bronze"})
     return LoyaltyRewardResponse.model_validate(reward)
-
-
-@router.get("/autopays")
-async def list_autopays(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[AutoPayResponse]:
-    autopays = await svc.get_autopays(db, user_id)
-    return [AutoPayResponse.model_validate(a) for a in autopays]
-
-
-@router.post("/autopays", status_code=201)
-async def create_autopay(
-    body: CreateAutoPayRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
-) -> AutoPayResponse:
-    autopay = await svc.create_autopay(
-        db, user_id, bill_name=body.bill_name, amount=body.amount, frequency=body.frequency,
-        next_payment_date=body.next_payment_date, is_active=body.is_active,
-    )
-    return AutoPayResponse.model_validate(autopay)
 
 
 @router.get("/beneficiaries")

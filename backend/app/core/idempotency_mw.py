@@ -42,7 +42,7 @@ SKIP_PREFIXES = (
 # versions that send keys on every request are the only ones in use; older apps get a clear "update" answer).
 REQUIRED_PREFIXES = (
     "/api/transfer", "/api/transfers/", "/api/wallets/move", "/api/wallet/withdraw", "/api/wallet/topup",
-    "/api/swap", "/api/payouts/", "/api/claim-payments", "/api/agents/", "/api/merchants/", "/api/trade/",
+    "/api/swap", "/api/payouts/", "/api/claim-payments", "/api/agents/", "/api/merchants/", "/api/trade/", "/api/trade-payments",
     "/api/payment-links/", "/api/payment-requests/", "/api/admin/",
 )
 

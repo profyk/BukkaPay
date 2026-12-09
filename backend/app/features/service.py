@@ -127,25 +127,27 @@ EXPLORE: list[dict] = [
         {"key": "global_payments", "title": "Global Payments", "icon": "globe-outline",
          "description": "Send money across borders where BukkaPay's approved partners support it.",
          "route": "/(screens)/send-abroad"},
-        {"key": None, "title": "Move LB ⇄ IB", "icon": "swap-horizontal-outline",
+        {"key": "wallet.move", "title": "Move LB ⇄ IB", "icon": "swap-horizontal-outline",
          "description": "Move money between your local and USD wallets.", "route": "/(screens)/swap"},
-        {"key": None, "title": "Pay a Supplier", "icon": "briefcase-outline",
+        {"key": "trade.supplier_payments", "title": "Pay a Supplier", "icon": "briefcase-outline",
          "description": "Trade invoices with escrow if you want it.", "route": "/(screens)/pay-supplier"},
-        {"key": None, "title": "Cash Agents", "icon": "cash-outline",
+        {"key": "agents.cash", "title": "Cash Agents", "icon": "cash-outline",
          "description": "Deposit or withdraw cash at local shops.", "route": "/(screens)/cash-agents"},
     ]},
     {"section": "Cards", "cards": [
-        {"key": None, "title": "My Cards", "icon": "card-outline",
+        {"key": "cards.virtual", "title": "My Cards", "icon": "card-outline",
          "description": "Manage your BukkaPay card: freeze, limits and which wallet pays.", "route": "/(tabs)/wallet"},
     ]},
     {"section": "Payment tools", "cards": [
-        {"key": None, "title": "Payment Links", "icon": "link-outline",
+        {"key": "autopays", "title": "Autopays", "icon": "repeat-outline",
+         "description": "Rent, school fees, allowances — set once, paid on time.", "route": "/(screens)/autopays"},
+        {"key": "payment_links", "title": "Payment Links", "icon": "link-outline",
          "description": "Request money with a link anyone can pay.", "route": "/(screens)/payment-links"},
-        {"key": None, "title": "Scan to Pay", "icon": "qr-code-outline",
+        {"key": "wallet.qr_pay", "title": "Scan to Pay", "icon": "qr-code-outline",
          "description": "Pay a shop's BukkaPay QR code.", "route": "/(tabs)/scan"},
-        {"key": None, "title": "Contributions", "icon": "people-outline",
+        {"key": "contributions", "title": "Contributions", "icon": "people-outline",
          "description": "Group savings and shared payments.", "route": "/(screens)/contributions"},
-        {"key": None, "title": "Travel", "icon": "airplane-outline",
+        {"key": "travel", "title": "Travel", "icon": "airplane-outline",
          "description": "Book flights and pay from your wallet.", "route": "/(screens)/travel"},
     ]},
 ]
@@ -227,4 +229,7 @@ async def update(db: AsyncSession, key: str, changes: dict, admin_id=None) -> Fe
         flag.message = (changes["message"] or "").strip()[:300] or None
     flag.updated_by = admin_id
     await db.flush()
+    from app.features import gate
+
+    gate.invalidate()  # this process applies the change at once; others within the gate's few-second cache
     return flag

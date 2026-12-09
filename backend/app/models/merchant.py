@@ -1,4 +1,18 @@
-from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, Integer, String, Text
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -41,6 +55,10 @@ class Merchant(Base, TimestampMixin):
     )
     business_category: Mapped[str | None] = mapped_column(Text)
     business_logo: Mapped[str | None] = mapped_column(Text)
+    # Branding (Settings → Brand): the uploaded logo (MerchantLogo) is served at /api/public/merchants/{id}/logo
+    # (business_logo holds that URL); brand colour and tagline show on checkout when the plan includes custom_branding.
+    brand_color: Mapped[str | None] = mapped_column(String(7))
+    brand_tagline: Mapped[str | None] = mapped_column(String(120))
     business_email: Mapped[str | None] = mapped_column(Text)
     business_phone: Mapped[str | None] = mapped_column(Text)
     business_address: Mapped[str | None] = mapped_column(Text)
@@ -189,3 +207,15 @@ class BillingLink(Base, CreatedOnlyMixin):
     )
     total_collected: Mapped[Money] = mapped_column(default=0)
     payment_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class MerchantLogo(Base):
+    """A merchant's uploaded logo, kept apart from `merchants` so loading a business never loads image bytes."""
+
+    __tablename__ = "merchant_logos"
+
+    merchant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("merchants.id", ondelete="CASCADE"), primary_key=True)
+    image: Mapped[bytes] = mapped_column(LargeBinary)
+    mime: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
