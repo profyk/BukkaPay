@@ -9,6 +9,18 @@ html, body { background: #F9FAFB; color: #1A1A2E; }
 html.dark, html.dark body { background: #0D0D1A; color: #F3F4F6; }
 body { font-family: "DM Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 
+/* Dark mode for the portal's own colour names (they're fixed light-theme greys in tailwind.config): one place, so
+   every page reads well in dark without per-element dark: classes. */
+html.dark .text-ink, html.dark .text-ink-soft { color: rgba(255, 255, 255, 0.78); }
+html.dark .text-ink-muted { color: rgba(255, 255, 255, 0.55); }
+html.dark .bg-surface { background-color: rgba(255, 255, 255, 0.06); }
+html.dark .bg-white { background-color: #14142a; }
+html.dark .border-line { border-color: rgba(255, 255, 255, 0.12); }
+html.dark .bg-brand-50 { background-color: rgba(124, 58, 237, 0.18); }
+html.dark .text-brand-700 { color: #c4b5fd; }
+html.dark input, html.dark select, html.dark textarea { color-scheme: dark; }
+html.dark code { color: #e9d5ff; }
+
 @media print {
   .no-print { display: none !important; }
   html, body { background: #fff !important; }

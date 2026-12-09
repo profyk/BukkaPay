@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { ThemeToggle } from "@/components/theme-toggle"
 import type { ReactNode } from "react"
 
 export const metadata: Metadata = { title: "POS Connect API — BukkaPay POS Developer Portal" }
@@ -22,7 +23,10 @@ export default function Docs() {
   return (
     <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 lg:grid-cols-[220px_1fr]">
       <nav className="lg:sticky lg:top-6 lg:self-start" aria-label="Contents">
-        <Link href="/orgs" className="font-display font-semibold">← POS Developer Portal</Link>
+        <div className="flex items-center justify-between gap-2">
+          <Link href="/orgs" className="font-display font-semibold">← POS Developer Portal</Link>
+          <ThemeToggle />
+        </div>
         <ul className="mt-4 space-y-1 text-sm">{TOC.map(([id, t]) => <li key={id}><a className="text-ink-soft hover:underline" href={`#${id}`}>{t}</a></li>)}</ul>
       </nav>
       <article className="min-w-0 pb-24">

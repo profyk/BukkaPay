@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { ThemeToggle } from "@/components/theme-toggle"
 
 const POINTS = [
   { t: "Merchant-presented dynamic QR", d: "Your POS asks for a payment and shows a one-time code; customers scan and approve in the BukkaPay app." },
@@ -44,7 +45,8 @@ export function AuthShell({ children }: { children: ReactNode }) {
         <p className="relative mt-10 text-xs text-white/40 lg:mt-0">Funds are held and settled through BukkaPay's licensed partners in each country.</p>
       </section>
 
-      <section className="flex items-center justify-center px-6 py-10 sm:px-10">
+      <section className="relative flex items-center justify-center px-6 py-10 sm:px-10">
+        <div className="absolute right-4 top-4"><ThemeToggle /></div>
         <div className="w-full max-w-md">{children}</div>
       </section>
     </main>
