@@ -31,9 +31,10 @@ Precise = Numeric(19, 4)       # wholesale quantities and unit prices
 
 INVOICE_STATUSES = ("draft", "issued", "paid", "in_escrow", "released", "refunded", "cancelled", "expired",
                     "disputed")
-ESCROW_STATUSES = ("funded", "released", "refunded", "disputed")
+ESCROW_STATUSES = ("funded", "released", "refunded", "disputed", "resolved")  # resolved = split
 ESCROW_EVENTS = ("funded", "buyer_confirmed", "delivery_verified", "released", "disputed", "resolved_release",
-                 "resolved_refund", "refunded", "auto_released")
+                 "resolved_refund", "refunded", "auto_released", "shipped", "delivered", "evidence",
+                 "part_released", "resolved_split")
 
 
 def _in(col: str, values: tuple[str, ...]) -> str:
@@ -106,6 +107,8 @@ class EscrowContract(Base, TimestampMixin):
                         name="ck_escrow_contracts_condition"),
         CheckConstraint("amount > 0 AND fee_amount >= 0 AND fee_amount < amount", name="ck_escrow_contracts_amounts"),
         CheckConstraint("fee_rate >= 0 AND fee_rate <= 0.05", name="ck_escrow_contracts_fee_rate"),
+        CheckConstraint("released_amount >= 0 AND refunded_amount >= 0 AND released_amount + refunded_amount <= amount "
+                        "AND fee_charged >= 0 AND fee_charged <= fee_amount", name="ck_escrow_contracts_parts"),
         UniqueConstraint("buyer_user_id", "idempotency_key", name="uq_escrow_contracts_idempotency"),
     )
 
@@ -137,6 +140,15 @@ class EscrowContract(Base, TimestampMixin):
     resolved_by: Mapped[str | None] = mapped_column(Text)
     resolution_note: Mapped[str | None] = mapped_column(Text)
     idempotency_key: Mapped[str] = mapped_column(String(200))
+    # Fairness for sellers (0081): parts paid / refunded so far, the fee charged on what was paid, delivery proof that
+    # starts the buyer's 72-hour response window, and what the buyer asked back in a dispute.
+    released_amount: Mapped[Decimal] = mapped_column(Amount, default=Decimal(0), server_default="0")
+    refunded_amount: Mapped[Decimal] = mapped_column(Amount, default=Decimal(0), server_default="0")
+    fee_charged: Mapped[Decimal] = mapped_column(Amount, default=Decimal(0), server_default="0")
+    shipped_at: Mapped[OptionalTimestamp]
+    delivered_at: Mapped[OptionalTimestamp]
+    delivery_proof: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    claimed_refund: Mapped[Decimal | None] = mapped_column(Amount)
 
 
 class EscrowEvent(Base):

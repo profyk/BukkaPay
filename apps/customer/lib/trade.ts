@@ -36,10 +36,13 @@ export type TradeInvoice = {
   seller?: { name: string; country: string; verified: boolean }; items?: TradeItem[];
 };
 export type Escrow = {
-  reference: string; status: "funded" | "released" | "refunded" | "disputed"; currency: string; amount: string;
+  reference: string; status: "funded" | "released" | "refunded" | "disputed" | "resolved"; currency: string; amount: string;
+  held?: string; released?: string; refunded?: string; claimedRefund?: string | null; responseHours?: number;
+  shippedAt?: string | null; deliveredAt?: string | null;
+  deliveryProof?: Record<string, { at: string; note?: string | null; tracking?: string | null; documents?: string[] }>;
   fee: string; feeRate: string; sellerReceives: string; paidFrom?: { currency: string; amount: string; rate: string } | null;
   releaseCondition: string; autoReleaseAt?: string | null; disputeReason?: string | null; resolutionNote?: string | null;
-  createdAt: string; events?: { event: string; actor: string; note?: string | null; at: string }[];
+  createdAt: string; events?: { event: string; actor: string; note?: string | null; at: string; documents?: string[]; amount?: string | null }[];
   receipts?: { number: string; kind: string; issuedAt: string; sha256: string }[];
 };
 export type SwapQuote = { from: string; to: string; amount: string; rate: string; spreadPercent: string; spread: string; receive: string; fee?: string; total?: string; note?: string | null };
@@ -58,7 +61,13 @@ export const payInvoice = (ref: string, p: { fromCardId: string; pin: string; mo
 export const fetchEscrows = () => call<Escrow[]>("GET", "/api/trade/escrows");
 export const fetchEscrow = (ref: string) => call<Escrow>("GET", `/api/trade/escrows/${encodeURIComponent(ref)}`);
 export const confirmGoods = (ref: string, pin: string) => call<Escrow>("POST", `/api/trade/escrows/${encodeURIComponent(ref)}/confirm`, { pin });
-export const disputeEscrow = (ref: string, reason: string) => call<Escrow>("POST", `/api/trade/escrows/${encodeURIComponent(ref)}/dispute`, { reason });
+export const disputeEscrow = (ref: string, reason: string, extra: { claimedRefund?: string; documentIds?: string[] } = {}) =>
+  call<Escrow>("POST", `/api/trade/escrows/${encodeURIComponent(ref)}/dispute`, { reason, ...extra });
+/** Pay a deposit or milestone now; the rest stays protected. */
+export const releasePart = (ref: string, amount: string, pin: string, note?: string) =>
+  call<Escrow & { receipt: string }>("POST", `/api/trade/escrows/${encodeURIComponent(ref)}/release-part`, { amount, pin, note });
+export const addEscrowEvidence = (ref: string, note: string, documentIds: string[] = []) =>
+  call<Escrow>("POST", `/api/trade/escrows/${encodeURIComponent(ref)}/evidence`, { note, documentIds });
 
 /** Download the receipt PDF and open the share sheet (border post, WhatsApp, email). */
 export async function shareReceipt(number: string): Promise<void> {

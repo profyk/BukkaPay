@@ -333,97 +333,285 @@ async def get_contract(db: AsyncSession, reference: str, *, lock: bool = False) 
     return c
 
 
+# ─── settling: seller payouts and buyer refunds, whole or in parts ──────────
+# released_amount + refunded_amount never exceed amount; the fee is charged only on what the seller actually receives
+# (pro rata), and the last full release takes exactly what's left of fee_amount so rounding never drifts.
+
+RESPONSE_HOURS = 72          # after the seller proves delivery, the buyer has this long to confirm or dispute
+ABUSE_LOOKBACK_DAYS = 180
+ABUSE_LOST_DISPUTES = 3      # buyers who lost this many disputes must attach documents to open another
+
+
+def remaining(c: EscrowContract) -> Decimal:
+    return c.amount - (c.released_amount or Decimal(0)) - (c.refunded_amount or Decimal(0))
+
+
+def _fee_for(c: EscrowContract, part: Decimal) -> Decimal:
+    charged = c.fee_charged or Decimal(0)
+    if part == remaining(c) and not (c.refunded_amount or 0):
+        return c.fee_amount - charged  # the whole contract goes to the seller: exactly the quoted fee
+    return min((part * c.fee_rate).quantize(CENT, rounding=ROUND_HALF_UP), c.fee_amount - charged)
+
+
+def _settle_status(c: EscrowContract) -> None:
+    if remaining(c) > 0:
+        return
+    if c.released_amount == c.amount:
+        c.status = "released"
+    elif c.refunded_amount == c.amount:
+        c.status = "refunded"
+    else:
+        c.status = "resolved"  # split between seller and buyer
+
+
+def _open_check(c: EscrowContract, actor_type: str) -> None:
+    if c.status not in ("funded", "disputed"):
+        raise ApiError(f"This escrow is already {c.status}", status_code=409)
+    if c.status == "disputed" and actor_type != "admin":
+        raise ApiError("This escrow is under dispute — BukkaPay's trade desk will resolve it", status_code=409)
+
+
+def _part(c: EscrowContract, amount) -> Decimal:
+    part = remaining(c) if amount is None else _d(amount, "amount")
+    if part <= 0 or part > remaining(c):
+        raise ApiError(f"Amount must be between 0.01 and {remaining(c):.2f}")
+    return part
+
+
+async def _pay_seller(db: AsyncSession, c: EscrowContract, part: Decimal, *, actor_type: str, actor_id: str | None,
+                      event: str, note: str | None):
+    merchant = await db.get(Merchant, c.merchant_id)
+    buyer = await db.get(User, c.buyer_user_id)
+    fee = _fee_for(c, part)
+    legs = [posting.debit(await chart.sys_account(db, "SYS_TRADE_ESCROW", c.currency), part),
+            posting.credit(await ledger_accounts.merchant_account(db, merchant, c.currency), part - fee)]
+    if fee > 0:
+        legs.append(posting.credit(await chart.sys_account(db, "SYS_REVENUE_ESCROW_FEES", c.currency), fee))
+    entry = await posting.post(
+        db, kind="trade_escrow_released", description=f"Escrow {c.reference} released ({part:.2f} {c.currency})",
+        legs=legs, details={"escrow": c.reference, "merchant_id": str(merchant.id), "fee": str(fee), "part": str(part)})
+    c.released_amount = (c.released_amount or Decimal(0)) + part
+    c.fee_charged = (c.fee_charged or Decimal(0)) + fee
+    c.settled_entry_id = entry.id
+    _settle_status(c)
+    invoice = await db.get(TradeInvoice, c.invoice_id) if c.invoice_id else None
+    if invoice is not None and c.status in ("released", "resolved", "refunded"):
+        invoice.status = "released" if c.status != "refunded" else "refunded"
+    await db.flush()
+    db.add(EscrowEvent(contract_id=c.id, event=event, actor_type=actor_type, actor_id=actor_id, note=note,
+                       details={"ledger": entry.reference, "amount": str(part), "fee": str(fee)}))
+    receipt = await receipts.issue(db, invoice=invoice, contract=c, entry=entry, buyer=buyer, merchant=merchant,
+                                   kind="escrow_released", amount=part, currency=c.currency, fee=fee)
+    await db.flush()
+    whole = c.status == "released"
+    await _notify(db, merchant.user_id, f"Escrow {c.reference} {'released' if whole else 'part paid'}",
+                  f"{_money(c.currency, part - fee)} is now in your balance."
+                  + ("" if remaining(c) <= 0 else f" {_money(c.currency, remaining(c))} is still held."),
+                  related_type="merchant", related_id=str(merchant.id), kind="success")
+    await _notify(db, buyer.id if buyer else None, "Escrow paid to your supplier" if whole else "Part paid to your supplier",
+                  f"{_money(c.currency, part)} paid to {merchant.business_name}. Receipt {receipt.receipt_number}.",
+                  related_type="escrow", related_id=c.reference)
+    return receipt
+
+
+async def _refund_buyer(db: AsyncSession, c: EscrowContract, part: Decimal, *, actor_type: str, actor_id: str | None,
+                        event: str, note: str | None):
+    from app.services.wallet_service import get_or_create_currency_card
+
+    merchant = await db.get(Merchant, c.merchant_id)
+    buyer = await db.get(User, c.buyer_user_id)
+    card = await get_or_create_currency_card(db, buyer.id, c.currency)
+    entry = await posting.post(
+        db, kind="trade_escrow_refunded", description=f"Escrow {c.reference} refunded ({part:.2f} {c.currency})",
+        legs=[posting.debit(await chart.sys_account(db, "SYS_TRADE_ESCROW", c.currency), part),
+              posting.credit(await ledger_accounts.wallet_account(db, card), part)],
+        details={"escrow": c.reference, "buyer_id": str(buyer.id), "part": str(part)})
+    c.refunded_amount = (c.refunded_amount or Decimal(0)) + part
+    c.settled_entry_id = entry.id
+    _settle_status(c)
+    invoice = await db.get(TradeInvoice, c.invoice_id) if c.invoice_id else None
+    if invoice is not None and c.status in ("released", "resolved", "refunded"):
+        invoice.status = "refunded" if c.status == "refunded" else "released"
+    await db.flush()
+    db.add(EscrowEvent(contract_id=c.id, event=event, actor_type=actor_type, actor_id=actor_id, note=note,
+                       details={"ledger": entry.reference, "amount": str(part)}))
+    receipt = await receipts.issue(db, invoice=invoice, contract=c, entry=entry, buyer=buyer, merchant=merchant,
+                                   kind="escrow_refunded", amount=part, currency=c.currency)
+    await db.flush()
+    await _notify(db, buyer.id, "Escrow refunded", f"{_money(c.currency, part)} is back in your {c.currency} wallet.",
+                  related_type="escrow", related_id=c.reference, kind="success")
+    await _notify(db, merchant.user_id, f"Escrow {c.reference}: {_money(c.currency, part)} refunded to the buyer",
+                  "BukkaPay's trade desk decided this from both sides' evidence." if actor_type == "admin"
+                  else "The money went back to the buyer.", related_type="merchant", related_id=str(merchant.id),
+                  kind="warning")
+    return receipt
+
+
 async def release(db: AsyncSession, contract: EscrowContract, *, actor_type: str, actor_id: str | None,
                   event: str, note: str | None = None):
-    if contract.status not in ("funded", "disputed"):
-        raise ApiError(f"This escrow is already {contract.status}", status_code=409)
-    if contract.status == "disputed" and actor_type != "admin":
-        raise ApiError("This escrow is under dispute — BukkaPay's trade desk will resolve it", status_code=409)
-    merchant = await db.get(Merchant, contract.merchant_id)
-    buyer = await db.get(User, contract.buyer_user_id)
-    net = contract.amount - contract.fee_amount
-    entry = await posting.post(
-        db, kind="trade_escrow_released", description=f"Escrow {contract.reference} released",
-        legs=[posting.debit(await chart.sys_account(db, "SYS_TRADE_ESCROW", contract.currency), contract.amount),
-              posting.credit(await ledger_accounts.merchant_account(db, merchant, contract.currency), net),
-              posting.credit(await chart.sys_account(db, "SYS_REVENUE_ESCROW_FEES", contract.currency), contract.fee_amount)],
-        details={"escrow": contract.reference, "merchant_id": str(merchant.id), "fee": str(contract.fee_amount)})
-    contract.status, contract.settled_entry_id = "released", entry.id
+    """Pay the seller everything still held."""
+    _open_check(contract, actor_type)
     if event.startswith("resolved"):
         contract.resolved_by, contract.resolution_note = actor_id, note
-    invoice = await db.get(TradeInvoice, contract.invoice_id) if contract.invoice_id else None
-    if invoice is not None:
-        invoice.status = "released"
-    await db.flush()
-    db.add(EscrowEvent(contract_id=contract.id, event=event, actor_type=actor_type, actor_id=actor_id, note=note,
-                       details={"ledger": entry.reference}))
-    receipt = await receipts.issue(db, invoice=invoice, contract=contract, entry=entry, buyer=buyer, merchant=merchant,
-                                   kind="escrow_released", amount=contract.amount, currency=contract.currency,
-                                   fee=contract.fee_amount)
-    await db.flush()
-    await _notify(db, merchant.user_id, f"Escrow {contract.reference} released",
-                  f"{_money(contract.currency, net)} is now in your balance.", related_type="merchant",
-                  related_id=str(merchant.id), kind="success")
-    await _notify(db, buyer.id if buyer else None, "Escrow released to your supplier",
-                  f"{_money(contract.currency, contract.amount)} paid to {merchant.business_name}. Receipt "
-                  f"{receipt.receipt_number}.", related_type="escrow", related_id=contract.reference)
+    receipt = await _pay_seller(db, contract, remaining(contract), actor_type=actor_type, actor_id=actor_id,
+                                event=event, note=note)
     return contract, receipt
 
 
 async def refund(db: AsyncSession, contract: EscrowContract, *, actor_type: str, actor_id: str | None,
                  event: str, note: str | None = None):
-    if contract.status not in ("funded", "disputed"):
-        raise ApiError(f"This escrow is already {contract.status}", status_code=409)
-    if contract.status == "disputed" and actor_type != "admin":
-        raise ApiError("This escrow is under dispute — BukkaPay's trade desk will resolve it", status_code=409)
-    from app.services.wallet_service import get_or_create_currency_card
-
-    merchant = await db.get(Merchant, contract.merchant_id)
-    buyer = await db.get(User, contract.buyer_user_id)
-    card = await get_or_create_currency_card(db, buyer.id, contract.currency)
-    entry = await posting.post(
-        db, kind="trade_escrow_refunded", description=f"Escrow {contract.reference} refunded",
-        legs=[posting.debit(await chart.sys_account(db, "SYS_TRADE_ESCROW", contract.currency), contract.amount),
-              posting.credit(await ledger_accounts.wallet_account(db, card), contract.amount)],
-        details={"escrow": contract.reference, "buyer_id": str(buyer.id)})
-    contract.status, contract.settled_entry_id = "refunded", entry.id
+    """Give the buyer back everything still held."""
+    _open_check(contract, actor_type)
     contract.resolved_by, contract.resolution_note = actor_id, note
-    invoice = await db.get(TradeInvoice, contract.invoice_id) if contract.invoice_id else None
-    if invoice is not None:
-        invoice.status = "refunded"
-    await db.flush()
-    db.add(EscrowEvent(contract_id=contract.id, event=event, actor_type=actor_type, actor_id=actor_id, note=note,
-                       details={"ledger": entry.reference}))
-    receipt = await receipts.issue(db, invoice=invoice, contract=contract, entry=entry, buyer=buyer, merchant=merchant,
-                                   kind="escrow_refunded", amount=contract.amount, currency=contract.currency)
-    await db.flush()
-    await _notify(db, buyer.id, "Escrow refunded", f"{_money(contract.currency, contract.amount)} is back in your "
-                  f"{contract.currency} wallet.", related_type="escrow", related_id=contract.reference, kind="success")
-    await _notify(db, merchant.user_id, f"Escrow {contract.reference} refunded to the buyer",
-                  f"{_money(contract.currency, contract.amount)} went back to the buyer.", related_type="merchant",
-                  related_id=str(merchant.id), kind="warning")
+    receipt = await _refund_buyer(db, contract, remaining(contract), actor_type=actor_type, actor_id=actor_id,
+                                  event=event, note=note)
     return contract, receipt
 
 
-async def open_dispute(db: AsyncSession, contract: EscrowContract, *, actor_type: str, actor_id: str, reason: str):
+async def release_part(db: AsyncSession, contract: EscrowContract, *, buyer_id: uuid.UUID, amount, note: str | None):
+    """The buyer pays a deposit or milestone early (e.g. 30% on shipping); the rest stays protected."""
+    _open_check(contract, "buyer")
+    part = _part(contract, amount)
+    if part == remaining(contract):
+        raise ApiError("That's everything still held — use Confirm delivery to pay it all")
+    receipt = await _pay_seller(db, contract, part, actor_type="buyer", actor_id=str(buyer_id), event="part_released",
+                                note=(note or "").strip()[:500] or None)
+    return contract, receipt
+
+
+async def resolve_split(db: AsyncSession, contract: EscrowContract, *, seller_amount, admin: str, note: str):
+    """Trade desk: part of what's held to the seller, the rest back to the buyer (e.g. goods arrived damaged)."""
+    if contract.status != "disputed":
+        raise ApiError("Only disputed escrows are resolved here", status_code=409)
+    seller = _d(seller_amount, "sellerAmount")
+    if seller <= 0 or seller >= remaining(contract):
+        raise ApiError(f"The seller's share must be more than 0 and less than {remaining(contract):.2f} — "
+                       "use Release or Refund for all of it")
+    buyer_part = remaining(contract) - seller
+    contract.resolved_by, contract.resolution_note = admin, note
+    seller_receipt = await _pay_seller(db, contract, seller, actor_type="admin", actor_id=admin, event="resolved_split",
+                                       note=note)
+    buyer_receipt = await _refund_buyer(db, contract, buyer_part, actor_type="admin", actor_id=admin,
+                                        event="resolved_split", note=note)
+    return contract, [seller_receipt, buyer_receipt]
+
+
+# ─── delivery proof, evidence and dispute records ───────────────────────────
+
+
+def _docs(document_ids) -> list[str]:
+    ids = [str(d).strip()[:64] for d in (document_ids or []) if str(d).strip()]
+    if len(ids) > 10:
+        raise ApiError("Attach at most 10 documents")
+    return ids
+
+
+async def mark_delivery(db: AsyncSession, contract: EscrowContract, *, stage: str, actor_id: str, note: str | None,
+                        tracking: str | None, document_ids=None) -> EscrowContract:
+    """The seller records shipping or proves delivery. Proof of delivery starts the buyer's 72-hour window: confirm or
+    dispute with evidence, otherwise the money is released automatically. Never makes the window longer."""
+    if contract.status != "funded":
+        raise ApiError("Only a funded escrow can be updated", status_code=409)
+    if stage not in ("shipped", "delivered"):
+        raise ApiError("stage must be shipped or delivered")
+    docs = _docs(document_ids)
+    now = datetime.now(UTC)
+    proof = dict(contract.delivery_proof or {})
+    proof[stage] = {"at": now.isoformat(), "note": (note or "").strip()[:1000] or None,
+                    "tracking": (tracking or "").strip()[:120] or None, "documents": docs}
+    contract.delivery_proof = proof
+    if stage == "shipped":
+        contract.shipped_at = now
+    else:
+        if not ((note or "").strip() or docs or (tracking or "").strip()):
+            raise ApiError("Add proof of delivery: a note, a tracking number or a signed delivery document")
+        contract.delivered_at = now
+        deadline = now + timedelta(hours=RESPONSE_HOURS)
+        if contract.auto_release_at is None or deadline < contract.auto_release_at:
+            contract.auto_release_at = deadline
+    await db.flush()
+    db.add(EscrowEvent(contract_id=contract.id, event=stage, actor_type="merchant", actor_id=actor_id, note=note,
+                       details={"tracking": tracking, "documents": docs}))
+    await db.flush()
+    merchant = await db.get(Merchant, contract.merchant_id)
+    assert merchant is not None
+    if stage == "shipped":
+        await _notify(db, contract.buyer_user_id, f"{merchant.business_name} shipped your order",
+                      f"Escrow {contract.reference}" + (f" · tracking {tracking}" if tracking else "") + ". "
+                      "Your money stays held until you confirm delivery.", related_type="escrow",
+                      related_id=contract.reference)
+    else:
+        await _notify(db, contract.buyer_user_id, f"Delivered: please confirm within {RESPONSE_HOURS} hours",
+                      f"{merchant.business_name} says your goods for escrow {contract.reference} were delivered. "
+                      "Confirm to pay them, or open a dispute with photos or documents. If you do nothing, "
+                      f"{_money(contract.currency, remaining(contract))} is released automatically on "
+                      f"{contract.auto_release_at:%d %b %H:%M} UTC.", related_type="escrow",
+                      related_id=contract.reference, kind="warning")
+    return contract
+
+
+async def add_evidence(db: AsyncSession, contract: EscrowContract, *, actor_type: str, actor_id: str, note: str,
+                       document_ids=None) -> EscrowContract:
+    if contract.status not in ("funded", "disputed"):
+        raise ApiError(f"This escrow is already {contract.status}", status_code=409)
+    if len((note or "").strip()) < 5:
+        raise ApiError("Describe what this evidence shows")
+    db.add(EscrowEvent(contract_id=contract.id, event="evidence", actor_type=actor_type, actor_id=actor_id,
+                       note=note.strip()[:2000], details={"documents": _docs(document_ids)}))
+    await db.flush()
+    return contract
+
+
+async def dispute_record(db: AsyncSession, buyer_id) -> dict:
+    """How this buyer's past disputes went: trade-desk context and abuse protection for sellers."""
+    since = datetime.now(UTC) - timedelta(days=ABUSE_LOOKBACK_DAYS)
+    rows = (await db.execute(select(EscrowContract.status, EscrowContract.released_amount, EscrowContract.amount)
+                             .where(EscrowContract.buyer_user_id == buyer_id, EscrowContract.disputed_at.is_not(None),
+                                    EscrowContract.disputed_at >= since))).all()
+    lost = sum(1 for s, rel, amt in rows if s == "released")
+    won = sum(1 for s, rel, amt in rows if s == "refunded")
+    split = sum(1 for s, rel, amt in rows if s == "resolved")
+    return {"disputes": len(rows), "lost": lost, "won": won, "split": split,
+            "open": sum(1 for s, *_ in rows if s == "disputed"), "flagged": lost >= ABUSE_LOST_DISPUTES,
+            "lookbackDays": ABUSE_LOOKBACK_DAYS}
+
+
+async def open_dispute(db: AsyncSession, contract: EscrowContract, *, actor_type: str, actor_id: str, reason: str,
+                       claimed_refund=None, document_ids=None):
     if contract.status != "funded":
         raise ApiError("Only a funded escrow can be disputed", status_code=409)
-    if len((reason or "").strip()) < 10:
+    reason = (reason or "").strip()
+    docs = _docs(document_ids)
+    if len(reason) < 10:
         raise ApiError("Describe the problem (at least 10 characters)")
-    contract.status, contract.dispute_reason, contract.disputed_at = "disputed", reason.strip()[:2000], datetime.now(UTC)
+    claim = None
+    if actor_type == "buyer":
+        if contract.delivered_at is not None and len(reason) < 30 and not docs:
+            raise ApiError("The seller proved delivery. Explain exactly what's wrong (at least 30 characters) or attach "
+                           "photos or documents.")
+        if (await dispute_record(db, contract.buyer_user_id))["flagged"] and not docs:
+            raise ApiError("Attach photos or documents to open a dispute: several recent disputes on your account were "
+                           "decided in the seller's favour.")
+        if claimed_refund not in (None, ""):
+            claim = _d(claimed_refund, "claimedRefund")
+            if claim <= 0 or claim > remaining(contract):
+                raise ApiError(f"The refund you ask for must be between 0.01 and {remaining(contract):.2f}")
+    contract.status, contract.dispute_reason, contract.disputed_at = "disputed", reason[:2000], datetime.now(UTC)
+    contract.claimed_refund = claim
     invoice = await db.get(TradeInvoice, contract.invoice_id) if contract.invoice_id else None
     if invoice is not None:
         invoice.status = "disputed"
     await db.flush()
     db.add(EscrowEvent(contract_id=contract.id, event="disputed", actor_type=actor_type, actor_id=actor_id,
-                       note=reason.strip()[:2000]))
+                       note=reason[:2000], details={"documents": docs, "claimedRefund": str(claim) if claim else None}))
     await db.flush()
     merchant = await db.get(Merchant, contract.merchant_id)
-    msg = "BukkaPay's trade desk will review it; the money stays held until it's resolved."
+    msg = ("BukkaPay's trade desk decides from both sides' evidence — add yours on the escrow. The money stays held "
+           "until then; it can be split if only part of the order is in question.")
     if actor_type == "buyer":
         await _notify(db, merchant.user_id, f"Dispute on escrow {contract.reference}",
-                      f"The buyer opened a dispute. {msg}", related_type="merchant", related_id=str(merchant.id),
-                      kind="warning")
+                      f"The buyer opened a dispute{f' asking for {_money(contract.currency, claim)} back' if claim else ''}. "
+                      f"{msg}", related_type="merchant", related_id=str(merchant.id), kind="warning")
     else:
         await _notify(db, contract.buyer_user_id, f"Dispute on escrow {contract.reference}",
                       f"{merchant.business_name} opened a dispute. {msg}", related_type="escrow",

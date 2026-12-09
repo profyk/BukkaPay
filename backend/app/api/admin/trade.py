@@ -37,10 +37,17 @@ async def _row(db, c: EscrowContract, *, events: bool = False) -> dict:
         "invoice": inv.reference if inv else None, "disputeReason": c.dispute_reason,
         "disputedAt": c.disputed_at.isoformat() if c.disputed_at else None, "resolvedBy": c.resolved_by,
         "resolutionNote": c.resolution_note, "createdAt": c.created_at.isoformat(),
+        "held": f"{trade.remaining(c):.2f}", "released": f"{c.released_amount or 0:.2f}",
+        "refunded": f"{c.refunded_amount or 0:.2f}", "claimedRefund": f"{c.claimed_refund:.2f}" if c.claimed_refund else None,
+        "shippedAt": c.shipped_at.isoformat() if c.shipped_at else None,
+        "deliveredAt": c.delivered_at.isoformat() if c.delivered_at else None, "deliveryProof": c.delivery_proof or {},
+        "buyerRecord": await trade.dispute_record(db, c.buyer_user_id) if c.disputed_at else None,
     }
     if events:
         out["events"] = [{"event": e.event, "actor": e.actor_type, "actorId": e.actor_id, "note": e.note,
-                          "at": e.created_at.isoformat()} for e in (await db.execute(
+                          "at": e.created_at.isoformat(),
+                          "documents": (e.details or {}).get("documents") or [], "amount": (e.details or {}).get("amount")}
+                         for e in (await db.execute(
                               select(EscrowEvent).where(EscrowEvent.contract_id == c.id)
                               .order_by(EscrowEvent.created_at))).scalars()]
     return out
@@ -55,7 +62,8 @@ async def list_escrows(status: str | None = Query(default=None), _=Depends(requi
     rows = list((await db.execute(stmt.order_by(EscrowContract.created_at.desc()).limit(200))).scalars())
     counts = dict((await db.execute(select(EscrowContract.status, func.count()).group_by(EscrowContract.status))).all())
     held = [{"currency": c, "amount": f"{a:.2f}"} for c, a in (await db.execute(
-        select(EscrowContract.currency, func.sum(EscrowContract.amount))
+        select(EscrowContract.currency, func.sum(EscrowContract.amount - EscrowContract.released_amount
+                                                      - EscrowContract.refunded_amount))
         .where(EscrowContract.status.in_(("funded", "disputed"))).group_by(EscrowContract.currency))).all()]
     return {"counts": counts, "held": held, "escrows": [await _row(db, c) for c in rows]}
 
@@ -66,8 +74,9 @@ async def escrow_detail(reference: str, _=Depends(require("compliance.view")), d
 
 
 class ResolveIn(CamelModel):
-    outcome: str = Field(pattern="^(release|refund)$")
+    outcome: str = Field(pattern="^(release|refund|split)$")
     note: str = Field(min_length=10, max_length=2000)
+    seller_amount: str | None = None  # split: what the seller gets; the rest goes back to the buyer
 
 
 @router.post("/trade/escrows/{reference}/resolve")
@@ -78,6 +87,10 @@ async def resolve(reference: str, body: ResolveIn, ctx: AdminContext = Depends(r
     if c.status != "disputed":
         raise ApiError("Only disputed escrows are resolved here", status_code=409)
     who = ctx.admin.email if ctx.admin else "master_key"
+    if body.outcome == "split":
+        c, rs = await trade.resolve_split(db, c, seller_amount=body.seller_amount, admin=who, note=body.note)
+        return {**(await _row(db, c, events=True)), "receipt": rs[0].receipt_number,
+                "receipts": [r.receipt_number for r in rs]}
     if body.outcome == "release":
         c, receipt = await trade.release(db, c, actor_type="admin", actor_id=who, event="resolved_release", note=body.note)
     else:

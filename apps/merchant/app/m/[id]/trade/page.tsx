@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { useParams } from "next/navigation"
 import { api } from "@/lib/api"
+import { EscrowAction, type EscrowKind } from "@/components/escrow-action"
 import { useData } from "@/lib/hooks"
 import { money, when } from "@/lib/format"
 import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Select, Table } from "@/components/ui"
@@ -11,7 +12,8 @@ import { CopyButton } from "@/components/copy-button"
 
 type Item = { description: string; quantity: string; unit: string; unitPrice: string; hsCode: string; originCountry: string }
 type Invoice = { reference: string; status: string; currency: string; total: string; buyerName?: string; buyerCountry?: string | null; paymentMode: string; createdAt: string; payUrl?: string; sentToApp?: boolean; dueAt?: string | null }
-type Escrow = { reference: string; status: string; currency: string; amount: string; fee: string; sellerReceives: string; autoReleaseAt?: string | null; disputeReason?: string | null; createdAt: string }
+type Escrow = { reference: string; status: string; currency: string; amount: string; fee: string; sellerReceives: string; autoReleaseAt?: string | null; disputeReason?: string | null; createdAt: string
+  held?: string; released?: string; refunded?: string; shippedAt?: string | null; deliveredAt?: string | null }
 
 const blank = (): Item => ({ description: "", quantity: "1", unit: "", unitPrice: "", hsCode: "", originCountry: "" })
 const CURRENCIES = ["ZAR", "BWP", "USD"]
@@ -69,16 +71,11 @@ export default function TradePage() {
     try { await api(`/merchants/${id}/trade-invoices/${inv.reference}/cancel`, { method: "POST" }); invoices.reload() }
     catch (e: any) { setMsg({ tone: "error", text: e.message }) }
   }
-  const dispute = async (e: Escrow) => {
-    const reason = window.prompt("What's the problem with this order? (at least 10 characters)")
-    if (!reason) return
-    try { await api(`/merchants/${id}/escrows/${e.reference}/dispute`, { method: "POST", json: { reason } }); escrows.reload() }
-    catch (err: any) { setMsg({ tone: "error", text: err.message }) }
-  }
+  const [acting, setActing] = useState<{ ref: string; kind: EscrowKind } | null>(null)
 
   return (
     <>
-      <PageHeader title="Trade invoices" subtitle="Invoice buyers across the border in ZAR, BWP or USD. They pay instantly or into BukkaPay escrow — escrow money is released to you when they confirm the goods arrived, or automatically after 14 days." />
+      <PageHeader title="Trade invoices" subtitle="Invoice buyers across the border in ZAR, BWP or USD. They pay instantly or into BukkaPay escrow — escrow money is released to you when they confirm the goods arrived, or automatically 72 hours after you prove delivery (14 days at most)." />
 
       <Card className="mb-6">
         <div className="grid sm:grid-cols-3 gap-3">
@@ -152,22 +149,31 @@ export default function TradePage() {
         </Table>
       )}
 
-      <h2 className="font-display text-lg font-semibold mt-8 mb-3">Escrows</h2>
+      <h2 className="font-display text-lg font-semibold mt-8 mb-1">Escrows</h2>
+      <p className="text-sm text-ink-muted mb-3">Get paid faster: mark orders shipped, then prove delivery. The buyer has 72 hours to confirm or dispute with evidence — otherwise the money is released to you automatically. Buyers can also pay deposits early.</p>
       {!escrows.data?.length ? <Empty>No escrow payments yet.</Empty> : (
-        <Table head={["Created", "Reference", "Amount", "You receive", "Status", "Releases", ""]}>
+        <Table head={["Created", "Reference", "Amount", "Paid to you / held", "Status", "Releases", ""]}>
           {escrows.data.map((e) => (
             <tr key={e.reference}>
               <td className="px-4 py-3">{when(e.createdAt)}</td>
               <td className="px-4 py-3 font-mono text-xs">{e.reference}</td>
               <td className="px-4 py-3">{money(e.amount, e.currency)}</td>
-              <td className="px-4 py-3">{money(e.sellerReceives, e.currency)} <span className="text-xs text-ink-muted">after {money(e.fee, e.currency)} fee</span></td>
+              <td className="px-4 py-3">{money(e.released ?? "0", e.currency)} <span className="text-xs text-ink-muted">paid · {money(e.held ?? e.amount, e.currency)} held{Number(e.refunded ?? 0) > 0 ? ` · ${money(e.refunded!, e.currency)} refunded` : ""}</span>
+                <span className="block text-xs text-ink-muted">You receive {money(e.sellerReceives, e.currency)} in total after the {money(e.fee, e.currency)} fee</span></td>
               <td className="px-4 py-3"><Badge value={e.status} /></td>
               <td className="px-4 py-3">{e.status === "funded" && e.autoReleaseAt ? when(e.autoReleaseAt) : "—"}</td>
-              <td className="px-4 py-3 text-right">{e.status === "funded" && <button className="text-xs text-red-600" onClick={() => dispute(e)}>Dispute</button>}</td>
+              <td className="px-4 py-3 text-right whitespace-nowrap space-x-3">
+                {e.status === "funded" && !e.shippedAt && !e.deliveredAt && <button className="text-xs font-semibold text-brand-700 dark:text-brand-300" onClick={() => setActing({ ref: e.reference, kind: "shipped" })}>Shipped</button>}
+                {e.status === "funded" && !e.deliveredAt && <button className="text-xs font-semibold text-emerald-700 dark:text-emerald-300" onClick={() => setActing({ ref: e.reference, kind: "delivered" })}>Prove delivery</button>}
+                {e.status === "funded" && e.deliveredAt && <span className="text-xs text-emerald-700 dark:text-emerald-300">Delivered ✓</span>}
+                {(e.status === "funded" || e.status === "disputed") && <button className="text-xs text-ink-muted" onClick={() => setActing({ ref: e.reference, kind: "evidence" })}>Evidence</button>}
+                {e.status === "funded" && <button className="text-xs text-red-600" onClick={() => setActing({ ref: e.reference, kind: "dispute" })}>Dispute</button>}
+              </td>
             </tr>
           ))}
         </Table>
       )}
+      <EscrowAction merchantId={id} reference={acting?.ref ?? ""} kind={acting?.kind ?? null} onClose={() => setActing(null)} onDone={() => escrows.reload()} />
     </>
   )
 }
