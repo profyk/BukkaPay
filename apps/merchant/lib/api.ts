@@ -84,3 +84,14 @@ export async function signOut() {
   setToken(null)
   window.location.replace("/login")
 }
+
+
+/** Download a file the API serves (PDF, CSV) with the signed-in session, saved under `filename`. */
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const res = await fetch(`${API_URL}/api/v1${path}`, { headers: { Authorization: `Bearer ${getToken() ?? ""}` } })
+  if (!res.ok) throw new Error(res.status === 403 ? "Your role can't download this" : `Download failed (${res.status})`)
+  const url = URL.createObjectURL(await res.blob())
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename })
+  a.click()
+  URL.revokeObjectURL(url)
+}
