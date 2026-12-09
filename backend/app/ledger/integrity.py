@@ -50,7 +50,8 @@ async def verify(db: AsyncSession, *, max_entries: int | None = None) -> Report:
     last = None
     while True:
         q = select(JournalEntry.id, JournalEntry.reference, JournalEntry.kind, JournalEntry.reverses_entry_id,
-                   JournalEntry.seal, JournalEntry.posted_at).order_by(JournalEntry.id).limit(BATCH)
+                   JournalEntry.seal, JournalEntry.posted_at, JournalEntry.seal_version
+                   ).order_by(JournalEntry.id).limit(BATCH)
         if last is not None:
             q = q.where(JournalEntry.id > last)
         entries = (await db.execute(q)).all()
@@ -74,7 +75,7 @@ async def verify(db: AsyncSession, *, max_entries: int | None = None) -> Report:
                 rep.unbalanced.append({"reference": e.reference, "kind": e.kind})
             if e.seal is None:
                 rep.legacy_unsealed += 1
-            elif ledger_seal.check(e.seal, e.id, e.reference, e.kind, e.reverses_entry_id, ls):
+            elif ledger_seal.check(e.seal, e.id, e.reference, e.kind, e.reverses_entry_id, ls, e.seal_version):
                 rep.sealed_ok += 1
             else:
                 rep.tampered.append({"reference": e.reference, "kind": e.kind,

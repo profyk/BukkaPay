@@ -200,7 +200,7 @@ async def post(
         seal=ledger_seal.sign(entry_id, reference, kind, reverses_id,
                               [(i, leg.account.id, leg.account.currency, leg.debit, leg.credit)
                                for i, leg in enumerate(legs, start=1)]),
-        seal_version=ledger_seal.VERSION,
+        seal_version=ledger_seal.key_version(),
     )
     db.add(entry)
     await db.flush()

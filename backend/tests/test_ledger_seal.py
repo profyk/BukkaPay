@@ -89,3 +89,33 @@ async def test_posting_keeps_pending_changes_on_the_same_rows(client: AsyncClien
         await db.commit()
     async with get_session_factory()() as db:
         assert (await db.get(WalletCard, uuid.UUID(u["card_id"]))).title == "Renamed before posting"
+
+
+async def test_introducing_a_dedicated_seal_key_keeps_old_seals_valid(client: AsyncClient, monkeypatch):
+    """Setting LEDGER_SEAL_KEY after entries exist must not make them look tampered with: old entries keep
+    verifying (version 1), new ones are sealed with the new key (version 2), and tampering is still caught."""
+    from app.core.config import get_settings
+    from app.ledger import seal
+
+    monkeypatch.setattr(get_settings(), "ledger_seal_key", None)
+    u = await signup(client, kyc_level=2)
+    await fund_card(u["card_id"], "30.00")
+    async with get_session_factory()() as db:
+        before = (await db.execute(select(JournalEntry).order_by(JournalEntry.posted_at.desc()).limit(1))).scalar_one()
+    assert before.seal_version == 1
+
+    monkeypatch.setattr(get_settings(), "ledger_seal_key", "dedicated-ledger-seal-key-for-tests-0123456789")
+    assert seal.key_version() == 2
+    await fund_card(u["card_id"], "20.00")
+    async with get_session_factory()() as db:
+        after = (await db.execute(select(JournalEntry).order_by(JournalEntry.posted_at.desc()).limit(1))).scalar_one()
+        assert after.seal_version == 2
+        rep = await integrity.verify(db)
+    assert rep.ok and not rep.tampered, rep.as_dict()
+
+    # A version-2 seal can't be matched with the old derived key (forging needs the new key).
+    lines = [(1, "a", "ZAR", "1.00", "0.00"), (2, "b", "ZAR", "0.00", "1.00")]
+    v2 = seal.sign(after.id, "R", "k", None, lines)
+    assert seal.check(v2, after.id, "R", "k", None, lines, 2)
+    monkeypatch.setattr(get_settings(), "ledger_seal_key", None)
+    assert not seal.check(v2, after.id, "R", "k", None, lines, 2)
