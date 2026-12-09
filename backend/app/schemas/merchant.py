@@ -150,16 +150,22 @@ class MerchantStaffResponse(CamelModel):
     invite_code: str | None = None
     linked_at: JsDateTime | None
     created_at: JsDateTime
+    email: str | None = None
+    invite_sent_at: JsDateTime | None = None
+    invite_expires_at: JsDateTime | None = None
+    invite_send_count: int = 0
 
 
 class InviteStaffRequest(CamelModel):
     name: str
     role: str = "cashier"
+    email: str | None = None  # emailed invite with "Accept and set your password" (else: an invite code)
 
 
 class InviteStaffResponse(CamelModel):
     staff: MerchantStaffResponse
     invite_link: str
+    email_sent: bool = False
 
 
 class LinkStaffRequest(CamelModel):

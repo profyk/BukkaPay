@@ -132,6 +132,13 @@ class MerchantStaff(Base, TimestampMixin):
         default=MerchantStaffStatus.PENDING,
     )
     linked_at: Mapped[OptionalTimestamp]
+    # Email invites (0086): the link carries a one-time token; only its SHA-256 is stored.
+    email: Mapped[str | None] = mapped_column(String(254), index=True)
+    invite_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    invite_expires_at: Mapped[OptionalTimestamp]
+    invite_sent_at: Mapped[OptionalTimestamp]
+    invite_send_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 class MerchantTransaction(Base, CreatedOnlyMixin):

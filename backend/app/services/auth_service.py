@@ -29,7 +29,8 @@ RESET_TOKEN_TTL_SECONDS = 60 * 60
 
 async def signup(db: AsyncSession, *, name: str, email: str, username: str, password: str,
                   phone: str | None, country_code: str | None, residence_country: str,
-                  accept_terms: bool, preferred_language: str = "en", app: str | None = None) -> User:
+                  accept_terms: bool, preferred_language: str = "en", app: str | None = None,
+                  send_code: bool = True) -> User:
     from datetime import UTC, datetime
 
     from app.network import countries as country_service
@@ -73,6 +74,8 @@ async def signup(db: AsyncSession, *, name: str, email: str, username: str, pass
     await consents.at_signup(db, user.id)
 
     await _issue_default_card(db, user, currency=country.default_currency)
+    if not send_code:  # e.g. a staff invite: the emailed link already proved the address
+        return user
     try:
         await send_email_code(user.email)
     except Exception:
