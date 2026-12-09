@@ -921,7 +921,12 @@ async def recon_resolve(item_id: str, body: ResolveIn, ctx: AdminContext = Depen
     needs is a separate ledger.adjustment approval — never an edit here."""
     if body.resolution not in ("resolved", "ignored") or len(body.note.strip()) < 5:
         raise ApiError("Resolution must be resolved/ignored with a note")
-    item = await _get(db, ReconciliationItem, _uuid(item_id))
+    item = (await db.execute(select(ReconciliationItem).where(ReconciliationItem.id == _uuid(item_id))
+                             .with_for_update())).scalar_one_or_none()
+    if item is None:
+        raise ApiError("Item not found", status_code=404)
+    if item.resolution and item.resolution != "open":  # the first decision, its note and who made it are the audit trail
+        raise ApiError(f"Already {item.resolution} by {item.resolved_by}", status_code=409)
     item.resolution = body.resolution
     item.resolution_note = body.note
     item.resolved_by = ctx.admin.email if ctx.admin else "master_key"

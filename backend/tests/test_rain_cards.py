@@ -121,3 +121,23 @@ async def test_rain_refuses_in_production_without_live_api(monkeypatch):
     monkeypatch.setattr(get_settings(), "rain_api_key", None)
     with pytest.raises(issuers.IssuerUnavailable):
         await RAIN.create_card(holder_name="A", reference="r", currency="USD", form="virtual")
+
+
+async def test_rain_refund_credits_once_and_forged_refunds_are_refused(client: AsyncClient, rain):
+    u = await _rain_card_holder(client)
+    a = await _authorize(client, u["card"], "30.00")
+    await _post(client, "/webhooks/rain/settlement", {
+        "eventId": "evt_" + uuid.uuid4().hex, "transactionId": "rtx_" + uuid.uuid4().hex[:10],
+        "authorizationId": a["authorizationId"], "cardId": u["card"].issuer_card_id, "amount": "30.00",
+        "currency": "USD", "final": True})
+    assert await card_balance(u["card_id"]) == Decimal("70.00")
+    refund = {"eventId": "evt_" + uuid.uuid4().hex, "transactionId": "rfd_" + uuid.uuid4().hex[:10],
+              "cardId": u["card"].issuer_card_id, "amount": "12.00", "currency": "USD", "merchantName": "Takealot"}
+    body = json.dumps(refund).encode()
+    r = await client.post("/webhooks/rain/refund", content=body, headers={"X-Card-Issuer-Signature": "t=1,v1=forged"})
+    assert r.status_code == 401  # nobody can mint a refund
+    assert await card_balance(u["card_id"]) == Decimal("70.00")
+    assert (await _post(client, "/webhooks/rain/refund", refund))["status"] == "processed"
+    assert (await _post(client, "/webhooks/rain/refund", refund))["status"] == "duplicate"  # Rain retries
+    assert await card_balance(u["card_id"]) == Decimal("82.00")  # credited once
+    await assert_ledger_consistent()

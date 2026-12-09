@@ -12,7 +12,7 @@ from app.db.base import get_session_factory
 from tests.conftest import fund_card
 from tests.test_cards import authorize, card_holder, clear
 from tests.test_commerce import _buy, _card, _enable, _product, _seller
-from tests.test_ledger import assert_ledger_consistent, card_balance
+from tests.test_ledger import assert_ledger_consistent, card_balance, stitch_sandbox  # noqa: F401
 from tests.test_network import signup
 from tests.test_payouts import _recipient, _sender
 from tests.test_trade import _invoice, _supplier
@@ -122,4 +122,28 @@ async def test_card_dispute_withdraw_is_own_and_final(client: AsyncClient, admin
     r = await client.post(f"/api/admin/cards/disputes/{d['id']}", json={"outcome": "won"}, headers=admin["headers"])
     assert r.status_code == 409  # a withdrawn dispute can't be won (no credit)
     assert await card_balance(u["card_id"]) == Decimal("170.00")
+    await assert_ledger_consistent()
+
+
+async def test_link_paid_by_stitch_bank_transfer_is_credited_once(client: AsyncClient, stitch_sandbox):  # noqa: F811
+    owner = await signup(client)
+    link = (await client.post("/api/payment-links", json={"amount": "80.00"}, headers=owner["headers"])).json()
+    other_link = (await client.post("/api/payment-links", json={"amount": "5.00"}, headers=owner["headers"])).json()
+    r = await client.post(f"/api/payment-links/{link['id']}/pay-stitch", json={"payerName": "Naledi", "amount": "80.00"})
+    assert r.status_code == 200, r.text
+    pr = r.json()["paymentRequestId"]
+    verify = lambda lid: client.post(f"/api/payment-links/{lid}/pay-stitch/verify",  # noqa: E731
+                                     json={"paymentRequestId": pr})
+    stitch_sandbox["result"] = ("pending", None)
+    r = await verify(link["id"])
+    assert r.status_code == 200 and r.json()["status"] != "completed"  # bank hasn't paid: nothing credited
+    assert (await client.get(f"/api/payment-links/{link['id']}")).json()["amountPaid"] in ("0.00", "0")
+    assert (await verify(other_link["id"])).status_code == 404  # one link's payment can't pay another
+    stitch_sandbox["result"] = ("completed", None)
+    assert (await verify(link["id"])).json()["status"] == "completed"
+    assert (await verify(link["id"])).json()["status"] == "completed"  # replayed: no second credit
+    got = (await client.get(f"/api/payment-links/{link['id']}")).json()
+    assert got["status"] == "paid" and got["amountPaid"] in ("80.00", "80")
+    received = await card_balance(owner["card_id"])
+    assert Decimal("70.00") < received <= Decimal("80.00")  # once, less any bank-collection fee
     await assert_ledger_consistent()
