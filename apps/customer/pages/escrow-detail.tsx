@@ -10,6 +10,7 @@ import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 import { useToast } from "../hooks/use-toast";
 import PinPrompt from "../components/PinPrompt";
+import { askForRating } from "../lib/feedback";
 
 const PRIMARY = "#7C3AED";
 const EVENT_LABEL: Record<string, string> = {
@@ -42,7 +43,7 @@ export default function EscrowDetail() {
   const minReason = delivered ? 30 : 10;
 
   const after = () => { refetch(); qc.invalidateQueries({ queryKey: ["escrows"] }); };
-  const confirm = async (pin: string) => { await confirmGoods(String(ref), pin); setPinOpen(false); after(); toast({ title: "Supplier paid" }); };
+  const confirm = async (pin: string) => { await confirmGoods(String(ref), pin); setPinOpen(false); after(); toast({ title: "Supplier paid" }); askForRating("after_escrow_release"); };
   const dispute = async () => {
     setBusy(true);
     try {
