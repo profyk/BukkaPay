@@ -92,6 +92,8 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
       { href: "/transactions",   label: "Transactions",       icon: ArrowRightLeft,  perm: "transactions.view" },
       { href: "/wallets",        label: "Wallets",            icon: Wallet,          perm: "wallets.view" },
       { href: "/cards",          label: "Visa Cards",         icon: CreditCard,      perm: "wallets.view" },
+
+      { href: "/card-disputes",  label: "Card Disputes",      icon: CreditCard,      perm: "wallets.restrict" },
       { href: "/payment-links",  label: "Payment Links",      icon: Link2,           perm: "transactions.view" },
       { href: "/cross-border",   label: "Cross-Border",       icon: Globe2,          perm: "transactions.view" },
       { href: "/global-payouts", label: "Global Payouts",     icon: Globe2,          perm: "transactions.view" },
