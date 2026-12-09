@@ -4,7 +4,7 @@ import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, Tex
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { money, myOrders, requestRefund, type Order } from "../lib/commerce";
+import { cancelRefundRequest, money, myOrders, requestRefund, type Order } from "../lib/commerce";
 import { useTheme } from "../lib/ThemeContext";
 
 const PRIMARY = "#7C3AED";
@@ -23,8 +23,17 @@ export default function MarketplaceOrders() {
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const ask = async (o: Order) => {
     setNote(null);
-    try { await requestRefund(o.id, reason.trim()); setNote({ text: "Sent. The seller has 5 days to reply; then BukkaPay support steps in." }); setAsking(null); setReason(""); }
+    try { await requestRefund(o.id, reason.trim()); setNote({ text: "Sent. The seller has 5 days to reply; then BukkaPay support steps in." }); setAsking(null); setReason(""); q.refetch(); }
     catch (e: any) { setNote({ text: e?.message || "Couldn't send the request.", error: true }); }
+  };
+  const withdraw = async (requestId: string) => {
+    setNote(null);
+    try { await cancelRefundRequest(requestId); setNote({ text: "Refund request withdrawn." }); q.refetch(); }
+    catch (e: any) { setNote({ text: e?.message || "Couldn't withdraw the request.", error: true }); }
+  };
+  const REQ: Record<string, string> = {
+    open: "Waiting for the seller", escalated: "With BukkaPay support", approved: "Approved — refunded to your wallet",
+    declined: "Declined by the seller", cancelled: "You withdrew this request",
   };
 
   const row = (o: Order) => {
@@ -52,7 +61,19 @@ export default function MarketplaceOrders() {
               : <Text style={{ color: colors.textMuted }}>{o.status === "refunded" ? "Refunded." : "The seller hasn't delivered yet."}</Text>}
             {o.refundPolicy && <><Text style={[styles.label, { color: colors.text, marginTop: 8 }]}>Refund policy</Text>
               <Text style={{ color: colors.textMuted }}>{o.refundPolicy}</Text></>}
-            {o.status === "paid" && (asking === o.id ? (
+            {o.refundRequest && (
+              <View style={[styles.reqBox, { borderColor: colors.border }]}>
+                <Text style={[styles.label, { color: colors.text }]}>Refund request</Text>
+                <Text style={{ color: colors.textMuted }}>{REQ[o.refundRequest.status] ?? o.refundRequest.status}
+                  {o.refundRequest.response ? ` — "${o.refundRequest.response}"` : ""}</Text>
+                {["open", "escalated"].includes(o.refundRequest.status) && (
+                  <TouchableOpacity onPress={() => withdraw(o.refundRequest!.id)} accessibilityRole="button">
+                    <Text style={{ color: "#DC2626", fontWeight: "700", marginTop: 6 }}>Withdraw request</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+            {o.status === "paid" && !(o.refundRequest && ["open", "escalated"].includes(o.refundRequest.status)) && (asking === o.id ? (
               <View style={{ marginTop: 8, gap: 6 }}>
                 <TextInput value={reason} onChangeText={setReason} placeholder="Why do you want a refund?" placeholderTextColor={colors.textMuted}
                   multiline style={[styles.input, { color: colors.text, borderColor: colors.border }]} accessibilityLabel="Refund reason" />
@@ -94,6 +115,7 @@ export default function MarketplaceOrders() {
 }
 
 const styles = StyleSheet.create({
+  reqBox: { marginTop: 8, padding: 10, borderRadius: 10, borderWidth: 1, gap: 2 },
   container: { flex: 1 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingTop: 56, paddingBottom: 12, borderBottomWidth: 1 },
   iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },

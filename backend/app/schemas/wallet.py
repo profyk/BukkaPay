@@ -100,6 +100,9 @@ class TransactionResponse(CamelModel):
     destination_country_code: str | None = None
     destination_zone: str | None = None
     created_at: JsDateTime
+    # The wallet's currency, and whether money came in or went out (screens never guess from `type`).
+    currency: str | None = None
+    direction: str | None = None
 
 
 class TransferRequest(CamelModel):

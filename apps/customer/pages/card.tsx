@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import WalletCard from "../components/WalletCard";
 import CardSettingsPanel, { fundingText } from "../components/CardSettingsPanel";
 import PinPrompt from "../components/PinPrompt";
+import CardDisputes from "../components/CardDisputes";
 import {
   cardAuthorizations, fetchCards, fetchIssuedCard, freezeCard, removeCardFromWallet,
   replaceCard, requestWalletCard, revealCard, unfreezeCard, updateCardControls,
@@ -312,6 +313,8 @@ export default function CardScreen() {
           </Text>
         </View>
       ))}
+
+      {issuedId && <CardDisputes cardId={issuedId} />}
 
       <Modal visible={tapOpen} animationType="slide" onRequestClose={() => setTapOpen(false)}>
         <View style={styles.tapScreen}>

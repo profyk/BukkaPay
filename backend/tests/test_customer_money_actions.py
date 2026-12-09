@@ -147,3 +147,18 @@ async def test_link_paid_by_stitch_bank_transfer_is_credited_once(client: AsyncC
     received = await card_balance(owner["card_id"])
     assert Decimal("70.00") < received <= Decimal("80.00")  # once, less any bank-collection fee
     await assert_ledger_consistent()
+
+
+async def test_card_payments_list_shows_disputes_and_is_own_only(client: AsyncClient):
+    u = await card_holder(client, fund="100.00")
+    a = await authorize(client, u["card"], "12.00")
+    await clear(client, u["card"], a["authorizationId"], "12.00")
+    pays = (await client.get(f"/api/issued-cards/{u['card'].id}/payments", headers=u["headers"])).json()
+    assert len(pays) == 1 and pays[0]["amount"] == "12.00" and pays[0]["dispute"] is None and "not_received" in pays[0]["disputeReasons"]
+    r = await client.post(f"/api/issued-cards/{u['card'].id}/disputes", json={"clearingId": pays[0]["clearingId"],
+                                                                              "reason": "duplicate"}, headers=u["headers"])
+    assert r.status_code == 201, r.text
+    pays = (await client.get(f"/api/issued-cards/{u['card'].id}/payments", headers=u["headers"])).json()
+    assert pays[0]["dispute"]["status"] == "opened"
+    stranger = await card_holder(client, fund=None)
+    assert (await client.get(f"/api/issued-cards/{u['card'].id}/payments", headers=stranger["headers"])).status_code == 404

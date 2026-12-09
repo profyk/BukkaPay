@@ -749,6 +749,11 @@ async def order_dict(db: AsyncSession, order: MarketplaceOrder, *, for_customer:
         "subscriptionId": str(order.subscription_id) if order.subscription_id else None,
         "refundPolicy": product.refund_policy if product else None,
     }
+    from app.models.commerce import MarketplaceRefundRequest
+
+    req = (await db.execute(select(MarketplaceRefundRequest).where(MarketplaceRefundRequest.order_id == order.id)
+                            .order_by(MarketplaceRefundRequest.created_at.desc()).limit(1))).scalar_one_or_none()
+    out["refundRequest"] = refund_request_dict(req) if req is not None else None  # the latest one, to show / withdraw
     if for_customer:
         out["delivery"] = order.delivery if order.fulfilment_status == "delivered" and order.status == "paid" else None
     else:
