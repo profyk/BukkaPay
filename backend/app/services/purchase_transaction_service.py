@@ -37,12 +37,14 @@ async def get_transactions_by_user(
     return list(result.scalars().all())
 
 
-async def get_transaction(db: AsyncSession, transaction_id: str) -> PurchaseTransaction | None:
+async def get_transaction(db: AsyncSession, transaction_id: str, *, for_update: bool = False
+                          ) -> PurchaseTransaction | None:
     try:
         transaction_uuid = uuid.UUID(transaction_id)
     except ValueError:
         return None
-    result = await db.execute(select(PurchaseTransaction).where(PurchaseTransaction.id == transaction_uuid))
+    q = select(PurchaseTransaction).where(PurchaseTransaction.id == transaction_uuid)
+    result = await db.execute(q.with_for_update().execution_options(populate_existing=True) if for_update else q)
     return result.scalar_one_or_none()
 
 

@@ -61,6 +61,10 @@ DANGEROUS: set[tuple[str, str]] = {
     ("POST", "/bank-rail/imports"),
     ("POST", "/bank-rail/accounts"),
     ("PATCH", "/bank-rail/accounts/{account_id}"),
+    # Manual money moves: settling a withdrawal by hand, and failing (refunding) a cross-border transfer — a wrong
+    # refund pays the sender twice if the rail did deliver.
+    ("POST", "/withdrawal-requests/{withdrawal_id}/confirm"),
+    ("POST", "/cross-border-transfers/{reference}/fail"),
     ("PUT", "/global-payouts/thresholds"),
     ("POST", "/kyc/{user_id}/reject"),
     ("POST", "/merchants/{merchant_id}/kyb"),

@@ -194,7 +194,8 @@ async def _operator_payable(db: AsyncSession, currency: str):
 
 
 async def cancel_booking(db: AsyncSession, user_id: uuid.UUID, purchase_transaction_id: str) -> PurchaseTransaction:
-    transaction = await purchase_transaction_service.get_transaction(db, purchase_transaction_id)
+    # Locked: two cancels at once (a double tap) must not both see "not refunded" and refund the ticket twice.
+    transaction = await purchase_transaction_service.get_transaction(db, purchase_transaction_id, for_update=True)
     if transaction is None or transaction.category != PurchaseCategory.TRAVEL.value:
         raise ApiError("Ticket not found", status_code=404)
     if transaction.user_id != user_id:

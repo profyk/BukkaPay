@@ -3,6 +3,7 @@ import uuid
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ApiError
 from app.models.payment_link import PaymentLink
 from app.models.user import User
 from app.models.wallet import InternationalTransfer, Transaction, WalletCard
@@ -163,14 +164,35 @@ async def get_payment_link(db: AsyncSession, link_id: str) -> PaymentLink | None
     return result.scalar_one_or_none()
 
 
-async def update_payment_link_status(link: PaymentLink, status: str) -> PaymentLink:
-    link.status = status
-    return link
+async def update_payment_link_status(db: AsyncSession, link: PaymentLink, status: str) -> PaymentLink:
+    """What an admin may do to a link: stop it (cancel), or reactivate a cancelled one that isn't fully paid or
+    expired. Never "paid" / "partial" / "expired" by hand: those follow the money and the clock."""
+    from datetime import UTC, datetime
+
+    from app.models.enums import PaymentLinkStatus
+    from app.services import payment_link_service
+
+    if status == PaymentLinkStatus.CANCELLED:
+        return await payment_link_service.cancel_payment_link(db, link)
+    if status != PaymentLinkStatus.PENDING:
+        raise ApiError("A link can only be cancelled or reactivated", status_code=400)
+    locked = await payment_link_service.lock_link(db, link.id)
+    if locked.status != PaymentLinkStatus.CANCELLED:
+        raise ApiError(f"Only a cancelled link can be reactivated (this one is {locked.status})", status_code=409)
+    if locked.expires_at is not None and locked.expires_at <= datetime.now(UTC):
+        raise ApiError("This link has expired, so it can't be reactivated", status_code=409)
+    if locked.amount_paid >= locked.amount:
+        raise ApiError("This link is already fully paid", status_code=409)
+    locked.status = PaymentLinkStatus.PARTIAL if locked.amount_paid > 0 else PaymentLinkStatus.PENDING
+    await db.flush()
+    return locked
 
 
 async def delete_payment_link(db: AsyncSession, link: PaymentLink) -> None:
-    await db.delete(link)
-    await db.flush()
+    """Same rule as the owner's delete: a link that received money is a financial record. Cancel it instead."""
+    from app.services import payment_link_service
+
+    await payment_link_service.delete_payment_link(db, link)
 
 
 async def list_international_transfers(
