@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { confirmGoods, disputeEscrow, fetchEscrow, shareReceipt } from "../lib/trade";
+import { addEscrowEvidence, confirmGoods, disputeEscrow, fetchEscrow, releasePart, shareReceipt } from "../lib/trade";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
 import { useToast } from "../hooks/use-toast";
@@ -16,7 +16,10 @@ const EVENT_LABEL: Record<string, string> = {
   funded: "You paid into escrow", buyer_confirmed: "You confirmed the goods", delivery_verified: "Delivery verified",
   released: "Released to the supplier", disputed: "Dispute opened", resolved_release: "Trade desk paid the supplier",
   resolved_refund: "Trade desk refunded you", refunded: "Refunded", auto_released: "Released automatically",
+  shipped: "Supplier shipped", delivered: "Supplier proved delivery", evidence: "Evidence added",
+  part_released: "You paid part early", resolved_split: "Trade desk split the money",
 };
+const docList = (v: string) => v.split(/[\n,]+/).map((d) => d.trim()).filter(Boolean);
 
 export default function EscrowDetail() {
   const router = useRouter();
@@ -29,13 +32,35 @@ export default function EscrowDetail() {
   const [disputing, setDisputing] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [claim, setClaim] = useState("");
+  const [docs, setDocs] = useState("");
+  const [partOpen, setPartOpen] = useState(false);
+  const [part, setPart] = useState("");
+  const [partPin, setPartPin] = useState(false);
+  const [evidence, setEvidence] = useState("");
+  const delivered = !!e?.deliveredAt;
+  const minReason = delivered ? 30 : 10;
 
   const after = () => { refetch(); qc.invalidateQueries({ queryKey: ["escrows"] }); };
   const confirm = async (pin: string) => { await confirmGoods(String(ref), pin); setPinOpen(false); after(); toast({ title: "Supplier paid" }); };
   const dispute = async () => {
     setBusy(true);
-    try { await disputeEscrow(String(ref), reason); setDisputing(false); after(); toast({ title: "Dispute opened", description: "BukkaPay's trade desk will be in touch." }); }
+    try {
+      await disputeEscrow(String(ref), reason, { claimedRefund: claim.trim() || undefined, documentIds: docList(docs) });
+      setDisputing(false); after(); toast({ title: "Dispute opened", description: "BukkaPay's trade desk will review both sides' evidence." });
+    }
     catch (err: any) { toast({ title: "Couldn't open dispute", description: err.message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+
+  const payPart = async (pin: string) => {
+    await releasePart(String(ref), part.trim(), pin, "Paid early from the app");
+    setPartPin(false); setPartOpen(false); setPart(""); after(); toast({ title: "Part paid to your supplier", description: "The rest stays protected in escrow." });
+  };
+  const sendEvidence = async () => {
+    setBusy(true);
+    try { await addEscrowEvidence(String(ref), evidence); setEvidence(""); after(); toast({ title: "Evidence added" }); }
+    catch (err: any) { toast({ title: "Couldn't add evidence", description: err.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
 
@@ -53,10 +78,17 @@ export default function EscrowDetail() {
             <Text style={{ color: colors.text, fontSize: 30, fontWeight: "800", marginTop: 4 }}>{getCurrency(e.currency).symbol}{e.amount}</Text>
             <Text style={{ color: colors.textMuted, textTransform: "capitalize", marginTop: 2 }}>{e.status}</Text>
             {e.paidFrom && <Text style={{ color: colors.textMuted, marginTop: 6 }}>Paid {getCurrency(e.paidFrom.currency).symbol}{e.paidFrom.amount} from your {e.paidFrom.currency} wallet</Text>}
+            {Number(e.released ?? 0) > 0 && <Text style={{ color: colors.textMuted, marginTop: 6 }}>Paid to supplier so far: {getCurrency(e.currency).symbol}{e.released} · still held: {getCurrency(e.currency).symbol}{e.held}</Text>}
+            {Number(e.refunded ?? 0) > 0 && <Text style={{ color: colors.textMuted, marginTop: 6 }}>Refunded to you: {getCurrency(e.currency).symbol}{e.refunded}</Text>}
+            {e.status === "funded" && e.shippedAt && !delivered && <Text style={{ color: colors.text, marginTop: 6 }}>📦 Shipped {format(new Date(e.shippedAt), "d MMM")}{e.deliveryProof?.shipped?.tracking ? ` · tracking ${e.deliveryProof.shipped.tracking}` : ""}</Text>}
             {e.status === "funded" && e.autoReleaseAt && (
-              <Text style={{ color: colors.textMuted, marginTop: 6 }}>If you don't confirm or dispute, it's released to the supplier on {format(new Date(e.autoReleaseAt), "d MMM yyyy")}.</Text>
+              <Text style={{ color: delivered ? "#B45309" : colors.textMuted, marginTop: 6, fontWeight: delivered ? "700" : "400" }}>
+                {delivered ? `The supplier proved delivery. Confirm or report a problem by ${format(new Date(e.autoReleaseAt), "d MMM, HH:mm")} — otherwise the money is released to them.`
+                  : `If you don't confirm or dispute, it's released to the supplier on ${format(new Date(e.autoReleaseAt), "d MMM yyyy")}.`}
+              </Text>
             )}
-            {e.disputeReason && <Text style={{ color: "#DC2626", marginTop: 6 }}>Dispute: {e.disputeReason}</Text>}
+            {delivered && e.deliveryProof?.delivered?.note && <Text style={{ color: colors.textMuted, marginTop: 4 }}>Their proof: {e.deliveryProof.delivered.note}</Text>}
+            {e.disputeReason && <Text style={{ color: "#DC2626", marginTop: 6 }}>Dispute: {e.disputeReason}{e.claimedRefund ? ` (asking ${getCurrency(e.currency).symbol}${e.claimedRefund} back)` : ""}</Text>}
             {e.resolutionNote && <Text style={{ color: colors.text, marginTop: 6 }}>Resolution: {e.resolutionNote}</Text>}
           </View>
 
@@ -65,16 +97,46 @@ export default function EscrowDetail() {
               <TouchableOpacity style={st.primary} onPress={() => setPinOpen(true)}>
                 <Ionicons name="checkmark-done" size={18} color="#fff" /><Text style={st.primaryText}>I've received my goods — pay the supplier</Text>
               </TouchableOpacity>
+              {!partOpen ? (
+                <TouchableOpacity onPress={() => setPartOpen(true)}><Text style={st.link}>Pay a deposit or part now</Text></TouchableOpacity>
+              ) : (
+                <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <Text style={{ color: colors.text, fontWeight: "700" }}>Pay part now</Text>
+                  <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>Helps your supplier with cash flow (e.g. a deposit before shipping). The rest stays protected. Up to {getCurrency(e.currency).symbol}{e.held ?? e.amount}.</Text>
+                  <TextInput value={part} onChangeText={setPart} keyboardType="decimal-pad" placeholder="Amount" placeholderTextColor={colors.textMuted}
+                    style={[st.input, { minHeight: 0, color: colors.text, borderColor: colors.border }]} accessibilityLabel="Amount to pay now" />
+                  <TouchableOpacity style={[st.primary, !(Number(part) > 0) && { opacity: 0.5 }]} disabled={!(Number(part) > 0)} onPress={() => setPartPin(true)}>
+                    <Text style={st.primaryText}>Pay {part ? `${getCurrency(e.currency).symbol}${part}` : ""} to the supplier</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setPartOpen(false)}><Text style={[st.link, { color: colors.textMuted }]}>Cancel</Text></TouchableOpacity>
+                </View>
+              )}
               <TouchableOpacity onPress={() => setDisputing(true)}><Text style={[st.link, { color: "#DC2626" }]}>There's a problem</Text></TouchableOpacity>
             </>
+          )}
+          {e.status === "disputed" && (
+            <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={{ color: colors.text, fontWeight: "700" }}>Add evidence</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>Photos, delivery notes, messages — BukkaPay's trade desk decides from both sides' evidence and can split the money if only part of the order is wrong.</Text>
+              <TextInput value={evidence} onChangeText={setEvidence} multiline placeholder="What does it show?" placeholderTextColor={colors.textMuted}
+                style={[st.input, { color: colors.text, borderColor: colors.border }]} accessibilityLabel="Evidence" />
+              <TouchableOpacity style={[st.primary, (evidence.trim().length < 5 || busy) && { opacity: 0.5 }]} disabled={evidence.trim().length < 5 || busy} onPress={sendEvidence}>
+                <Text style={st.primaryText}>Add evidence</Text>
+              </TouchableOpacity>
+            </View>
           )}
           {disputing && (
             <View style={[st.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Text style={{ color: colors.text, fontWeight: "700" }}>What went wrong?</Text>
               <TextInput value={reason} onChangeText={setReason} multiline placeholder="e.g. Only 6 of 10 bags arrived at Kopfontein"
                 placeholderTextColor={colors.textMuted} style={[st.input, { color: colors.text, borderColor: colors.border }]} accessibilityLabel="Dispute reason" />
-              <TouchableOpacity style={[st.primary, { backgroundColor: "#DC2626" }, (reason.trim().length < 10 || busy) && { opacity: 0.5 }]}
-                disabled={reason.trim().length < 10 || busy} onPress={dispute}>
+              {delivered && <Text style={{ color: colors.textMuted, fontSize: 12 }}>The supplier proved delivery, so explain exactly what's wrong (at least 30 characters) or add documents.</Text>}
+              <TextInput value={claim} onChangeText={setClaim} keyboardType="decimal-pad" placeholder={`Refund you're asking for (optional, up to ${e.held ?? e.amount})`}
+                placeholderTextColor={colors.textMuted} style={[st.input, { minHeight: 0, color: colors.text, borderColor: colors.border }]} accessibilityLabel="Refund amount asked for" />
+              <TextInput value={docs} onChangeText={setDocs} multiline placeholder="Documents or photo links (one per line, optional)"
+                placeholderTextColor={colors.textMuted} style={[st.input, { minHeight: 60, color: colors.text, borderColor: colors.border }]} accessibilityLabel="Evidence documents" />
+              <TouchableOpacity style={[st.primary, { backgroundColor: "#DC2626" }, ((reason.trim().length < minReason && !docList(docs).length) || reason.trim().length < 10 || busy) && { opacity: 0.5 }]}
+                disabled={(reason.trim().length < minReason && !docList(docs).length) || reason.trim().length < 10 || busy} onPress={dispute}>
                 <Text style={st.primaryText}>Open dispute</Text>
               </TouchableOpacity>
               <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 6 }}>The money stays in escrow while BukkaPay's trade desk reviews it.</Text>
@@ -107,6 +169,7 @@ export default function EscrowDetail() {
         </ScrollView>
       )}
       <PinPrompt visible={pinOpen} title="Pay the supplier" onCancel={() => setPinOpen(false)} onSubmit={confirm} />
+      <PinPrompt visible={partPin} title="Pay part now" onCancel={() => setPartPin(false)} onSubmit={payPart} />
     </View>
   );
 }

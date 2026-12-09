@@ -88,17 +88,16 @@ async def test_signup_records_consents_and_tiers_follow_evidence(client: AsyncCl
 # ─── domestic trade payments ───────────────────────────────────────────────
 
 
-async def test_small_trade_payment_needs_an_invoice_then_pays_automatically(client: AsyncClient):
+async def test_small_trade_payment_on_a_bukkapay_invoice_pays_automatically(client: AsyncClient):
+    """The BukkaPay-issued trade invoice is the invoice document: nothing to upload for a routine payment."""
     owner, mid = await _supplier(client)
     buyer = await _verified(client)
     inv = await _invoice(client, owner, mid, qty="10", price="45.50")
     r = await _pay_invoice(client, buyer, inv)
-    assert r.status_code == 201 and r.json()["status"] == "pending_documents", r.text
-    assert r.json()["requiredDocuments"] == ["invoice"]
+    assert r.status_code == 201, r.text
     tp = r.json()["id"]
-    await _doc(client, buyer, "commercial_invoice", "INV-77", tp)
     body = (await client.get(f"/api/trade-payments/{tp}", headers=buyer["headers"])).json()
-    assert body["status"] == "completed" and body["route"] == "auto" and body["invoiceRef"] == "INV-77", body
+    assert body["status"] == "completed" and body["route"] == "auto" and body["invoiceRef"] == inv["reference"], body
     assert [e["event"] for e in body["events"]][-2:] == ["auto_approved", "executed"]
     async with get_session_factory()() as db:
         row = await db.get(TradePayment, uuid.UUID(tp))
@@ -329,3 +328,20 @@ async def test_views_guards_and_regulator_downloads(client: AsyncClient, admin: 
     assert rmcp.headers["content-disposition"].endswith(f'{datetime.now(UTC):%Y%m%d}_RMCP.pdf"')
     pack = await client.post(f"{ADMIN}/exports/popia-paia-pack", headers=h)
     assert pack.status_code == 200 and pack.content.startswith(b"%PDF") and len(pack.content) > 5000
+
+
+async def test_old_pay_route_cannot_bypass_compliance(client: AsyncClient):
+    """Over the buyer's limits a supplier payment waits for compliance — nothing leaves the wallet."""
+    owner, mid = await _supplier(client)
+    buyer = await _verified(client)
+    await _sql("UPDATE users SET kyc_level=1 WHERE id=:i", i=uuid.UUID(buyer["user"]["id"]))
+    cards = (await client.get("/api/cards", headers=buyer["headers"])).json()
+    before = next(c for c in cards if c["id"] == buyer["card_id"])["balance"]
+    inv = await _invoice(client, owner, mid, qty="1", price="40000")
+    r = await _pay_invoice(client, buyer, inv)
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] in ("pending_documents", "pending_edd_review") and r.json()["receipt"] is None
+    cards = (await client.get("/api/cards", headers=buyer["headers"])).json()
+    assert next(c for c in cards if c["id"] == buyer["card_id"])["balance"] == before
+    mine = (await client.get("/api/trade-payments", headers=buyer["headers"])).json()
+    assert any(t["invoiceRef"] == inv["reference"] for t in mine)

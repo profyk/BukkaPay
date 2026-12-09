@@ -34,8 +34,10 @@ from app.workers.tasks import (
     reconcile_smile_verifications,
     refresh_fx_rates,
     release_due_escrows,
+    remind_autopays,
     renew_merchant_plans,
     rescreen_customers,
+    run_autopays,
     send_merchant_fee_statements,
     subscription_renewal_reminders,
     support_housekeeping,
@@ -70,6 +72,8 @@ class WorkerSettings:
         # hourly in bounded batches; idempotent per card per 30 days
         cron(charge_monthly_card_maintenance_fees, minute=0),
         cron(issue_pending_cards, minute=set(range(0, 60, 2))),
+        cron(run_autopays, minute={1, 16, 31, 46}),
+        cron(remind_autopays, hour=15, minute=5),  # 17:05 SAST, the day before
         cron(expire_card_holds, minute=15),
         cron(collect_card_overdrafts, minute=set(range(0, 60, 5))),
         # every 10 seconds: outbox delivery (sandbox settlements, merchant webhooks)

@@ -93,6 +93,9 @@ async def _reset_feature_flags():
             await db.execute(stmt.on_conflict_do_update(index_elements=["key"],
                                                         set_={k: v for k, v in row.items() if k != "key"}))
         await db.commit()
+    from app.features import gate
+
+    gate.invalidate()  # the feature gate's few-second cache must not carry one test's switches into the next
     yield
 
 
@@ -289,3 +292,19 @@ async def admin(client: AsyncClient) -> dict:
     assert r.status_code == 200, r.text
     token = r.json()["token"]
     return {"token": token, "headers": {"Authorization": f"Bearer {token}"}, "master_headers": master_headers}
+
+
+async def approve_kyc(u: dict) -> dict:
+    """Identity-verified (compliance Tier 1): supplier payments go through trade compliance, which needs it."""
+    import uuid as _uuid
+
+    from sqlalchemy import text as _text
+
+    from app.db.base import get_session_factory as _sf
+
+    async with _sf()() as db:
+        await db.execute(_text("UPDATE users SET kyc_status='approved', kyc_full_name=coalesce(kyc_full_name, name) "
+                               "WHERE id=:i"), {"i": _uuid.UUID(u["user"]["id"])})
+        await db.commit()
+    return u
+

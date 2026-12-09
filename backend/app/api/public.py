@@ -105,7 +105,8 @@ async def resolve_qr(payload: str, db: AsyncSession = Depends(get_db)):
         "qrId": str(qr.id), "kind": qr.kind, "amount": str(qr.amount) if qr.amount is not None else None,
         "currency": qr.currency, "reference": qr.reference, "label": qr.label,
         "merchant": {"id": str(merchant.id), "businessName": merchant.business_name,
-                     "logo": merchant.business_logo, "country": merchant.country_code, "verified": True},
+                     "logo": merchant.business_logo, "country": merchant.country_code, "verified": True,
+                     "brandColor": merchant.brand_color, "tagline": merchant.brand_tagline},
     }
 
 
