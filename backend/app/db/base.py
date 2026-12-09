@@ -48,10 +48,13 @@ def get_engine() -> AsyncEngine:
         if settings.db_pgbouncer:
             from sqlalchemy import event
 
+            # One round trip, not three: set_config(..., true) is SET LOCAL (this transaction only).
+            set_timeouts = "SELECT " + ", ".join(f"set_config('{name}', '{int(value)}', true)"
+                                                 for name, value in timeouts.items())
+
             @event.listens_for(_engine.sync_engine, "begin")
             def _set_local_timeouts(conn):  # noqa: ANN001
-                for name, value in timeouts.items():
-                    conn.exec_driver_sql(f"SET LOCAL {name} = {int(value)}")
+                conn.exec_driver_sql(set_timeouts)
     return _engine
 
 

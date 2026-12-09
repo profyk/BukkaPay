@@ -83,7 +83,10 @@ class WalletCard(Base, TimestampMixin):
 
 class Transaction(Base, TimestampMixin):
     __tablename__ = "transactions"
-    __table_args__ = (CheckConstraint("amount > 0", name="ck_transactions_amount_positive"),)
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_transactions_amount_positive"),
+        Index("ix_transactions_user_created", "user_id", text("created_at DESC")),  # the activity feed, newest first
+    )
 
     id: Mapped[UUIDPk]
     user_id: Mapped[UUIDFk] = mapped_column(
