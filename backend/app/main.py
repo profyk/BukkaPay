@@ -120,4 +120,28 @@ def create_app() -> FastAPI:
     async def healthz() -> JSONResponse:
         return JSONResponse({"status": "ok", "monorepoDeployCheck": "20260716"})
 
+    @app.get("/readyz")
+    async def readyz() -> JSONResponse:
+        """Load-balancer readiness: 200 only when this copy can reach the database and Redis (2 s each), so Railway
+        sends traffic only to healthy replicas. /healthz stays a cheap liveness check. No details leak: just ok/fail."""
+        import asyncio
+
+        from sqlalchemy import text
+
+        checks: dict[str, str] = {}
+
+        async def db_ok() -> None:
+            async with get_engine().connect() as conn:
+                await conn.execute(text("SELECT 1"))
+
+        for name, probe in (("database", db_ok), ("redis", lambda: get_redis().ping())):
+            try:
+                await asyncio.wait_for(probe(), timeout=2.0)
+                checks[name] = "ok"
+            except Exception:  # noqa: BLE001 — any failure means "don't route here"
+                checks[name] = "fail"
+        ok = all(v == "ok" for v in checks.values())
+        return JSONResponse({"status": "ok" if ok else "unavailable", **checks}, status_code=200 if ok else 503,
+                            headers={"Cache-Control": "no-store"})
+
     return app
