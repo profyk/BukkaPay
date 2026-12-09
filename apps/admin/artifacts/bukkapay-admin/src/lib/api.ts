@@ -1,5 +1,6 @@
 import axios from "axios";
 import { askForDangerCode, describeAction } from "./danger";
+import { HUMAN_CHECKED, takeHumanToken } from "@/lib/turnstile";
 
 const apiBase = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL}/api`
@@ -17,6 +18,10 @@ api.interceptors.request.use(
     const token = localStorage.getItem("bukkapay_token");
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    if (config.headers && HUMAN_CHECKED.test(config.url ?? "")) {
+      const human = takeHumanToken();
+      if (human) config.headers["X-Turnstile-Token"] = human;
     }
     // One idempotency key per admin action, so a double click or a network retry can't do it twice.
     // A danger-code retry sends a fresh key (the first attempt was refused, so nothing happened).

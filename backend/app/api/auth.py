@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
+from app.core.client_ip import client_ip as _client_ip
 from app.core.errors import ApiError
 from app.core.logging import log
 from app.core.rate_limit import rate_limit
@@ -33,6 +34,7 @@ from app.schemas.user import (
     UserProfilePayload,
     VerifyEmailRequest,
 )
+from app.security.turnstile import human_check
 from app.services import (
     auth_service,
     contact_change,
@@ -44,7 +46,7 @@ from app.services import (
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-@router.post("/signup", status_code=201, dependencies=[Depends(rate_limit("auth-signup", 10, 3600))])
+@router.post("/signup", status_code=201, dependencies=[Depends(rate_limit("auth-signup", 10, 3600)), Depends(human_check)])
 async def signup(body: SignupRequest, db: AsyncSession = Depends(get_db)) -> AuthTokenResponse:
     user = await auth_service.signup(
         db,
@@ -63,7 +65,7 @@ async def signup(body: SignupRequest, db: AsyncSession = Depends(get_db)) -> Aut
     return AuthTokenResponse.model_validate({"token": token, "user": user})
 
 
-@router.post("/login", dependencies=[Depends(rate_limit("auth-login", 20, 900))])
+@router.post("/login", dependencies=[Depends(rate_limit("auth-login", 20, 900)), Depends(human_check)])
 async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)) -> AuthTokenResponse:
     user, _ = await auth_service.login(db, email=body.email, password=body.password)
     await auth_service.ensure_account_allowed(db, user, app=body.app)
@@ -151,7 +153,7 @@ async def logout(
 
 
 @router.post(
-    "/forgot-password", dependencies=[Depends(rate_limit("auth-forgot-password", 5, 3600))]
+    "/forgot-password", dependencies=[Depends(rate_limit("auth-forgot-password", 5, 3600)), Depends(human_check)]
 )
 async def forgot_password(body: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)) -> dict:
     await auth_service.request_password_reset(db, body.email)
@@ -231,7 +233,7 @@ async def start_contact_change(
     if user is None:
         raise ApiError("User not found", status_code=404)
     req = await contact_change.start(db, user, kind=body.kind, old_value=body.old_value, new_value=body.new_value,
-                                     ip=request.client.host if request.client else None,
+                                     ip=_client_ip(request),
                                      user_agent=request.headers.get("user-agent"))
     return contact_change.present(req)
 

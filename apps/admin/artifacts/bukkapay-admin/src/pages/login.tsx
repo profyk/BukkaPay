@@ -6,6 +6,7 @@ import { loginSchema, type LoginInput, useAuth } from "@/hooks/use-auth"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { HumanCheck } from "@/components/HumanCheck"
 
 const PILLARS = [
   { icon: Scale, title: "Ledger integrity", text: "Double-entry, append-only, balanced per currency." },
@@ -193,6 +194,7 @@ export default function Login() {
                     </div>
                     {fieldErrors.password && <span className="text-xs font-medium text-red-300">{fieldErrors.password}</span>}
                   </label>
+                  <HumanCheck />
                   <Button type="submit" disabled={isLoggingIn}
                     className="group h-12 w-full rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 text-[15px] font-semibold text-white shadow-lg shadow-violet-900/40 hover:opacity-95">
                     {isLoggingIn ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Checking…</>

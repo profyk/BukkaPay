@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin.deps import AdminContext, require
+from app.core.client_ip import client_ip as _client_ip
 from app.core.errors import ApiError
 from app.db.deps import get_db
 from app.schemas.admin import (
@@ -312,7 +313,7 @@ async def open_contact_change(
     admin_id = getattr(getattr(ctx, "admin", None), "id", None)
     req = await contact_change.start(db, user, kind=body.kind, old_value=body.old_value, new_value=body.new_value,
                                      initiated_by="admin", admin_id=admin_id, admin_note=body.note,
-                                     ip=request.client.host if request.client else None,
+                                     ip=_client_ip(request),
                                      user_agent=request.headers.get("user-agent"))
     from app.models.enums import NotificationType
     from app.services import notification_service

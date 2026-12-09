@@ -135,6 +135,7 @@ from app.api.admin import platform as admin_platform
 from app.api.admin import pos as admin_pos
 from app.api.admin import regulatory as admin_regulatory
 from app.api.admin import revenue as admin_revenue
+from app.api.admin import security as admin_security
 from app.api.admin import settlements as admin_settlements
 from app.api.admin import sms as admin_sms
 from app.api.admin import support as admin_support
@@ -159,6 +160,7 @@ admin_router.include_router(admin_website.router)
 admin_router.include_router(admin_legal.router)
 admin_router.include_router(admin_trade.router)
 admin_router.include_router(admin_feedback.router)
+admin_router.include_router(admin_security.router)
 admin_router.include_router(admin_fx.router)
 admin_router.include_router(admin_revenue.router)
 admin_router.include_router(admin_plans.router)

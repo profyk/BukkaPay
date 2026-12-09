@@ -30,6 +30,7 @@ class AdminRole(StrEnum):
     PEOPLE_MANAGER = "people_manager"
     LEGAL_COUNSEL = "legal_counsel"
     DATA_ANALYST = "data_analyst"
+    SECURITY_OFFICER = "security_officer"
 
 
 class TransactionType(StrEnum):

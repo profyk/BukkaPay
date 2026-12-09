@@ -3,12 +3,12 @@ const API = (process.env.NEXT_PUBLIC_API_URL || "https://api.bukkapay.com").repl
 const DEV = process.env.NODE_ENV !== "production"
 const CSP = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' https://accounts.google.com https://appleid.cdn-apple.com${DEV ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' https://accounts.google.com https://appleid.cdn-apple.com https://challenges.cloudflare.com${DEV ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   `connect-src 'self' ${API} https://accounts.google.com https://appleid.apple.com${DEV ? " ws: http://localhost:*" : ""}`,
-  "frame-src https://accounts.google.com https://appleid.apple.com",
+  "frame-src https://accounts.google.com https://appleid.apple.com https://challenges.cloudflare.com",
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -24,6 +24,7 @@ const nextConfig = {
       source: "/(.*)",
       headers: [
         { key: "X-Frame-Options", value: "DENY" },
+        { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
         { key: "Content-Security-Policy", value: CSP },
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

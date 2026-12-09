@@ -10,6 +10,7 @@ import {
   EmailCodeDialog, ProfileFields, missingFields, profileComplete, useCountryList, type Profile,
 } from "@/components/account-forms"
 import { AuthShell } from "@/components/auth-shell"
+import { HumanCheck } from "@/components/human-check"
 
 /** Business account sign-up for the merchant dashboard. */
 export default function SignupPage() {
@@ -82,6 +83,7 @@ export default function SignupPage() {
           <input type="checkbox" className="mt-1" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
           <span>I agree to the <a className="underline" href="https://www.bukkapay.com/legal/merchant-terms" target="_blank" rel="noreferrer">Merchant Terms</a> and <a className="underline" href="https://www.bukkapay.com/legal/privacy-policy" target="_blank" rel="noreferrer">Privacy Policy</a>.</span>
         </label>
+        <HumanCheck />
         <Button type="submit" className="w-full" disabled={!ready || busy}>{busy ? "Creating account…" : "Create business account"}</Button>
         {!ready && !busy && missing.length > 0 && (
           <p className="text-xs text-ink-muted" aria-live="polite">Still needed: {missing.join(", ")}.</p>

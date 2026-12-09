@@ -34,6 +34,8 @@ ALL_PERMISSIONS = {
     "legal.view", "legal.manage", "legal.publish",
     # The company itself: departments, staff profiles, country coverage.
     "org.view", "org.manage",
+    # Security Centre: security events, IP blocks.
+    "security.view", "security.manage",
 }
 
 _VIEW_ALL = {p for p in ALL_PERMISSIONS if p.endswith(".view")}
@@ -46,7 +48,7 @@ ROLE_LABELS: dict[str, str] = {
     "risk_analyst": "Risk Analyst", "kyc_analyst": "KYC Analyst", "treasury_manager": "Treasury Manager",
     "marketing_manager": "Marketing Manager", "travel_manager": "Travel Manager",
     "country_manager": "Country Manager", "people_manager": "People Manager",
-    "legal_counsel": "Legal Counsel", "data_analyst": "Data Analyst",
+    "legal_counsel": "Legal Counsel", "data_analyst": "Data Analyst", "security_officer": "Security Officer",
 }
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -71,7 +73,11 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "merchant_support": {
         "dashboard.view", "merchants.view", "transactions.view", "support.view", "support.manage",
     },
-    "technical_admin": {"dashboard.view", "network.view", "webhooks.view", "audit.view", "reconciliation.view",
+    # Watches and defends: security events, IP blocks, the audit trail, webhooks, SMS logs; can freeze an account
+    # under attack. No money, no customer data beyond what an incident needs.
+    "security_officer": {"dashboard.view", "security.view", "security.manage", "audit.view", "webhooks.view",
+                         "sms.view", "users.view", "users.freeze"},
+    "technical_admin": {"dashboard.view", "security.view", "network.view", "webhooks.view", "audit.view", "reconciliation.view",
                         "sms.view", "sms.manage"},
     "auditor": _VIEW_ALL,
     # Fraud and financial-crime monitoring: can stop money moving, not move it.
