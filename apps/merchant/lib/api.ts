@@ -50,7 +50,9 @@ export async function api<T = any>(path: string, init: RequestInit & { json?: un
     headers["Idempotency-Key"] = "mch-" + hashKey(`${method} ${path} ${typeof body === "string" ? body : ""} ${Math.floor(Date.now() / 120000)}`)
   }
   const res = await fetch(`${API_URL}/api/v1${path}`, { ...init, headers, body })
-  if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
+  // 401 = the session ended → sign in again. Not for sign-in itself or public pages (a wrong password there is just
+  // a wrong password).
+  if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/") && !path.startsWith("/public/")) {
     setToken(null)
     window.location.href = "/login"
   }

@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user_id
 from app.core.config import get_settings
 from app.core.errors import ApiError
+from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
 from app.models.enums import MerchantStaffRole
 from app.schemas.merchant import (
@@ -172,7 +173,7 @@ async def list_staff(
     return [MerchantStaffResponse.model_validate(s) for s in staff]
 
 
-@router.post("/merchants/{merchant_id}/staff", status_code=201)
+@router.post("/merchants/{merchant_id}/staff", status_code=201, dependencies=[Depends(rate_limit("staff-invite", 30, 3600))])
 async def invite_staff(
     merchant_id: str, body: InviteStaffRequest, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)
 ) -> InviteStaffResponse:
@@ -181,9 +182,39 @@ async def invite_staff(
 
     if await plans.limits_for(db, merchant):
         await plans.enforce_limit(db, merchant, "staff_seats", (await plans.usage(db, merchant))["staff_seats"])
+    if body.email:
+        from app.merchants import staff_invites
+        from app.models.user import User
+
+        inviter = await db.get(User, user_id)
+        if inviter is None:
+            raise ApiError("Account not found", status_code=404)
+        staff, token, sent = await staff_invites.create(db, merchant, name=body.name, email=body.email, role=body.role,
+                                                        inviter=inviter)
+        return InviteStaffResponse.model_validate({"staff": staff, "inviteLink": staff_invites.link(token),
+                                                   "emailSent": sent})
     staff = await merchant_service.invite_staff(db, merchant.id, name=body.name, role=body.role)
     invite_link = f"{get_settings().app_url}/staff-invite/{staff.invite_code}"
     return InviteStaffResponse.model_validate({"staff": staff, "inviteLink": invite_link})
+
+
+@router.post("/merchants/{merchant_id}/staff/{staff_id}/resend", dependencies=[Depends(rate_limit("staff-invite", 20, 3600))])
+async def resend_staff_invite(
+    merchant_id: str, staff_id: str, user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db),
+) -> InviteStaffResponse:
+    from app.merchants import staff_invites
+    from app.models.user import User
+
+    merchant = await _accessible_merchant(db, merchant_id, user_id, require_manager=True)
+    target = await merchant_service.get_staff_by_id(db, merchant.id, staff_id)
+    if target is None:
+        raise ApiError("Staff member not found", status_code=404)
+    inviter = await db.get(User, user_id)
+    if inviter is None:
+        raise ApiError("Account not found", status_code=404)
+    token, sent = await staff_invites.resend(db, merchant, target, inviter)
+    return InviteStaffResponse.model_validate({"staff": target, "inviteLink": staff_invites.link(token),
+                                               "emailSent": sent})
 
 
 @router.post("/merchants/staff/link")

@@ -86,11 +86,13 @@ from app.api import autopays as autopays_api  # noqa: E402
 from app.api import feedback as feedback_api  # noqa: E402
 from app.api import merchant_branding as merchant_branding_api  # noqa: E402
 from app.api import sandbox as sandbox_api  # noqa: E402
+from app.api import staff_invites as staff_invites_api  # noqa: E402
 
 api_router.include_router(sandbox_api.router)
 api_router.include_router(merchant_branding_api.router)
 api_router.include_router(autopays_api.router)
 api_router.include_router(feedback_api.router)
+api_router.include_router(staff_invites_api.router)
 api_router.include_router(travel.router)
 api_router.include_router(chat.router)
 api_router.include_router(public.router)
