@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react"
 import { Link, useLocation } from "wouter"
 import {
   ArrowRightLeft,
@@ -92,6 +93,8 @@ const SECTIONS: { label: string; links: NavItem[] }[] = [
       { href: "/transactions",   label: "Transactions",       icon: ArrowRightLeft,  perm: "transactions.view" },
       { href: "/wallets",        label: "Wallets",            icon: Wallet,          perm: "wallets.view" },
       { href: "/cards",          label: "Visa Cards",         icon: CreditCard,      perm: "wallets.view" },
+
+      { href: "/card-disputes",  label: "Card Disputes",      icon: CreditCard,      perm: "wallets.restrict" },
       { href: "/payment-links",  label: "Payment Links",      icon: Link2,           perm: "transactions.view" },
       { href: "/cross-border",   label: "Cross-Border",       icon: Globe2,          perm: "transactions.view" },
       { href: "/global-payouts", label: "Global Payouts",     icon: Globe2,          perm: "transactions.view" },
@@ -199,7 +202,19 @@ function NavLink({ href, label, icon: Icon }: { href: string; label: string; ico
   )
 }
 
+// Every page renders its own layout, so the sidebar is rebuilt on each navigation; its scroll position lives here
+// (and in sessionStorage across reloads) so the menu stays exactly where the admin left it.
+const NAV_SCROLL_KEY = "bkp_admin_nav_scroll"
+let navScroll = Number(typeof sessionStorage !== "undefined" ? sessionStorage.getItem(NAV_SCROLL_KEY) : 0) || 0
+
 export function Sidebar() {
+  const navRef = useRef<HTMLElement>(null)
+  // Before paint: no jump back to the top.
+  useLayoutEffect(() => { if (navRef.current) navRef.current.scrollTop = navScroll }, [])
+  const rememberScroll = () => {
+    navScroll = navRef.current?.scrollTop ?? 0
+    try { sessionStorage.setItem(NAV_SCROLL_KEY, String(navScroll)) } catch { /* private mode */ }
+  }
   const { logout } = useAuth()
   const { data: me } = useAdminMe()
   const perms = usePermissions()
@@ -220,7 +235,7 @@ export function Sidebar() {
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 px-3 overflow-y-auto space-y-4 py-2">
+      <nav ref={navRef} onScroll={rememberScroll} className="flex-1 px-3 overflow-y-auto overscroll-contain space-y-4 py-2">
         {SECTIONS.map((section) => {
           const links = section.links.filter((l) => !l.perm || perms.can(l.perm))
           if (!links.length) return null

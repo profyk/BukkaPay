@@ -31,6 +31,9 @@ export default function FeaturesPage() {
   const caps = useApi<{ capabilities: string[]; providers: Provider[] }>(["provider-capabilities"], "/admin/providers/capabilities")
   const act = useAction([["feature-flags"]])
   const [editing, setEditing] = useState<Flag | null>(null)
+  // One-click on / pause / off. The server still asks for the danger code and a reason (lib/danger.ts).
+  const quick = (f: Flag, status: string, done: string) =>
+    act.mutateAsync({ method: "patch", url: `/admin/feature-flags/${f.key}`, body: { status }, success: `${f.title} ${done}` }).catch(() => {})
 
   return (
     <Page title="Features & providers"
@@ -44,7 +47,22 @@ export default function FeaturesPage() {
                 <p>Accounts: {list(f.accountTypes)}</p><p>Countries: {list(f.countries)}</p>
                 <p>Currencies: {list(f.currencies)}</p><p>Platforms: {list(f.platforms)}</p><p>KYC ≥ {f.minKycLevel}</p></div> },
             { header: "Depends on", cell: (f) => f.dependencyNote ? <p className="text-xs text-amber-700 dark:text-amber-300 max-w-xs">{f.dependencyNote}</p> : "—" },
-            { header: "", className: "text-right", cell: (f) => canEdit ? <Button size="sm" variant="outline" onClick={() => setEditing(f)}>Edit</Button> : null },
+            { header: "", className: "text-right", cell: (f) => canEdit ? (
+              <div className="flex flex-wrap justify-end gap-1">
+                {f.status === "live" ? (
+                  <>
+                    <Button size="sm" variant="outline" disabled={act.isPending} title="Still listed, with your message, but not usable"
+                      onClick={() => quick(f, "maintenance", "paused")}>Pause</Button>
+                    <Button size="sm" variant="destructive" disabled={act.isPending} title="Hidden and unusable everywhere"
+                      onClick={() => quick(f, "disabled", "switched off")}>Switch off</Button>
+                  </>
+                ) : (
+                  <Button size="sm" disabled={act.isPending} title={f.dependencyNote ? `Before turning on: ${f.dependencyNote}` : "Usable by everyone it applies to"}
+                    onClick={() => quick(f, "live", "turned on")}>Turn on</Button>
+                )}
+                <Button size="sm" variant="outline" onClick={() => setEditing(f)}>Edit</Button>
+              </div>
+            ) : null },
           ]} />
       </Section>
 

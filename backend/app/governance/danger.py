@@ -72,6 +72,7 @@ DANGEROUS: set[tuple[str, str]] = {
     # Cards and wallets
     ("POST", "/cards/{card_id}/freeze"),
     ("POST", "/cards/{card_id}/cancel"),
+    ("POST", "/cards/disputes/{dispute_id}"),  # deciding a dispute: "won" credits the customer
     ("PATCH", "/wallets/{card_id}/freeze"),
     ("PATCH", "/wallets/{card_id}/block"),
     ("PATCH", "/payment-links/{link_id}/status"),
