@@ -22,6 +22,9 @@ APPS = {"customer": "apps/customer", "merchant": "apps/merchant", "admin": "apps
         "website": "apps/website", "pay": "apps/pay"}
 SKIP_DIRS = {"node_modules", ".next", "dist", ".expo", "build", "android", "ios"}
 CALL = re.compile(r"""["'`](/(?:api/|admin/)[^"'`\s?#]*)""")
+# Apps whose API helper takes paths without the /api/v1 prefix: api("/merchants/…") → /api/merchants/…
+WRAPPED = {"merchant": "apps/merchant", "pos-portal": "apps/pos-portal"}
+WRAPPED_CALL = re.compile(r"""\bapi(?:<[^>]*>)?\(\s*["'`](/(?!api/)[a-z][^"'`\s?#]*)""")
 # Call sites whose last segment is chosen at runtime from a known set.
 DYNAMIC = {
     "/api/admin/cards/X/X": ["/api/admin/cards/X/freeze", "/api/admin/cards/X/unfreeze", "/api/admin/cards/X/cancel"],
@@ -80,6 +83,22 @@ def main_() -> int:
                         checked += 1
                         if not exists(p):
                             broken.append(f"{app}: {os.path.relpath(fp, REPO)}:{ln}  {raw}")
+    for app, root in WRAPPED.items():
+        for dirpath, dirs, files in os.walk(os.path.join(REPO, root)):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for f in files:
+                if not f.endswith((".ts", ".tsx")):
+                    continue
+                fp = os.path.join(dirpath, f)
+                for ln, line in enumerate(open(fp, encoding="utf-8", errors="ignore"), 1):
+                    for m in WRAPPED_CALL.finditer(line):
+                        raw = "/api" + m.group(1)
+                        raw = re.sub(r"\$\{[^}]*$", "", raw)
+                        p = norm(re.sub(r"\$\{[^}]*\}", "X", raw))
+                        p = re.sub(r"X[^/]+$", "X", p)
+                        checked += 1
+                        if not exists(p):
+                            broken.append(f"{app}: {os.path.relpath(fp, REPO)}:{ln}  {m.group(1)}")
     print(f"API call sites checked: {checked}; backend paths: {len(paths)}")
     if broken:
         print("Calls to API paths that don't exist on the backend:")

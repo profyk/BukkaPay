@@ -1,4 +1,8 @@
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
+
+from pydantic import Field
 
 from app.schemas.base import CamelModel, JsDateTime, MoneyStr, OptionalJsDateTime, OptionalMoneyStr
 
@@ -29,10 +33,10 @@ class AutoPayResponse(CamelModel):
 
 
 class CreateAutoPayRequest(CamelModel):
-    bill_name: str
+    bill_name: str = Field(min_length=1, max_length=120)
     amount: str
-    frequency: str
-    next_payment_date: str | None = None
+    frequency: Literal["weekly", "monthly", "yearly"]
+    next_payment_date: datetime | None = None
     is_active: bool | None = None
 
 

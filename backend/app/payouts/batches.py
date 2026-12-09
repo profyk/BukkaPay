@@ -180,6 +180,8 @@ async def submit(db: AsyncSession, merchant: Merchant, user_id, role: str, batch
     """PIN checked by the route. The owner's batch starts at once; a staff member's waits for the owner."""
     await mp._gate(db, merchant)
     batch = await own(db, merchant, batch_id, lock=True)
+    if batch.status in ("cancelled", "rejected"):
+        raise ApiError(f"This batch was {batch.status}: upload it again to pay it", status_code=409)
     if batch.status != "draft":
         return batch  # a replayed tap
     invalid = (await db.execute(select(func.count(PayoutBatchItem.id)).where(

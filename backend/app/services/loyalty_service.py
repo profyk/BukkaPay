@@ -27,6 +27,8 @@ async def create_autopay(
         parsed_amount = Decimal(amount)
     except InvalidOperation as e:
         raise ApiError("Invalid amount") from e
+    if not parsed_amount.is_finite() or parsed_amount <= 0 or parsed_amount != parsed_amount.quantize(Decimal("0.01")):
+        raise ApiError("Amount must be positive with at most 2 decimals")
     autopay = AutoPay(
         user_id=user_id, bill_name=bill_name, amount=parsed_amount, frequency=frequency,
         next_payment_date=next_payment_date, is_active=True if is_active is None else is_active,
