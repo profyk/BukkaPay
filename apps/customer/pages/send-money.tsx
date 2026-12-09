@@ -18,6 +18,7 @@ import PinPrompt from "../components/PinPrompt";
 import { TRANSFER_CATEGORIES, getCategory } from "../lib/categories";
 import { getCurrency } from "../lib/currency";
 import { useTheme } from "../lib/ThemeContext";
+import { askForRating } from "../lib/feedback";
 
 const PRIMARY = "#7C3AED";
 const GREEN = "#10B981";
@@ -211,6 +212,7 @@ export default function SendMoney() {
       } else {
         const r = await sendMoney(selectedCardId, recipient.walletId, amount, { ...purpose, pin, idempotencyKey: sendKey });
         setResult({ status: r.status ?? "completed", reference: r.reference });
+        askForRating("after_payment");
       }
       setPinOpen(false);
       setStage("success");

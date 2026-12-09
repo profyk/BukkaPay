@@ -48,6 +48,7 @@ import UserDetailPage from "@/pages/user-detail"
 import CardsPage from "@/pages/cards"
 import CardDisputesPage from "@/pages/card-disputes"
 import SecurityCentrePage from "@/pages/security-centre"
+import FeedbackPage from "@/pages/feedback"
 import WebsitePage from "@/pages/website"
 import LegalPage from "@/pages/legal"
 import PaymentLinksPage from "@/pages/payment-links"
@@ -131,6 +132,7 @@ function Router() {
       <Route path="/cards"          component={CardsPage} />
       <Route path="/card-disputes"  component={CardDisputesPage} />
       <Route path="/security-centre" component={SecurityCentrePage} />
+      <Route path="/feedback"       component={FeedbackPage} />
       <Route path="/website"        component={WebsitePage} />
       <Route path="/legal"          component={LegalPage} />
       <Route path="/payment-links"  component={PaymentLinksPage} />

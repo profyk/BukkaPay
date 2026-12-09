@@ -25,6 +25,14 @@ export function takeHumanToken(): string | null {
   return t
 }
 
+/** The widget only works on the hostnames registered with Cloudflare (bukkapay.com and its subdomains) — exactly where
+ *  the server asks for it. Local development, CI and Vercel previews skip it (Cloudflare would answer 400 there). */
+export function humanCheckEnabled(): boolean {
+  if (typeof window === "undefined") return false
+  const h = window.location.hostname
+  return h === "bukkapay.com" || h.endsWith(".bukkapay.com")
+}
+
 let loading: Promise<void> | null = null
 export function loadTurnstile(): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve()

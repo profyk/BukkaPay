@@ -7,6 +7,7 @@ import { useToast } from "../hooks/use-toast";
 import { sendMoney, fetchCards, lookupRecipient, resolveMerchantQr, payMerchantQr, type ResolvedQr } from "../lib/api";
 import { useTheme } from "../lib/ThemeContext";
 import PinPrompt from "../components/PinPrompt";
+import { askForRating } from "../lib/feedback";
 
 interface Recipient {
   id: string;
@@ -127,6 +128,7 @@ export default function QRPay() {
       setShowPinPrompt(false);
       setStage("success");
       toast({ title: "Payment Sent", description: `R${amount} sent to ${recipient.name}` });
+      askForRating("after_payment");
       setTimeout(() => {
         router.push("/(tabs)");
       }, 2000);
