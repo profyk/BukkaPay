@@ -62,6 +62,15 @@ def _new_wallet(user: User, currency: str, wallet_type: str, *, default: bool) -
                       is_default=default, wallet_type=wallet_type)
 
 
+def is_complete(user: User, wallets) -> bool:
+    """True when ensure_wallets would change nothing: core USD wallet, local sub-wallet (where the country has one)
+    and a default wallet all exist. Lets hot read paths skip the locking setup step."""
+    types = {(w.currency, w.wallet_type) for w in wallets}
+    local_ccy = local_currency_for(user.residence_country)
+    return ((CORE_CURRENCY, CORE) in types and (not local_ccy or (local_ccy, LOCAL) in types)
+            and any(w.is_default for w in wallets))
+
+
 async def ensure_wallets(db: AsyncSession, user: User, *, request_card: bool = True) -> Wallets:
     """Create (or label) the customer's USD core wallet and local sub-wallet."""
     from app.reference import currencies

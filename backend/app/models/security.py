@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import DateTime, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +14,7 @@ class SecurityEvent(Base):
     """Append-only: failed sign-ins / codes / PINs, rate-limit hits, blocked visits, rejected webhooks, admin actions."""
 
     __tablename__ = "security_events"
+    __table_args__ = (Index("ix_security_events_created_at", "created_at"),)
 
     id: Mapped[UUIDPk]
     created_at: Mapped[CreatedAt]

@@ -7,11 +7,13 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -136,6 +138,7 @@ class MerchantTransaction(Base, CreatedOnlyMixin):
     __tablename__ = "merchant_transactions"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_merchant_transactions_amount_positive"),
+        Index("ix_merchant_transactions_merchant_created", "merchant_id", text("created_at DESC")),  # dashboards
     )
 
     id: Mapped[UUIDPk]
