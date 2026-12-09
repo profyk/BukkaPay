@@ -308,3 +308,18 @@ async def approve_kyc(u: dict) -> dict:
         await db.commit()
     return u
 
+
+
+async def drain_outbox(rounds: int = 25) -> int:
+    """Deliver every due outbox event. process_due stops at its 8-second budget, and in a full run earlier tests
+    leave a backlog, so one call may not reach this test's event; keep going until nothing is left."""
+    from app.db.base import get_session_factory as _sf
+    from app.network import outbox as _outbox
+
+    total = 0
+    for _ in range(rounds):
+        n = await _outbox.process_due(_sf(), limit=200)
+        total += n
+        if not n:
+            break
+    return total

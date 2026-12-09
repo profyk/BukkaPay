@@ -10,10 +10,9 @@ from sqlalchemy import select, text
 from app.db.base import get_session_factory
 from app.models.ledger import LedgerAccount
 from app.models.merchant import MerchantStaff
-from app.network import outbox
 from app.payouts import rails
 from mock_providers.scenarios import MockPayoutRail
-from tests.conftest import TEST_PIN, signup_business
+from tests.conftest import TEST_PIN, drain_outbox, signup_business
 
 pytestmark = pytest.mark.asyncio
 
@@ -83,7 +82,7 @@ async def test_owner_payout_reaches_completed_only_on_rail_confirmation(client: 
     assert r.json()["status"] == "confirmed"  # the owner's own payout goes straight on
     assert await _balance(mid) == start - Decimal(q["total"])
 
-    await outbox.process_due(get_session_factory(), limit=50)
+    await drain_outbox()
     listed = (await client.get(f"/api/merchants/{mid}/global-payouts", headers=business_user["headers"])).json()
     p = listed["items"][0]
     call = next(c for c in rails.MOCK.calls if c.reference == q["reference"])
@@ -138,7 +137,7 @@ async def test_large_payout_waits_for_bukkapay_review(client: AsyncClient, admin
     r = await client.post(f"/api/merchants/{mid}/global-payouts/{q['id']}/submit", json={"pin": TEST_PIN},
                           headers=business_user["headers"])
     assert r.json()["status"] == "under_review"
-    await outbox.process_due(get_session_factory(), limit=50)
+    await drain_outbox()
     assert q["reference"] not in [c.reference for c in rails.MOCK.calls]  # never sent before the review
 
     listed = (await client.get("/api/admin/global-payouts", params={"status": "under_review"},
@@ -158,7 +157,7 @@ async def test_large_payout_waits_for_bukkapay_review(client: AsyncClient, admin
     r = await client.post(f"/api/admin/global-payouts/{q2['id']}/review", json={"decision": "approve"},
                           headers=admin["headers"])
     assert r.json()["status"] == "confirmed"
-    await outbox.process_due(get_session_factory(), limit=50)
+    await drain_outbox()
     assert q2["reference"] in [c.reference for c in rails.MOCK.calls]
 
 
@@ -183,13 +182,13 @@ async def test_duplicates_insufficient_balance_failure_and_isolation(client: Asy
     assert r.status_code == 400 and "business balance" in r.json()["error"]
 
     # A rail refusal returns the money to the business balance.
-    await outbox.process_due(get_session_factory(), limit=50)  # earlier payouts go out first
+    await drain_outbox()  # earlier payouts go out first
     before = await _balance(mid)
     rails.MOCK.scenario = "reject"
     q4 = await _quote(client, business_user, mid, bid, "10.00")
     await client.post(f"/api/merchants/{mid}/global-payouts/{q4['id']}/submit", json={"pin": TEST_PIN},
                       headers=business_user["headers"])
-    await outbox.process_due(get_session_factory(), limit=50)
+    await drain_outbox()
     assert await _balance(mid) == before
     items = (await client.get(f"/api/merchants/{mid}/global-payouts", params={"status": "reversed"},
                               headers=business_user["headers"])).json()["items"]
