@@ -77,6 +77,11 @@ def create_app() -> FastAPI:
     register_middleware(app)
     register_exception_handlers(app)
 
+    # Feature on/off switches (Admin → Features & providers): innermost, so refusals keep CORS headers.
+    from app.features.gate import FeatureGateMiddleware
+
+    app.add_middleware(FeatureGateMiddleware)
+
     # Inside CORS (replays keep CORS headers) and after the /api/v1 rewrite.
     from app.core.idempotency_mw import IdempotencyMiddleware
 

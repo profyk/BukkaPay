@@ -93,6 +93,9 @@ async def _reset_feature_flags():
             await db.execute(stmt.on_conflict_do_update(index_elements=["key"],
                                                         set_={k: v for k, v in row.items() if k != "key"}))
         await db.commit()
+    from app.features import gate
+
+    gate.invalidate()  # the feature gate's few-second cache must not carry one test's switches into the next
     yield
 
 

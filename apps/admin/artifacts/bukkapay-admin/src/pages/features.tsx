@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { DataTable, FormDialog, Page, Section, StatusBadge, useAction, useApi } from "@/components/network/kit"
+import { DataTable, FormDialog, Page, Section, Stat, StatusBadge, useAction, useApi } from "@/components/network/kit"
+import { Input } from "@/components/ui/input"
 import { usePermissions } from "@/lib/permissions"
 
 type Flag = {
@@ -20,6 +21,12 @@ const STATUS_HELP: Record<string, string> = {
   maintenance: "Temporarily unavailable",
   disabled: "Hidden",
 }
+// Areas in the order admins think about them; anything new lands in "Other".
+const AREAS: [string, string][] = [
+  ["accounts", "Accounts & onboarding"], ["payments", "Wallet & payments"], ["cards", "Cards"], ["trade", "Trade"],
+  ["merchants", "Merchants & POS"], ["commerce", "Marketplace & subscriptions"], ["developers", "Developers"],
+  ["lifestyle", "Lifestyle"], ["support", "Support"], ["providers", "Providers"],
+]
 const list = (v: string[]) => (v.length ? v.join(", ") : "Any")
 const split = (v: string | undefined) => (v || "").split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)
 
@@ -31,6 +38,16 @@ export default function FeaturesPage() {
   const caps = useApi<{ capabilities: string[]; providers: Provider[] }>(["provider-capabilities"], "/admin/providers/capabilities")
   const act = useAction([["feature-flags"]])
   const [editing, setEditing] = useState<Flag | null>(null)
+  const [q, setQ] = useState("")
+  const [statusFilter, setStatusFilter] = useState("")
+  const all = flags.data ?? []
+  const count = (st: string) => all.filter((f) => f.status === st).length
+  const shown = all.filter((f) => (!statusFilter || f.status === statusFilter)
+    && (!q.trim() || `${f.title} ${f.key} ${f.description ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())))
+  const known = new Set(AREAS.map(([k]) => k))
+  const groups = [...AREAS, ["__other", "Other"] as [string, string]]
+    .map(([k, label]) => ({ label, rows: shown.filter((f) => (k === "__other" ? !known.has(f.category) : f.category === k)) }))
+    .filter((g) => g.rows.length)
   // One-click on / pause / off. The server still asks for the danger code and a reason (lib/danger.ts).
   const quick = (f: Flag, status: string, done: string) =>
     act.mutateAsync({ method: "patch", url: `/admin/feature-flags/${f.key}`, body: { status }, success: `${f.title} ${done}` }).catch(() => {})
@@ -38,33 +55,50 @@ export default function FeaturesPage() {
   return (
     <Page title="Features & providers"
       subtitle="What is switched on, for whom and where — enforced by the server on every request. Turn a feature on only when its integration works, the partner has approved the activity, and compliance controls are in place. Changes ask for your danger code and a reason.">
-      <Section title="Feature flags">
-        <DataTable rows={flags.data} loading={flags.isLoading} error={flags.error} rowKey={(f) => f.key}
-          columns={[
-            { header: "Feature", cell: (f) => <div><p className="font-semibold">{f.title}</p><p className="text-xs text-muted-foreground font-mono">{f.key}</p>{f.description && <p className="text-xs text-muted-foreground max-w-md">{f.description}</p>}</div> },
-            { header: "Status", cell: (f) => <div><StatusBadge value={f.status} /><p className="text-xs text-muted-foreground">{STATUS_HELP[f.status]}</p></div> },
-            { header: "Who / where", cell: (f) => <div className="text-xs space-y-0.5">
-                <p>Accounts: {list(f.accountTypes)}</p><p>Countries: {list(f.countries)}</p>
-                <p>Currencies: {list(f.currencies)}</p><p>Platforms: {list(f.platforms)}</p><p>KYC ≥ {f.minKycLevel}</p></div> },
-            { header: "Depends on", cell: (f) => f.dependencyNote ? <p className="text-xs text-amber-700 dark:text-amber-300 max-w-xs">{f.dependencyNote}</p> : "—" },
-            { header: "", className: "text-right", cell: (f) => canEdit ? (
-              <div className="flex flex-wrap justify-end gap-1">
-                {f.status === "live" ? (
-                  <>
-                    <Button size="sm" variant="outline" disabled={act.isPending} title="Still listed, with your message, but not usable"
-                      onClick={() => quick(f, "maintenance", "paused")}>Pause</Button>
-                    <Button size="sm" variant="destructive" disabled={act.isPending} title="Hidden and unusable everywhere"
-                      onClick={() => quick(f, "disabled", "switched off")}>Switch off</Button>
-                  </>
-                ) : (
-                  <Button size="sm" disabled={act.isPending} title={f.dependencyNote ? `Before turning on: ${f.dependencyNote}` : "Usable by everyone it applies to"}
-                    onClick={() => quick(f, "live", "turned on")}>Turn on</Button>
-                )}
-                <Button size="sm" variant="outline" onClick={() => setEditing(f)}>Edit</Button>
-              </div>
-            ) : null },
-          ]} />
-      </Section>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <Stat label="Features" value={all.length} />
+        <Stat label="Live" value={count("live")} tone="good" />
+        <Stat label="Paused" value={count("maintenance")} tone={count("maintenance") ? "warn" : undefined} />
+        <Stat label="Coming soon" value={count("coming_soon")} />
+        <Stat label="Switched off" value={count("disabled")} tone={count("disabled") ? "bad" : undefined} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input placeholder="Search features…" value={q} onChange={(e) => setQ(e.target.value)} className="w-64" aria-label="Search features" />
+        {[["", "All"], ["live", "Live"], ["maintenance", "Paused"], ["coming_soon", "Coming soon"], ["disabled", "Off"]].map(([v, label]) => (
+          <Button key={label} size="sm" variant={statusFilter === v ? "default" : "outline"} onClick={() => setStatusFilter(v)}>{label}</Button>
+        ))}
+      </div>
+      {flags.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {!flags.isLoading && !groups.length && <p className="text-sm text-muted-foreground">No features match.</p>}
+      {groups.map((g) => (
+        <Section key={g.label} title={`${g.label} (${g.rows.length})`}>
+        <DataTable rows={g.rows} loading={flags.isLoading} error={flags.error} rowKey={(f) => f.key}
+            columns={[
+              { header: "Feature", cell: (f) => <div><p className="font-semibold">{f.title}</p><p className="text-xs text-muted-foreground font-mono">{f.key}</p>{f.description && <p className="text-xs text-muted-foreground max-w-md">{f.description}</p>}</div> },
+              { header: "Status", cell: (f) => <div><StatusBadge value={f.status} /><p className="text-xs text-muted-foreground">{STATUS_HELP[f.status]}</p></div> },
+              { header: "Who / where", cell: (f) => <div className="text-xs space-y-0.5">
+                  <p>Accounts: {list(f.accountTypes)}</p><p>Countries: {list(f.countries)}</p>
+                  <p>Currencies: {list(f.currencies)}</p><p>Platforms: {list(f.platforms)}</p><p>KYC ≥ {f.minKycLevel}</p></div> },
+              { header: "Depends on", cell: (f) => f.dependencyNote ? <p className="text-xs text-amber-700 dark:text-amber-300 max-w-xs">{f.dependencyNote}</p> : "—" },
+              { header: "", className: "text-right", cell: (f) => canEdit ? (
+                <div className="flex flex-wrap justify-end gap-1">
+                  {f.status === "live" ? (
+                    <>
+                      <Button size="sm" variant="outline" disabled={act.isPending} title="Still listed, with your message, but not usable"
+                        onClick={() => quick(f, "maintenance", "paused")}>Pause</Button>
+                      <Button size="sm" variant="destructive" disabled={act.isPending} title="Hidden and unusable everywhere"
+                        onClick={() => quick(f, "disabled", "switched off")}>Switch off</Button>
+                    </>
+                  ) : (
+                    <Button size="sm" disabled={act.isPending} title={f.dependencyNote ? `Before turning on: ${f.dependencyNote}` : "Usable by everyone it applies to"}
+                      onClick={() => quick(f, "live", "turned on")}>Turn on</Button>
+                  )}
+                  <Button size="sm" variant="outline" onClick={() => setEditing(f)}>Edit</Button>
+                </div>
+              ) : null },
+            ]} />
+        </Section>
+      ))}
 
       <Section title="Provider capabilities (code × contract × credentials)">
         <p className="text-sm text-muted-foreground mb-3">

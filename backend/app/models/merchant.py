@@ -1,4 +1,13 @@
-from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Enum,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -41,6 +50,12 @@ class Merchant(Base, TimestampMixin):
     )
     business_category: Mapped[str | None] = mapped_column(Text)
     business_logo: Mapped[str | None] = mapped_column(Text)
+    # Branding (Settings → Brand): the uploaded logo is served at /api/public/merchants/{id}/logo (business_logo holds
+    # that URL); brand colour and tagline show on checkout when the plan includes custom_branding.
+    logo_image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    logo_mime: Mapped[str | None] = mapped_column(String(20))
+    brand_color: Mapped[str | None] = mapped_column(String(7))
+    brand_tagline: Mapped[str | None] = mapped_column(String(120))
     business_email: Mapped[str | None] = mapped_column(Text)
     business_phone: Mapped[str | None] = mapped_column(Text)
     business_address: Mapped[str | None] = mapped_column(Text)

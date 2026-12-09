@@ -7,6 +7,7 @@ import { api } from "@/lib/api"
 import { can, useData } from "@/lib/hooks"
 import { Button, Card, Field, Input, Notice, PageHeader } from "@/components/ui"
 import { useMerchant, useReloadMerchant } from "@/components/merchant-context"
+import { BrandCard } from "@/components/brand-card"
 
 type Detail = {
   businessName: string; businessType: string; businessCategory: string | null; businessEmail: string | null
@@ -66,6 +67,7 @@ export default function SettingsPage() {
       <PageHeader title="Business settings" subtitle="What customers see when they pay you, and how BukkaPay reaches you." />
       {msg && <div className="mb-4" role="status"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
       {!editable && <div className="mb-4"><Notice>Only the business owner can change these.</Notice></div>}
+      <div className="mb-4 grid lg:grid-cols-2 gap-4"><BrandCard merchantId={id} editable={editable} businessName={detail.data?.businessName ?? merchant?.businessName ?? "Your business"} /></div>
       <form onSubmit={(e) => { e.preventDefault(); void save() }}>
         <fieldset disabled={!editable || busy} className="grid lg:grid-cols-2 gap-4">
           <Card>
