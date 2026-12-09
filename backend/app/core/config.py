@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     acquirer_webhook_secret: str | None = Field(default=None, alias="ACQUIRER_WEBHOOK_SECRET")
     trusted_proxies: str = Field(default="127.0.0.1,::1", alias="TRUSTED_PROXIES")
     trusted_hosts: str = Field(default="localhost,127.0.0.1", alias="TRUSTED_HOSTS")
+    # Behind Railway's edge the socket peer is the proxy; the visitor's address is in X-Real-IP. Off = use the socket.
+    trust_proxy_headers: bool = Field(default=True, alias="TRUST_PROXY_HEADERS")
+    # Automatic IP blocking (app.security): this many sign-in / PIN / code failures from one address in 15 minutes
+    # blocks it for an hour (a day if it happens again within 24 h).
+    security_autoblock_failures: int = Field(default=25, alias="SECURITY_AUTOBLOCK_FAILURES")
 
     # Database
     database_url: str = Field(alias="DATABASE_URL")

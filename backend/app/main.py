@@ -96,6 +96,11 @@ def create_app() -> FastAPI:
         allowed_hosts=settings.trusted_hosts_list if settings.strict else ["*"],
     )
 
+    # Blocked IPs and security events (Admin → Security Centre): inside CORS so a blocked browser still sees why.
+    from app.security.middleware import SecurityMiddleware
+
+    app.add_middleware(SecurityMiddleware)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins_list,

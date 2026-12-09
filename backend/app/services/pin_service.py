@@ -48,6 +48,10 @@ async def _record_failure(user: User, message: str) -> None:
     fails = int(await redis.incr(f"pin_fail:{user.id}"))
     if fails == 1:
         await redis.expire(f"pin_fail:{user.id}", FAIL_WINDOW_SECONDS)
+    from app.security import service as security
+
+    await security.record("pin_failed", severity="high" if fails >= MAX_FAILED_ATTEMPTS else "medium", user_id=user.id,
+                          detail={"attempt": fails})
     if fails >= MAX_FAILED_ATTEMPTS:
         await redis.set(f"pin_lock:{user.id}", "1", ex=LOCKOUT_MINUTES * 60)
         await redis.delete(f"pin_fail:{user.id}")

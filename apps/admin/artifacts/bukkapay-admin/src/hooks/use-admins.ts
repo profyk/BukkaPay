@@ -49,6 +49,7 @@ export const ASSIGNABLE_ROLES: { value: string; label: string; summary: string }
   { value: "people_manager", label: "People Manager", summary: "Departments, staff profiles, reporting lines and country coverage. Not roles or money." },
   { value: "legal_counsel", label: "Legal Counsel", summary: "Drafts and publishes legal documents; reads compliance." },
   { value: "data_analyst", label: "Data Analyst", summary: "Read-only analytics, revenue, transactions and the ledger." },
+  { value: "security_officer", label: "Security Officer", summary: "Security Centre: attacks, failed sign-ins, IP blocking, the audit trail; can freeze an account under attack. No money." },
   { value: "auditor", label: "Auditor", summary: "Read-only access to everything." },
   { value: "admin", label: "Admin (legacy)", summary: "General admin role." },
 ];

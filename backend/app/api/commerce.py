@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user_id
 from app.api.merchant_platform import merchant_access
 from app.commerce import marketplace, subscriptions
+from app.core.client_ip import client_ip as _client_ip
 from app.core.errors import ApiError
 from app.core.rate_limit import rate_limit
 from app.db.deps import get_db
@@ -90,7 +91,7 @@ async def checkout(body: CheckoutIn, request: Request, user_id=Depends(get_curre
     return await marketplace.checkout(
         db, user, plan_id=body.plan_id, wallet_id=body.wallet_id, pin=body.pin, idempotency_key=body.idempotency_key,
         accept_terms=body.accept_terms, accept_mandate=body.accept_mandate, platform=x_client_platform,
-        ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent"))
+        ip=_client_ip(request), user_agent=request.headers.get("user-agent"))
 
 
 @router.get("/marketplace/orders")
@@ -191,7 +192,7 @@ async def change_plan(sub_id: str, body: ChangePlanIn, request: Request, user_id
     if plan is None:
         raise ApiError("Plan not found", status_code=404)
     user = await db.get(User, user_id)
-    await subscriptions.change_plan(db, sub, plan, customer=user, ip=request.client.host if request.client else None,
+    await subscriptions.change_plan(db, sub, plan, customer=user, ip=_client_ip(request),
                                     user_agent=request.headers.get("user-agent"), platform=x_client_platform)
     return await _sub_dict(db, sub)
 

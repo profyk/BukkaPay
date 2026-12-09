@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_id
+from app.core.client_ip import client_ip as _client_ip
 from app.core.errors import ApiError
 from app.core.logging import log
 from app.core.rate_limit import rate_limit
@@ -231,7 +232,7 @@ async def start_contact_change(
     if user is None:
         raise ApiError("User not found", status_code=404)
     req = await contact_change.start(db, user, kind=body.kind, old_value=body.old_value, new_value=body.new_value,
-                                     ip=request.client.host if request.client else None,
+                                     ip=_client_ip(request),
                                      user_agent=request.headers.get("user-agent"))
     return contact_change.present(req)
 

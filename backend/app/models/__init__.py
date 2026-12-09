@@ -108,6 +108,7 @@ from app.models.regulatory import (  # noqa: F401
 )
 from app.models.rental import Property, PropertyUnit, RentPayment, RentPaymentLink, Tenant
 from app.models.revenue import AccountFeeCharge, Agent, AgentTransaction, PricingSetting
+from app.models.security import IpBlock, SecurityEvent
 from app.models.settlement import SettlementBatch, SettlementLine
 from app.models.sms import SmsEvent, SmsMessage  # noqa: F401
 from app.models.support import SupportTicket, TicketMessage
@@ -208,6 +209,8 @@ __all__ = [
     "AutoPayRun",
     "Feedback",
     "FeedbackPromptState",
+    "IpBlock",
+    "SecurityEvent",
     "Beneficiary",
     "BillingLink",
     "Challenge",

@@ -37,8 +37,9 @@ def _clean(v):
 def ip_of(request: Request | None) -> str | None:
     if request is None:
         return None
-    fwd = request.headers.get("x-forwarded-for")
-    return (fwd.split(",")[0].strip() if fwd else None) or (request.client.host if request.client else None)
+    from app.core.client_ip import client_ip
+
+    return client_ip(request)  # was the left-most X-Forwarded-For entry, which the client can forge
 
 
 def snapshot(obj, fields: tuple[str, ...]) -> dict:

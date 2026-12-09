@@ -10,6 +10,7 @@ from fastapi import Depends, Header, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.client_ip import client_ip as _visitor_ip
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.db.deps import get_db
@@ -90,7 +91,7 @@ async def admin_auth(
 
 
 def _client_ip(request: Request) -> str | None:
-    return request.client.host if request.client else None
+    return _visitor_ip(request)  # the admin's real address, not Railway's proxy
 
 
 _REDACT = {"password", "pin", "otp", "mfa_code", "mfaCode", "secret", "token", "newPin", "currentPin"}
