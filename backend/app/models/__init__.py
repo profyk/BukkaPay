@@ -44,6 +44,7 @@ from app.models.loyalty import AutoPay, AutoPayRun, Beneficiary, LoyaltyReward
 from app.models.merchant import (
     BillingLink,
     Merchant,
+    MerchantLogo,
     MerchantStaff,
     MerchantSubscription,
     MerchantTransaction,
@@ -222,6 +223,7 @@ __all__ = [
     "InvoicePayment",
     "LoyaltyReward",
     "Merchant",
+    "MerchantLogo",
     "MerchantStaff",
     "MerchantSubscription",
     "MerchantTransaction",

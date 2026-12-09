@@ -92,8 +92,9 @@ async def submit(db: AsyncSession, user: User | None, body: dict, *, merchant_id
         raise ApiError("Choose a score from 0 to 10")
     if kind in ("idea", "bug", "complaint", "praise") and not message:
         raise ApiError("Tell us a little more")
-    ctx = body.get("context") if isinstance(body.get("context"), dict) else {}
-    context = {k: str(v)[:120] for k, v in list(ctx.items())[:12]}
+    raw_ctx = body.get("context")
+    ctx: dict = raw_ctx if isinstance(raw_ctx, dict) else {}
+    context = {str(k): str(v)[:120] for k, v in list(ctx.items())[:12]}
     fb = Feedback(user_id=user.id if user else None, merchant_id=merchant_id, source=source, kind=kind, rating=rating,
                   nps=nps, message=message, context=context, status="new", tags=[])
     db.add(fb)
@@ -113,7 +114,8 @@ async def summary(db: AsyncSession, days: int = 30, source: str | None = None) -
     base = [Feedback.created_at >= since] + ([Feedback.source == source] if source else [])
     avg, n_ratings = (await db.execute(select(func.avg(Feedback.rating), func.count(Feedback.rating))
                                        .where(*base, Feedback.rating.is_not(None)))).one()
-    scores = [s for (s,) in (await db.execute(select(Feedback.nps).where(*base, Feedback.nps.is_not(None)))).all()]
+    scores: list[int] = [int(s) for (s,) in (await db.execute(select(Feedback.nps).where(*base, Feedback.nps.is_not(None))))
+                         .all() if s is not None]
     promoters = sum(1 for s in scores if s >= 9)
     detractors = sum(1 for s in scores if s <= 6)
     by_kind = dict((await db.execute(select(Feedback.kind, func.count()).where(*base).group_by(Feedback.kind))).all())
@@ -166,7 +168,7 @@ async def triage(db: AsyncSession, fb_id: str, body: dict, *, admin: str) -> Fee
 
 
 def as_dict(fb: Feedback, *, admin: bool = False) -> dict:
-    out = {"id": str(fb.id), "source": fb.source, "kind": fb.kind, "rating": fb.rating, "nps": fb.nps,
+    out: dict[str, object] = {"id": str(fb.id), "source": fb.source, "kind": fb.kind, "rating": fb.rating, "nps": fb.nps,
            "message": fb.message, "status": fb.status, "reply": fb.reply,
            "createdAt": fb.created_at.isoformat() if fb.created_at else None}
     if admin:
