@@ -109,6 +109,7 @@ async def create(db: AsyncSession, user: User, body: dict) -> TradePayment:
 
         invoice = await trade.get_invoice(db, str(body.get("tradeInvoiceReference") or ""))
         trade._payable(invoice, "escrow" if settlement == "escrow" else "instant")  # same checks the payment runs
+        await trade._parties(db, user.id, invoice)  # frozen account, own invoice, invoice addressed to someone else
         supplier = await db.get(Merchant, invoice.merchant_id)
         if supplier is None or (merchant and supplier.id == merchant.id):
             raise ApiError("A business can't pay its own invoice", status_code=409)
@@ -116,6 +117,12 @@ async def create(db: AsyncSession, user: User, body: dict) -> TradePayment:
         tp.corridor = "ZA-ZA"
         tp.beneficiary_details = {"name": supplier.business_name, "type": "business", "merchant_id": str(supplier.id),
                                   "country": supplier.country_code, "invoice": invoice.reference}
+        tp.invoice_ref = invoice.reference
+        condition = body.get("releaseCondition") or "buyer_confirmation"
+        if condition not in ("buyer_confirmation", "delivery_verified"):
+            raise ApiError("releaseCondition must be buyer_confirmation or delivery_verified")
+        if settlement == "escrow":
+            tp.beneficiary_details["release_condition"] = condition
     else:
         if settlement == "escrow":
             raise ApiError("Escrow is available for payments to BukkaPay businesses; transfers abroad settle instantly")
@@ -276,7 +283,8 @@ async def evaluate(db: AsyncSession, tp: TradePayment, *, actor: str) -> TradePa
     if first_time or hit or over_limit:
         required.append("source_of_funds")
     have = await _docs(db, tp)
-    missing = [r for r in required if (r == "invoice" and not have & set(INVOICE_KINDS))
+    # A BukkaPay-issued trade invoice is the invoice: the supplier issued it on BukkaPay, with items, HS codes and origin.
+    missing = [r for r in required if (r == "invoice" and not have & set(INVOICE_KINDS) and not tp.trade_invoice_reference)
                or (r == "bop_code" and not tp.bop_code) or (r == "source_of_funds" and "source_of_funds" not in have)]
     tp.required_documents, tp.route_reasons = required, sorted(set(reasons))
     if missing:
@@ -319,8 +327,10 @@ async def execute(db: AsyncSession, tp: TradePayment, *, actor: str) -> TradePay
                     raise ApiError("No trade invoice on this payment")
 
                 if tp.settlement == "escrow":
-                    contract = await trade.fund_escrow(db, tp.payer_user_id, tp.trade_invoice_reference,
-                                                       from_card_id=str(tp.from_card_id), idempotency_key=tp.reference)
+                    contract = await trade.fund_escrow(
+                        db, tp.payer_user_id, tp.trade_invoice_reference, from_card_id=str(tp.from_card_id),
+                        idempotency_key=tp.reference,
+                        release_condition=tp.beneficiary_details.get("release_condition") or "buyer_confirmation")
                     tp.escrow_contract_id, tp.journal_entry_id = contract.id, contract.funded_entry_id
                     tp.beneficiary_details = {**tp.beneficiary_details, "escrow": contract.reference}
                     tp.status = "held_in_escrow"
@@ -433,7 +443,14 @@ async def as_dict(db: AsyncSession, tp: TradePayment, *, events: bool = False) -
            "customsDueAt": iso(tp.customs_due_at), "failureReason": tp.failure_reason, "executedAt": iso(tp.executed_at),
            "createdAt": iso(tp.created_at),
            "escrowStatus": {"held_in_escrow": "HELD_IN_ESCROW", "released_on_milestone": "RELEASED_ON_MILESTONE"}
-           .get(tp.status), "documents": [documents.as_dict(d) for d in await documents.for_payment(db, tp.id)]}
+           .get(tp.status), "documents": [documents.as_dict(d) for d in await documents.for_payment(db, tp.id)],
+           "tradeInvoiceReference": tp.trade_invoice_reference,
+           "escrowReference": (tp.beneficiary_details or {}).get("escrow"), "receipt": None}
+    if tp.journal_entry_id:  # the receipt BukkaPay issued for this payment (instant payment or escrow funding)
+        from app.models.trade import TradeReceipt
+
+        out["receipt"] = (await db.execute(select(TradeReceipt.receipt_number).where(
+            TradeReceipt.journal_entry_id == tp.journal_entry_id).limit(1))).scalar_one_or_none()
     if events:
         out["events"] = [{"event": e.event, "actor": e.actor, "details": e.details, "at": iso(e.created_at)}
                          for e in (await db.execute(select(TradePaymentEvent).where(

@@ -6,14 +6,21 @@ import uuid
 from decimal import Decimal
 
 import pytest
+import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import select, text
 
 from app.db.base import get_session_factory
 from app.models.ledger import LedgerAccount
 from app.models.wallet import CurrencyCorridor
-from tests.conftest import TEST_PIN, fund_card, signup_business
+from tests.conftest import TEST_PIN, approve_kyc, fund_card, signup_business
 from tests.test_ledger import assert_ledger_consistent
+
+
+@pytest_asyncio.fixture
+async def user(user: dict) -> dict:
+    """Supplier payments go through trade compliance, which needs a verified identity (Tier 1)."""
+    return await approve_kyc(user)
 
 pytestmark = pytest.mark.asyncio
 
@@ -50,6 +57,18 @@ def _key() -> dict:
     return {"Idempotency-Key": uuid.uuid4().hex}
 
 
+async def pay_invoice(client, u: dict, ref: str, mode: str = "instant", *, key: dict | None = None,
+                      card_id: str | None = None):
+    """Supplier payments go through trade compliance (/api/trade-payments) — there is no other way to pay one."""
+    return await client.post("/api/trade-payments", headers={**u["headers"], **(key or _key())}, json={
+        "kind": "domestic", "settlement": mode, "tradeInvoiceReference": ref,
+        "fromCardId": card_id or u["card_id"], "pin": TEST_PIN})
+
+
+async def escrow_of(client, u: dict, r) -> dict:
+    return (await client.get(f"/api/trade/escrows/{r.json()['escrowReference']}", headers=u["headers"])).json()
+
+
 async def test_invoice_create_and_public_view(client: AsyncClient, user: dict):
     owner, mid = await _supplier(client)
     inv = await _invoice(client, owner, mid)
@@ -67,10 +86,10 @@ async def test_instant_pay_books_merchant_fee_and_receipt(client: AsyncClient, f
     owner, mid = await _supplier(client)
     inv = await _invoice(client, owner, mid)
     fees_before = await _balance("revenue:merchant_fees:ZAR")
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**funded_user["headers"], **_key()},
-                          json={"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "instant"})
+    r = await pay_invoice(client, funded_user, inv["reference"])
     assert r.status_code == 201, r.text
-    assert r.json()["invoice"]["status"] == "paid"
+    assert r.json()["status"] == "completed" and r.json()["route"] == "auto"
+    assert (await client.get("/api/trade/invoices", headers=funded_user["headers"])).json()[0]["status"] == "paid"
     assert await _balance(f"merchant:{mid}:ZAR") == Decimal("450.45")  # 455 − 1.0%
     assert await _balance("revenue:merchant_fees:ZAR") - fees_before == Decimal("4.55")
     number = r.json()["receipt"]
@@ -79,9 +98,12 @@ async def test_instant_pay_books_merchant_fee_and_receipt(client: AsyncClient, f
     pdf = await client.get(f"/api/trade/receipts/{number}/pdf", headers=funded_user["headers"])
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     # Paying twice is refused.
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**funded_user["headers"], **_key()},
-                          json={"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "instant"})
+    r = await pay_invoice(client, funded_user, inv["reference"])
     assert r.status_code == 409
+    # The old route that skipped compliance is gone.
+    old = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**funded_user["headers"], **_key()},
+                            json={"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "instant"})
+    assert old.status_code in (404, 405)
     await assert_ledger_consistent()
 
 
@@ -90,14 +112,14 @@ async def test_escrow_fund_confirm_release(client: AsyncClient, funded_user: dic
     inv = await _invoice(client, owner, mid, mode="escrow", qty="4", price="100")  # 400.00
     escrow_before = await _balance("escrow:trade:ZAR")
     key = _key()
-    body = {"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "escrow"}
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**funded_user["headers"], **key}, json=body)
+    r = await pay_invoice(client, funded_user, inv["reference"], "escrow", key=key)
     assert r.status_code == 201, r.text
-    esc = r.json()["escrow"]
+    assert r.json()["status"] == "held_in_escrow" and r.json()["receipt"]
+    esc = await escrow_of(client, funded_user, r)
     assert esc["status"] == "funded" and esc["fee"] == "4.00" and esc["sellerReceives"] == "396.00"
     # Retried with the same key: same escrow, no second charge.
-    again = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**funded_user["headers"], **key}, json=body)
-    assert again.status_code == 201 and again.json()["escrow"]["reference"] == esc["reference"]
+    again = await pay_invoice(client, funded_user, inv["reference"], "escrow", key=key)
+    assert again.status_code == 201 and again.json()["escrowReference"] == esc["reference"]
     assert await _balance("escrow:trade:ZAR") - escrow_before == Decimal("400.00")
     assert await _balance(f"merchant:{mid}:ZAR") == Decimal("0.00")  # nothing for the seller yet
 
@@ -116,9 +138,8 @@ async def test_escrow_fund_confirm_release(client: AsyncClient, funded_user: dic
 async def test_dispute_and_admin_refund(client: AsyncClient, funded_user: dict, admin: dict):
     owner, mid = await _supplier(client)
     inv = await _invoice(client, owner, mid, mode="escrow", qty="1", price="250")
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**funded_user["headers"], **_key()},
-                          json={"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "escrow"})
-    ref = r.json()["escrow"]["reference"]
+    r = await pay_invoice(client, funded_user, inv["reference"], "escrow")
+    ref = r.json()["escrowReference"]
     r = await client.post(f"/api/trade/escrows/{ref}/dispute", headers=funded_user["headers"],
                           json={"reason": "Goods never arrived at the border post"})
     assert r.status_code == 200 and r.json()["status"] == "disputed"
@@ -177,10 +198,9 @@ async def test_pay_bwp_invoice_from_zar_wallet(client: AsyncClient, user: dict):
     await fund_card(cards[0]["id"], "1000.00")
     owner, mid = await _supplier(client)
     inv = await _invoice(client, owner, mid, currency="BWP", mode="escrow", qty="1", price="200")
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**user["headers"], **_key()},
-                          json={"fromCardId": cards[0]["id"], "pin": TEST_PIN, "mode": "escrow"})
+    r = await pay_invoice(client, user, inv["reference"], "escrow", card_id=cards[0]["id"])
     assert r.status_code == 201, r.text
-    paid = r.json()["escrow"]["paidFrom"]
+    paid = (await escrow_of(client, user, r))["paidFrom"]
     assert paid["currency"] == "ZAR" and Decimal(paid["amount"]) == Decimal("274.88")  # 200/0.99 → 202.03 BWP gross → /0.735, rounded up
     await assert_ledger_consistent()
 

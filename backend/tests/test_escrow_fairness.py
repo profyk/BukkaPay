@@ -5,24 +5,30 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy import text
 
 from app.db.base import get_session_factory
 from app.trade import service as trade
-from tests.conftest import TEST_PIN
+from tests.conftest import TEST_PIN, approve_kyc
 from tests.test_ledger import assert_ledger_consistent
-from tests.test_trade import _balance, _invoice, _key, _supplier
+from tests.test_trade import _balance, _invoice, _supplier, pay_invoice
+
+
+@pytest_asyncio.fixture
+async def user(user: dict) -> dict:
+    """Supplier payments go through trade compliance, which needs a verified identity (Tier 1)."""
+    return await approve_kyc(user)
 
 pytestmark = pytest.mark.asyncio
 
 
 async def _escrow(client, funded_user, owner, mid, price="400") -> str:
     inv = await _invoice(client, owner, mid, mode="escrow", qty="1", price=price)
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", headers={**funded_user["headers"], **_key()},
-                          json={"fromCardId": funded_user["card_id"], "pin": TEST_PIN, "mode": "escrow"})
+    r = await pay_invoice(client, funded_user, inv["reference"], "escrow")
     assert r.status_code == 201, r.text
-    return r.json()["escrow"]["reference"]
+    return r.json()["escrowReference"]
 
 
 async def test_delivery_proof_shortens_window_and_auto_releases(client: AsyncClient, funded_user: dict):

@@ -103,37 +103,6 @@ async def verify_receipt(number: str, db: AsyncSession = Depends(get_db)) -> dic
 # ─── buyers ─────────────────────────────────────────────────────────────────
 
 
-class PayInvoiceIn(CamelModel):
-    from_card_id: str
-    pin: str | None = None
-    mode: str = Field(pattern="^(instant|escrow)$")
-    release_condition: str = "buyer_confirmation"
-
-
-@router.post("/api/trade/invoices/{reference}/pay", status_code=201,
-             dependencies=[Depends(rate_limit("payment", 30, 60))])
-async def pay_invoice(reference: str, body: PayInvoiceIn, user_id=Depends(get_current_user_id),
-                      idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-                      db: AsyncSession = Depends(get_db)) -> dict:
-    if not idempotency_key:
-        raise ApiError("An Idempotency-Key header is required", status_code=400)
-    await pin_service.verify_pin(db, user_id, body.pin)
-    async with idempotency.guard(db, scope=f"trade-pay:{user_id}", key=idempotency_key,
-                                 payload={"ref": reference.upper(), **body.model_dump(exclude={"pin"})}) as g:
-        if g.replay is not None:
-            return g.replay
-        if body.mode == "instant":
-            inv, receipt = await trade.pay_instant(db, user_id, reference, from_card_id=body.from_card_id)
-            result = {"mode": "instant", "invoice": _invoice_out(inv), "receipt": receipt.receipt_number}
-        else:
-            c = await trade.fund_escrow(db, user_id, reference, from_card_id=body.from_card_id,
-                                        idempotency_key=idempotency_key, release_condition=body.release_condition)
-            result = {"mode": "escrow", "escrow": _contract_out(c),
-                      "receipts": await _receipts_for(db, contract_id=c.id)}
-        g.store(result)
-    return result
-
-
 @router.get("/api/trade/invoices")
 async def my_supplier_invoices(user_id=Depends(get_current_user_id), db: AsyncSession = Depends(get_db)) -> list[dict]:
     """Invoices suppliers sent to me (newest first): what to pay, what's in escrow, what's done."""

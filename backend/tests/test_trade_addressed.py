@@ -7,9 +7,9 @@ from sqlalchemy import select
 
 from app.db.base import get_session_factory
 from app.models.notification import Notification
-from tests.conftest import TEST_PIN, fund_card
+from tests.conftest import TEST_PIN, approve_kyc, fund_card
 from tests.test_network import signup
-from tests.test_trade import _supplier
+from tests.test_trade import _supplier, pay_invoice
 
 
 async def _titles(user_id: str) -> list[str]:
@@ -22,6 +22,8 @@ async def test_invoice_to_a_customer_end_to_end(client: AsyncClient):
     owner, mid = await _supplier(client)
     buyer = await signup(client, kyc_level=2)
     other = await signup(client, kyc_level=2)
+    await approve_kyc(buyer)
+    await approve_kyc(other)
     await fund_card(buyer["card_id"], "1000.00")
     await fund_card(other["card_id"], "1000.00")
     r = await client.post(f"/api/merchants/{mid}/trade-invoices", json={
@@ -36,16 +38,12 @@ async def test_invoice_to_a_customer_end_to_end(client: AsyncClient):
     inbox = (await client.get("/api/trade/invoices", headers=buyer["headers"])).json()
     assert inbox[0]["reference"] == inv["reference"] and inbox[0]["seller"]["name"]
 
-    body = {"fromCardId": other["card_id"], "pin": TEST_PIN, "mode": "escrow"}
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", json=body,
-                          headers={**other["headers"], "Idempotency-Key": uuid.uuid4().hex})
+    r = await pay_invoice(client, other, inv["reference"], "escrow")
     assert r.status_code == 403  # sent to someone else
 
-    body["fromCardId"] = buyer["card_id"]
-    r = await client.post(f"/api/trade/invoices/{inv['reference']}/pay", json=body,
-                          headers={**buyer["headers"], "Idempotency-Key": uuid.uuid4().hex})
+    r = await pay_invoice(client, buyer, inv["reference"], "escrow")
     assert r.status_code == 201, r.text
-    esc = r.json()["escrow"]["reference"]
+    esc = r.json()["escrowReference"]
     assert "Escrow funded for" in " ".join(await _titles(owner["user"]["id"]))
     r = await client.post(f"/api/trade/escrows/{esc}/confirm", json={"pin": TEST_PIN}, headers=buyer["headers"])
     assert r.status_code == 200, r.text

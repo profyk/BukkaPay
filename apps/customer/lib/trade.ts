@@ -54,9 +54,22 @@ export const fetchInvoice = (ref: string) => call<TradeInvoice>("GET", `/api/pub
 /** Invoices suppliers sent to me (newest first). */
 export const fetchMyInvoices = () => call<(TradeInvoice & { dueAt?: string | null; createdAt: string })[]>("GET", "/api/trade/invoices");
 
-export const payInvoice = (ref: string, p: { fromCardId: string; pin: string; mode: "instant" | "escrow"; releaseCondition?: string }, key: string) =>
-  call<{ mode: string; receipt?: string; escrow?: Escrow; receipts?: Escrow["receipts"] }>(
-    "POST", `/api/trade/invoices/${encodeURIComponent(ref)}/pay`, p, { "Idempotency-Key": key });
+/** A supplier payment through trade compliance: it may complete at once, or wait for documents / review. */
+export type TradePayment = {
+  id: string; reference: string; kind: "domestic" | "cross_border"; settlement: "instant" | "escrow";
+  status: "pending_documents" | "pending_edd_review" | "approved" | "completed" | "held_in_escrow" | "released_on_milestone" | "rejected" | "cancelled" | "failed";
+  amount: string; currency: string; amountZar: string; route?: "auto" | "edd" | null; routeReasons: string[];
+  requiredDocuments: string[]; beneficiary: { name?: string | null; invoice?: string; escrow?: string }; reviewNote?: string | null;
+  failureReason?: string | null; createdAt: string; executedAt?: string | null; tradeInvoiceReference?: string | null;
+  escrowReference?: string | null; receipt?: string | null;
+};
+export const payInvoice = (ref: string, p: { fromCardId: string; pin: string; mode: "instant" | "escrow"; releaseCondition?: string; payerMerchantId?: string }, key: string) =>
+  call<TradePayment>("POST", "/api/trade-payments", {
+    kind: "domestic", settlement: p.mode, tradeInvoiceReference: ref, fromCardId: p.fromCardId, pin: p.pin,
+    releaseCondition: p.releaseCondition, payerMerchantId: p.payerMerchantId,
+  }, { "Idempotency-Key": key });
+export const fetchTradePayments = () => call<TradePayment[]>("GET", "/api/trade-payments");
+export const cancelTradePayment = (id: string) => call<TradePayment>("POST", `/api/trade-payments/${encodeURIComponent(id)}/cancel`);
 
 export const fetchEscrows = () => call<Escrow[]>("GET", "/api/trade/escrows");
 export const fetchEscrow = (ref: string) => call<Escrow>("GET", `/api/trade/escrows/${encodeURIComponent(ref)}`);

@@ -100,7 +100,7 @@ CORE: list[dict] = [
     # Trade
     {"key": "trade.supplier_payments", "title": "Pay supplier invoices", "category": "trade", "status": "live",
      "description": "Customers and businesses pay supplier invoices (through trade compliance).",
-     "gates": [r"^/api/trade/invoices/", r"^/api/trade-payments(/|$)"]},
+     "gates": [r"^/api/trade-payments(/|$)"]},
     {"key": "trade.escrow", "title": "Trade escrow", "category": "trade", "status": "live",
      "description": "Buyer protection: money held until goods arrive.", "gates": [r"^/api/trade/escrows/"]},
     {"key": "merchant.trade_invoices", "title": "Send trade invoices", "category": "trade", "status": "live",
