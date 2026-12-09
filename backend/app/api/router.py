@@ -83,12 +83,14 @@ from app.api import pos as pos_api  # noqa: E402
 
 api_router.include_router(pos_api.router)
 from app.api import autopays as autopays_api  # noqa: E402
+from app.api import feedback as feedback_api  # noqa: E402
 from app.api import merchant_branding as merchant_branding_api  # noqa: E402
 from app.api import sandbox as sandbox_api  # noqa: E402
 
 api_router.include_router(sandbox_api.router)
 api_router.include_router(merchant_branding_api.router)
 api_router.include_router(autopays_api.router)
+api_router.include_router(feedback_api.router)
 api_router.include_router(travel.router)
 api_router.include_router(chat.router)
 api_router.include_router(public.router)
@@ -122,6 +124,7 @@ from app.api.admin import cards as admin_cards
 from app.api.admin import chat as admin_chat
 from app.api.admin import commerce as admin_commerce
 from app.api.admin import features as admin_features
+from app.api.admin import feedback as admin_feedback
 from app.api.admin import finance as admin_finance
 from app.api.admin import fx as admin_fx
 from app.api.admin import legal as admin_legal
@@ -155,6 +158,7 @@ admin_router.include_router(admin_cards.router)
 admin_router.include_router(admin_website.router)
 admin_router.include_router(admin_legal.router)
 admin_router.include_router(admin_trade.router)
+admin_router.include_router(admin_feedback.router)
 admin_router.include_router(admin_fx.router)
 admin_router.include_router(admin_revenue.router)
 admin_router.include_router(admin_plans.router)

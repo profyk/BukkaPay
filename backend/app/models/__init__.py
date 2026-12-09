@@ -27,6 +27,7 @@ from app.models.contact_change import ContactChangeRequest  # noqa: F401
 from app.models.contribution import Contribution, ContributionGroup
 from app.models.dormant import FamilyMember, SecuritySetting
 from app.models.features import FeatureFlag  # noqa: F401
+from app.models.feedback import Feedback, FeedbackPromptState
 from app.models.gamification import Achievement, Challenge
 from app.models.kyc import KycAccessLog, KycDocument, KycSubmission  # noqa: F401
 from app.models.ledger import (
@@ -204,6 +205,8 @@ __all__ = [
     "AdminInvite",
     "AutoPay",
     "AutoPayRun",
+    "Feedback",
+    "FeedbackPromptState",
     "Beneficiary",
     "BillingLink",
     "Challenge",

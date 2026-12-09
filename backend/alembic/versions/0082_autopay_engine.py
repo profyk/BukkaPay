@@ -10,6 +10,8 @@ from typing import Sequence, Union
 
 from alembic import op
 
+from app.db import rls
+
 revision: str = '0082_autopay_engine'
 down_revision: Union[str, None] = '0081_escrow_fairness'
 branch_labels: Union[str, Sequence[str], None] = None
@@ -65,6 +67,7 @@ def upgrade() -> None:
             CONSTRAINT ck_auto_pay_runs_status CHECK (status IN ('pending','paid','retrying','failed','skipped','reminded'))
         )""")
     op.execute("CREATE INDEX IF NOT EXISTS ix_auto_pay_runs_autopay_id ON auto_pay_runs (autopay_id)")
+    op.execute(rls.ENABLE)  # deny-by-default for Supabase's API roles (no client reads these directly)
 
 
 def downgrade() -> None:
