@@ -1,1 +1,1 @@
-476  # mypy errors in app/ on 2026-12-04; may only go down (scripts/mypy_ratchet.py)
+471  # mypy errors in app/ on 2026-12-28; may only go down (scripts/mypy_ratchet.py)
