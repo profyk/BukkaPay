@@ -147,10 +147,10 @@ async def list_countries(_=Depends(require("network.view")), db: AsyncSession = 
         live.setdefault(code, set()).update(caps or [])
     out = []
     for c in countries:
-        caps = live.get(c.code, set())
+        live_caps = live.get(c.code, set())
         out.append({**row(c), "flag": flag(c.code), "hasActiveCustodian": c.code in custodians,
-                    "liveCollection": bool(caps & set(COLLECT)), "livePayout": bool(caps & set(PAYOUT)),
-                    "liveKyc": "kyc" in caps, "open": c.status in countries_mod.OPERATING})
+                    "liveCollection": bool(live_caps & set(COLLECT)), "livePayout": bool(live_caps & set(PAYOUT)),
+                    "liveKyc": "kyc" in live_caps, "open": c.status in countries_mod.OPERATING})
     return out
 
 

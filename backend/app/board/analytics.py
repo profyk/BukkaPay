@@ -629,7 +629,7 @@ async def cross_border(db: AsyncSession, p: Period) -> dict:
     live, planned = [], []
     for c in corridors:
         d = by_corr.get(c.id)
-        row = {"id": str(c.id), "from": c.from_country, "fromName": names.get(c.from_country, c.from_country),
+        row: dict = {"id": str(c.id), "from": c.from_country, "fromName": names.get(c.from_country, c.from_country),
                "to": c.to_country, "toName": names.get(c.to_country, c.to_country),
                "fromCurrency": c.from_currency, "toCurrency": c.to_currency, "status": c.status,
                "settlementModel": c.settlement_model}
@@ -766,7 +766,7 @@ async def fx(db: AsyncSession, p: Period, reporting: str) -> dict:
     out = []
     for k, x in sorted(pairs.items()):
         applied = (x["bought"] / x["sold"]) if x["sold"] else None
-        ref = (sum(r * w for r, w in x["ref"]) / sum(w for _, w in x["ref"])) if x["ref"] else None
+        ref = (sum((r * w for r, w in x["ref"]), ZERO) / sum((w for _, w in x["ref"]), ZERO)) if x["ref"] else None
         out.append({"pair": k, "from": x["from"], "to": x["to"], "conversions": x["count"],
                     "volumeSold": s(x["sold"], x["from"]), "volumeBought": s(x["bought"], x["to"]),
                     "avgAppliedRate": format(applied.quantize(Decimal("0.000001")), "f") if applied else None,

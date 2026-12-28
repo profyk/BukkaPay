@@ -245,7 +245,7 @@ async def customers(merchant_id: str, days: int = Query(default=90, ge=1, le=730
         "summary": {
             "customers": len(rows), "repeatCustomers": len(repeat),
             "repeatRate": round(100 * len(repeat) / len(rows)) if rows else 0,
-            "newLast30Days": sum(1 for r in rows if r[4] and r[4] >= new_since),
+            "newLast30Days": len([r for r in rows if r[4] and r[4] >= new_since]),
             "averageSpend": _money(total / len(rows)) if rows else "0.00",
             "topShare": round(100 * float(sum((Decimal(r[3] or 0) for r in rows[:10]), Decimal(0)) / total)) if total else 0,
         },
