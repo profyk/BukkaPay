@@ -5,7 +5,7 @@ autoInstallPeers: false
 
 catalog:
   '@tailwindcss/vite': ^4.3.5
-  '@tanstack/react-query': ^5.108.9
+  '@tanstack/react-query': ^5.108.10
   '@types/node': ^25.9.13
   '@types/react': ^19.3.4
   '@types/react-dom': ^19.3.0
